@@ -31,3 +31,4 @@
 - Ferramentas de agente para escrita de arquivos e execução de processos com autorização por sessão, escopo e aprovação persistida.
 - Processos iniciados por agentes vinculados à sessão de origem no histórico persistente.
 - Fundação persistente de Message Bus e Context Manager com mensagens tipadas, deduplicação, entrega controlada e contexto com proveniência.
+- Painel Agents com envio de mensagens `MESSAGE` para sessões ativas e histórico de fila.

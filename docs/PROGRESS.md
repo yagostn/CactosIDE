@@ -54,6 +54,7 @@ Fase 08 — Agent Runtime e segurança: em andamento. As fundações de terminal
 - Ferramentas de agente `agent_write_file` e `agent_execute_command` com identidade de sessão, validação de sandbox, escopo do Permission Engine, aprovação vinculada ao alvo e execução real sem shell intermediário.
 - Processos do Agent Runtime carregam `agent_session_id` no SQLite e nos contratos compartilhados, preservando a proveniência de processos iniciados por ferramentas.
 - Fundação do Message Bus e Context Manager: migration `0009_messaging_context.sql`, mensagens JSON com correlação/deduplicação/limites de entrega e contexto persistido por escopo com proveniência.
+- Painel Agents conectado ao Message Bus para selecionar sessões ativas, enfileirar mensagens `MESSAGE` e consultar o histórico persistido; a entrega automática ao processo destinatário ainda depende do adaptador de transporte.
 - Ícone customizado e bundle `.app` macOS gerado com sucesso.
 - CI inicial para frontend e Rust.
 - Documentação inicial de arquitetura, decisões e continuidade.
