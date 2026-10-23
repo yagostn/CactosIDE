@@ -38,3 +38,16 @@ export async function createWorkspace(projectId: string, name: string): Promise<
   }
   return invoke<Workspace>('create_workspace', { projectId, name });
 }
+
+export async function listWorkspaces(projectId: string): Promise<Workspace[]> {
+  if (!isTauri) return [];
+  return invoke<Workspace[]>('list_workspaces', { projectId });
+}
+
+type PersistedWorkspacePanel = Omit<WorkspacePanel, 'data'> & { data: string };
+
+export async function loadWorkspacePanels(workspaceId: string): Promise<WorkspacePanel[]> {
+  if (!isTauri) return [];
+  const panels = await invoke<PersistedWorkspacePanel[]>('list_workspace_panels', { workspaceId });
+  return panels.map((panel) => ({ ...panel, data: JSON.parse(panel.data) as Record<string, unknown> }));
+}

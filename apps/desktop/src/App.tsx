@@ -5,7 +5,7 @@ import type { Project, WorkspacePanel } from '@workflow-ide/shared-types';
 import { CanvasNode } from './components/CanvasNode';
 import { RightPanel } from './components/RightPanel';
 import { Sidebar } from './components/Sidebar';
-import { createProject, initializeRuntime, listProjects, saveWorkspacePanel } from './lib/runtime';
+import { createProject, initializeRuntime, listProjects, listWorkspaces, loadWorkspacePanels, saveWorkspacePanel } from './lib/runtime';
 import { useIdeStore } from './stores/ide-store';
 
 const initialNodes: Node[] = [
@@ -29,10 +29,28 @@ export function App() {
   const projects = useIdeStore((state) => state.projects);
   const activeProject = useIdeStore((state) => state.activeProject);
   const setActiveProject = useIdeStore((state) => state.setActiveProject);
+  const activeWorkspace = useIdeStore((state) => state.activeWorkspace);
+  const setActiveWorkspace = useIdeStore((state) => state.setActiveWorkspace);
 
   useEffect(() => {
-    void initializeRuntime().then(() => listProjects()).then((items) => { setProjects(items); if (items[0]) setActiveProject(items[0]); }).finally(() => setReady(true));
-  }, [setActiveProject, setProjects]);
+    const bootstrap = async () => {
+      await initializeRuntime();
+      const items = await listProjects();
+      setProjects(items);
+      const project = items[0] ?? null;
+      setActiveProject(project);
+      if (project) {
+        const workspaces = await listWorkspaces(project.id);
+        const workspace = workspaces[0] ?? null;
+        setActiveWorkspace(workspace);
+        if (workspace) {
+          const persistedPanels = await loadWorkspacePanels(workspace.id);
+          if (persistedPanels.length > 0) setNodes(persistedPanels.map(panelToNode));
+        }
+      }
+    };
+    void bootstrap().finally(() => setReady(true));
+  }, [setActiveProject, setActiveWorkspace, setNodes, setProjects]);
 
   useEffect(() => {
     const listener = (event: KeyboardEvent) => { if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); setCommandOpen((open) => !open); } };
@@ -42,9 +60,10 @@ export function App() {
   const nodeTypes = useMemo(() => ({ canvas: CanvasNode }), []);
   const onConnect = useCallback((connection: Connection) => setEdges((current) => addEdge({ ...connection, animated: true }, current)), [setEdges]);
   const onNodeDragStop: OnNodeDrag = useCallback((_event, node) => {
-    const panel: WorkspacePanel = { id: node.id, workspaceId: 'default', kind: node.data.kind as WorkspacePanel['kind'], title: String(node.data.title), x: node.position.x, y: node.position.y, width: Number(node.style?.width ?? 360), height: Number(node.style?.height ?? 220), data: node.data as Record<string, unknown> };
+    if (!activeWorkspace) return;
+    const panel: WorkspacePanel = { id: node.id, workspaceId: activeWorkspace.id, kind: node.data.kind as WorkspacePanel['kind'], title: String(node.data.title), x: node.position.x, y: node.position.y, width: Number(node.style?.width ?? 360), height: Number(node.style?.height ?? 220), data: node.data as Record<string, unknown> };
     void saveWorkspacePanel(panel);
-  }, []);
+  }, [activeWorkspace]);
 
   const addPanel = (kind: WorkspacePanel['kind']) => {
     const id = `${kind}-${crypto.randomUUID().slice(0, 8)}`;
@@ -63,6 +82,16 @@ export function App() {
     {commandOpen && <div className="modal-backdrop" onMouseDown={() => setCommandOpen(false)}><div className="command-dialog" onMouseDown={(event) => event.stopPropagation()}><div className="command-input"><Command size={16} /><input autoFocus placeholder="Buscar comandos, arquivos e projetos" onKeyDown={(event) => { if (event.key === 'Escape') setCommandOpen(false); }} /><kbd>ESC</kbd></div><div className="command-list"><button onClick={() => { addPanel('agent'); setCommandOpen(false); }}><Sparkles size={15} />Adicionar agente<span>↵</span></button><button onClick={() => { addPanel('terminal'); setCommandOpen(false); }}><TerminalSquare size={15} />Abrir terminal<span>↵</span></button><button onClick={() => { setNewProjectOpen(true); setCommandOpen(false); }}><Plus size={15} />Criar projeto<span>↵</span></button></div></div></div>}
     {newProjectOpen && <NewProjectDialog onClose={() => setNewProjectOpen(false)} onCreated={(project) => { setProjects([...projects, project]); setActiveProject(project); setNewProjectOpen(false); }} />}
   </div>;
+}
+
+function panelToNode(panel: WorkspacePanel): Node {
+  return {
+    id: panel.id,
+    type: 'canvas',
+    position: { x: panel.x, y: panel.y },
+    style: { width: panel.width, height: panel.height },
+    data: { ...panel.data, kind: panel.kind, title: panel.title },
+  };
 }
 
 function NewProjectDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (project: Project) => void }) {

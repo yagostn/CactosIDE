@@ -204,6 +204,20 @@ async fn create_workspace(
 }
 
 #[tauri::command]
+async fn list_workspaces(
+    project_id: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<Workspace>, AppError> {
+    let database = pool(&state)?;
+    Ok(sqlx::query_as::<_, Workspace>(
+        "SELECT id, project_id, name, layout, created_at, updated_at FROM workspaces WHERE project_id = ? ORDER BY created_at ASC",
+    )
+    .bind(project_id)
+    .fetch_all(&database)
+    .await?)
+}
+
+#[tauri::command]
 async fn save_workspace_panel(
     panel: WorkspacePanelInput,
     state: State<'_, AppState>,
@@ -238,6 +252,7 @@ pub fn run() {
             list_projects,
             create_project,
             create_workspace,
+            list_workspaces,
             save_workspace_panel,
             list_workspace_panels
         ])
