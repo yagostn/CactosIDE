@@ -25,7 +25,7 @@ Rust/Tauri
 - O editor mantém conteúdo salvo e conteúdo em edição separados; uma alteração externa só atualiza automaticamente quando não há edição local pendente. Em conflito, o usuário escolhe recarregar ou manter sua versão.
 - Sessões PTY vivem no `AppState` e são identificadas por UUID; saída é emitida como evento Tauri e entrada, resize e encerramento passam por comandos Rust.
 - O registro persistente de terminal fica em `terminals`; o processo PTY continua vivo apenas no `AppState`. Ao reiniciar, registros `running` são marcados `interrupted` para não sugerir restauração automática.
-- O Process Manager usa `std::process::Command` sem shell, fixa o diretório na raiz do projeto, mantém o processo filho no `AppState` e persiste metadados em `processes`; stdout e stderr são emitidos como eventos Tauri.
+- O Process Manager usa `std::process::Command` sem shell, fixa o diretório na raiz do projeto, mantém o processo filho no `AppState` e persiste metadados em `processes`; stdout e stderr são emitidos como eventos Tauri. Cada processo recebe um grupo próprio e o reinício usa o comando persistido.
 - A detecção inicial de porta analisa anúncios explícitos como `localhost:4173`, `127.0.0.1:3000` e `port 3000`; o health check testa apenas `127.0.0.1` com timeout curto e não acessa destinos remotos.
 - Operações Git começam no backend Rust, validam a raiz do projeto, usam `std::process::Command` com argumentos estruturados e não passam por shell; o frontend recebe status, diffs e resultado de commit através da ponte Tauri.
 - A troca de branch valida nomes no backend e usa `git switch`; operações destrutivas como `reset --hard` e `clean` não fazem parte do contrato.

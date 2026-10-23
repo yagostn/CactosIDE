@@ -886,26 +886,73 @@ fn spawn_process_reader<R>(
     });
 }
 
-#[tauri::command]
-async fn start_process(
+fn configure_process_group(command: &mut Command) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // O processo inicia um grupo próprio para que a interrupção controlada alcance seus filhos.
+        unsafe {
+            command.pre_exec(|| {
+                if libc::setpgid(0, 0) == -1 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        command.creation_flags(CREATE_NEW_PROCESS_GROUP);
+    }
+}
+
+fn terminate_process_tree(child: &Arc<Mutex<Child>>) -> Result<(), AppError> {
+    let mut child = child
+        .lock()
+        .map_err(|_| AppError::Terminal("processo indisponível".into()))?;
+    let pid = child.id().to_string();
+    #[cfg(unix)]
+    let terminated = Command::new("/bin/kill")
+        .args(["-TERM", &format!("-{pid}")])
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(false);
+    #[cfg(windows)]
+    let terminated = Command::new("taskkill")
+        .args(["/PID", &pid, "/T", "/F"])
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(false);
+    if !terminated {
+        child
+            .kill()
+            .map_err(|error| AppError::Terminal(error.to_string()))?;
+    }
+    Ok(())
+}
+
+async fn start_process_runtime(
     app: AppHandle,
     project_path: String,
     command: String,
-    state: State<'_, AppState>,
+    database: SqlitePool,
+    processes: Arc<Mutex<HashMap<String, ProcessSession>>>,
 ) -> Result<ProcessRecord, AppError> {
     let (_, cwd) = safe_project_path(&project_path, "", false)?;
     let (executable, args) = parse_process_command(&command)?;
-    let database = pool(&state)?;
-    let mut child = Command::new(&executable)
+    let mut process_command = Command::new(&executable);
+    process_command
         .args(&args)
         .current_dir(&cwd)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|error| {
-            AppError::Terminal(format!("não foi possível iniciar processo: {error}"))
-        })?;
+        .stderr(Stdio::piped());
+    configure_process_group(&mut process_command);
+    let mut child = process_command.spawn().map_err(|error| {
+        AppError::Terminal(format!("não foi possível iniciar processo: {error}"))
+    })?;
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
     let id = Uuid::new_v4().to_string();
@@ -915,7 +962,7 @@ async fn start_process(
         .chain(args.iter().map(String::as_str))
         .collect::<Vec<_>>()
         .join(" ");
-    sqlx::query("INSERT INTO processes (id, project_path, cwd, command, status, pid, created_at) VALUES (?, ?, ?, ?, 'running', ?, ?)")
+    if let Err(error) = sqlx::query("INSERT INTO processes (id, project_path, cwd, command, status, pid, created_at) VALUES (?, ?, ?, ?, 'running', ?, ?)")
         .bind(&id)
         .bind(&project_path)
         .bind(cwd.to_string_lossy().as_ref())
@@ -923,10 +970,13 @@ async fn start_process(
         .bind(pid)
         .bind(&now)
         .execute(&database)
-        .await?;
+        .await
+    {
+        let _ = child.kill();
+        return Err(error.into());
+    }
     let child = Arc::new(Mutex::new(child));
-    state
-        .processes
+    processes
         .lock()
         .map_err(|_| AppError::Terminal("não foi possível registrar o processo".into()))?
         .insert(
@@ -943,14 +993,20 @@ async fn start_process(
         spawn_process_reader(app.clone(), database.clone(), id.clone(), "stderr", stderr);
     }
     let database_for_exit = database.clone();
-    let processes = state.processes.clone();
+    let processes_for_exit = processes.clone();
     let process_id = id.clone();
     std::thread::spawn(move || {
-        let code = child
-            .lock()
-            .ok()
-            .and_then(|mut child| child.wait().ok())
-            .and_then(|status| status.code());
+        let code = loop {
+            match child.lock() {
+                Ok(mut child) => match child.try_wait() {
+                    Ok(Some(status)) => break status.code(),
+                    Ok(None) => {}
+                    Err(_) => break None,
+                },
+                Err(_) => break None,
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        };
         let ended_at = Utc::now().to_rfc3339();
         tauri::async_runtime::spawn(async move {
             let _ = sqlx::query("UPDATE processes SET status = CASE WHEN status = 'terminated' THEN status ELSE 'exited' END, ended_at = ? WHERE id = ?")
@@ -965,7 +1021,7 @@ async fn start_process(
                     code,
                 },
             );
-            if let Ok(mut processes) = processes.lock() {
+            if let Ok(mut processes) = processes_for_exit.lock() {
                 processes.remove(&process_id);
             }
         });
@@ -981,6 +1037,24 @@ async fn start_process(
         created_at: now,
         ended_at: None,
     })
+}
+
+#[tauri::command]
+async fn start_process(
+    app: AppHandle,
+    project_path: String,
+    command: String,
+    state: State<'_, AppState>,
+) -> Result<ProcessRecord, AppError> {
+    let database = pool(&state)?;
+    start_process_runtime(
+        app,
+        project_path,
+        command,
+        database,
+        state.processes.clone(),
+    )
+    .await
 }
 
 #[tauri::command]
@@ -1005,17 +1079,56 @@ async fn stop_process(
         }
         process.child.clone()
     };
-    child
-        .lock()
-        .map_err(|_| AppError::Terminal("processo indisponível".into()))?
-        .kill()
-        .map_err(|error| AppError::Terminal(error.to_string()))?;
+    terminate_process_tree(&child)?;
     sqlx::query("UPDATE processes SET status = 'terminated', ended_at = ? WHERE id = ? AND status = 'running'")
         .bind(Utc::now().to_rfc3339())
         .bind(process_id)
         .execute(&database)
         .await?;
     Ok(())
+}
+
+#[tauri::command]
+async fn restart_process(
+    app: AppHandle,
+    project_path: String,
+    process_id: String,
+    state: State<'_, AppState>,
+) -> Result<ProcessRecord, AppError> {
+    let database = pool(&state)?;
+    let record = sqlx::query_as::<_, ProcessRecord>("SELECT id, project_path, cwd, command, status, pid, detected_port, created_at, ended_at FROM processes WHERE id = ? AND project_path = ?")
+        .bind(&process_id)
+        .bind(&project_path)
+        .fetch_optional(&database)
+        .await?
+        .ok_or_else(|| AppError::Terminal("processo não encontrado no projeto atual".into()))?;
+    if record.status == "running" {
+        let child = {
+            let processes = state
+                .processes
+                .lock()
+                .map_err(|_| AppError::Terminal("não foi possível acessar os processos".into()))?;
+            processes
+                .get(&process_id)
+                .map(|process| process.child.clone())
+        };
+        if let Some(child) = child {
+            terminate_process_tree(&child)?;
+            sqlx::query("UPDATE processes SET status = 'terminated', ended_at = ? WHERE id = ? AND status = 'running'")
+                .bind(Utc::now().to_rfc3339())
+                .bind(&process_id)
+                .execute(&database)
+                .await?;
+        }
+    }
+    start_process_runtime(
+        app,
+        project_path,
+        record.command,
+        database,
+        state.processes.clone(),
+    )
+    .await
 }
 
 #[tauri::command]
@@ -1518,6 +1631,7 @@ pub fn run() {
             list_terminals,
             start_process,
             stop_process,
+            restart_process,
             list_processes,
             check_process_health,
             git_status,

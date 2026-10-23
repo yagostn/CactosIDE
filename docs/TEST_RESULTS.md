@@ -42,3 +42,4 @@
 - Fase 07: bundle Tauri `.app` macOS passou após integrar o Process Manager; artefato gerado com 17,71 MiB. O aviso de chunk JavaScript acima de 500 kB permanece.
 - Fase 07: health check TCP local em portas detectadas foi integrado ao painel de processos; `cargo fmt --check`, `cargo check`, Clippy, frontend e `git diff --check` passaram.
 - Fase 07: bundle Tauri `.app` macOS passou após integrar o health check local; artefato gerado com 17,74 MiB.
+- Fase 07: reinício seguro, grupos de processos e encerramento de subprocessos passaram em `cargo fmt --check`, `cargo check`, Clippy, 8 testes Rust e bundle Tauri `.app` macOS de 17,81 MiB. A validação paralela inicial foi repetida em sequência após uma corrida transitória entre Vite e Rust.

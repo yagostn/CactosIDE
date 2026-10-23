@@ -54,10 +54,10 @@ Fase 07 — Git e edição reativa: em andamento. As fundações de terminal e e
 - LSP ainda não implementado.
 - Restauração de processos vivos ainda não implementada; sessões ativas são marcadas `interrupted` ao iniciar a IDE.
 - Push, pull e GitHub ainda não implementados.
-- Reinício e encerramento de árvores de processos ainda não implementados; o Process Manager atual controla o processo filho direto.
+- Reinício seguro reutiliza o comando persistido; processos são iniciados em grupo próprio no Unix e com grupo novo no Windows para permitir encerramento controlado da árvore.
 - PTY persistente, gerenciamento avançado de processos, agentes, SSH, browser e workflow engine ainda não implementados.
 - Fluxo manual do Git no `.app` ainda precisa ser demonstrado com um repositório temporário.
 
 ## Próxima tarefa
 
-Adicionar reinício seguro e agrupamento de processos ao Process Manager.
+Adicionar push, pull e integração GitHub com autorização explícita.

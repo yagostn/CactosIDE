@@ -111,6 +111,11 @@ export async function stopProcess(projectPath: string, processId: string): Promi
   await invoke('stop_process', { projectPath, processId });
 }
 
+export async function restartProcess(projectPath: string, processId: string): Promise<ProcessRecord> {
+  if (!isTauriRuntime) return { id: crypto.randomUUID(), projectPath, cwd: projectPath, command: '', status: 'running', pid: null, detectedPort: null, createdAt: new Date().toISOString(), endedAt: null };
+  return invoke<ProcessRecord>('restart_process', { projectPath, processId });
+}
+
 export async function listProcesses(projectPath: string): Promise<ProcessRecord[]> {
   if (!isTauriRuntime) return [];
   return invoke<ProcessRecord[]>('list_processes', { projectPath });

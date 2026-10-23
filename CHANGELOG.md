@@ -17,3 +17,4 @@
 - Git Worktrees reais com criação de branch própria e listagem no painel Git.
 - Histórico recente de commits e indicação de arquivos em conflito com abertura direcionada no editor/diff.
 - Process Manager local inicial com execução sem shell intermediário, logs em streaming, PID, estado, interrupção controlada, detecção de portas e health check TCP local.
+- Reinício de processos e encerramento controlado do grupo de subprocessos em Unix e Windows.
