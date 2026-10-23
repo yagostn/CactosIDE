@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Check, FileDiff, GitCommitHorizontal, Minus, RefreshCw } from 'lucide-react';
 import type { Project } from '@workflow-ide/shared-types';
-import { gitBranches, gitCheckout, gitCommit, gitDiff, gitShowFile, gitStage, gitStatus, gitUnstage, type GitBranch, type GitStatus } from '../lib/runtime';
+import { gitBranches, gitCheckout, gitCommit, gitCreateWorktree, gitDiff, gitShowFile, gitStage, gitStatus, gitUnstage, gitWorktrees, type GitBranch, type GitStatus, type GitWorktree } from '../lib/runtime';
 
 export function GitPanel({ project, onOpenDiff }: { project: Project | null; onOpenDiff: (path: string, original: string) => void }) {
   const [status, setStatus] = useState<GitStatus | null>(null);
   const [branches, setBranches] = useState<GitBranch[]>([]);
+  const [worktrees, setWorktrees] = useState<GitWorktree[]>([]);
+  const [worktreePath, setWorktreePath] = useState('');
+  const [worktreeBranch, setWorktreeBranch] = useState('');
   const [diff, setDiff] = useState('');
   const [stagedDiff, setStagedDiff] = useState('');
   const [message, setMessage] = useState('');
@@ -19,10 +22,11 @@ export function GitPanel({ project, onOpenDiff }: { project: Project | null; onO
     try {
       const nextStatus = await gitStatus(project.path);
       setStatus(nextStatus);
-      const [nextDiff, nextStagedDiff, nextBranches] = await Promise.all([gitDiff(project.path), gitDiff(project.path, true), gitBranches(project.path)]);
+      const [nextDiff, nextStagedDiff, nextBranches, nextWorktrees] = await Promise.all([gitDiff(project.path), gitDiff(project.path, true), gitBranches(project.path), gitWorktrees(project.path)]);
       setDiff(nextDiff);
       setStagedDiff(nextStagedDiff);
       setBranches(nextBranches);
+      setWorktrees(nextWorktrees);
     } catch (caught: unknown) {
       setError(caught instanceof Error ? caught.message : 'Não foi possível consultar o Git.');
     } finally {
@@ -72,6 +76,22 @@ export function GitPanel({ project, onOpenDiff }: { project: Project | null; onO
     }
   };
 
+  const createWorktree = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!project || !worktreePath.trim() || !worktreeBranch.trim()) return;
+    setLoading(true);
+    setError('');
+    try {
+      await gitCreateWorktree(project.path, worktreePath, worktreeBranch);
+      setWorktreePath('');
+      setWorktreeBranch('');
+      await refresh();
+    } catch (caught: unknown) {
+      setError(caught instanceof Error ? caught.message : 'Não foi possível criar o worktree.');
+      setLoading(false);
+    }
+  };
+
   const commit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!project || !message.trim()) return;
@@ -90,6 +110,7 @@ export function GitPanel({ project, onOpenDiff }: { project: Project | null; onO
   return <section className="git-panel">
     <div className="git-toolbar">{branches.length > 0 ? <select className="git-branch-select" value={status?.branch ?? ''} onChange={(event) => void checkout(event.target.value)} disabled={loading} aria-label="Selecionar branch">{branches.map((branch) => <option key={branch.name} value={branch.name}>{branch.name}</option>)}</select> : <span className="branch-chip">{status?.branch ?? 'carregando'}</span>}<button className="icon-button" onClick={() => void refresh()} title="Atualizar"><RefreshCw size={14} className={loading ? 'spin' : ''} /></button></div>
     {error && <p className="form-error git-error">{error}</p>}
+    <details className="git-worktrees"><summary>Worktrees · {worktrees.length}</summary><div className="git-worktree-list">{worktrees.map((worktree) => <div className="git-worktree-item" key={worktree.path}><span className="git-worktree-branch">{worktree.branch ?? (worktree.bare ? 'bare' : 'HEAD')}</span><span className="git-worktree-path">{worktree.path}</span></div>)}<form className="git-worktree-form" onSubmit={createWorktree}><input value={worktreeBranch} onChange={(event) => setWorktreeBranch(event.target.value)} placeholder="branch nova ou existente" /><input value={worktreePath} onChange={(event) => setWorktreePath(event.target.value)} placeholder="../worktrees/minha-branch" /><button className="secondary-button" disabled={loading || !worktreePath.trim() || !worktreeBranch.trim()}>Criar worktree</button></form></div></details>
     <div className="git-changes">{status?.changes.length ? status.changes.map((change) => {
       const staged = change.indexStatus !== ' ' && change.indexStatus !== '?';
       return <div className="git-change" key={`${change.indexStatus}${change.worktreeStatus}${change.path}`}><span className="git-status-code">{change.indexStatus}{change.worktreeStatus}</span><span className="git-change-path">{change.path}</span><button className="icon-button git-stage-button" onClick={() => void openDiff(change.path)} title="Abrir diff" disabled={loading}><FileDiff size={13} /></button><button className="icon-button git-stage-button" onClick={() => void toggleStage(change.path, staged)} title={staged ? 'Remover do stage' : 'Adicionar ao stage'} disabled={loading}>{staged ? <Minus size={13} /> : <Check size={13} />}</button></div>;

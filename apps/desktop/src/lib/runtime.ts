@@ -14,6 +14,7 @@ export type TerminalRecord = { id: string; projectPath: string; cwd: string; she
 export type GitChange = { path: string; indexStatus: string; worktreeStatus: string };
 export type GitStatus = { branch: string; changes: GitChange[] };
 export type GitBranch = { name: string; current: boolean };
+export type GitWorktree = { path: string; head: string; branch: string | null; bare: boolean };
 export type SearchResult = { path: string; line: number; column: number; preview: string };
 
 export async function initializeRuntime(): Promise<RuntimeInfo> {
@@ -111,6 +112,16 @@ export async function gitBranches(projectPath: string): Promise<GitBranch[]> {
 export async function gitCheckout(projectPath: string, branch: string): Promise<string> {
   if (!isTauriRuntime) return '';
   return invoke<string>('git_checkout', { projectPath, branch });
+}
+
+export async function gitWorktrees(projectPath: string): Promise<GitWorktree[]> {
+  if (!isTauriRuntime) return [];
+  return invoke<GitWorktree[]>('git_worktrees', { projectPath });
+}
+
+export async function gitCreateWorktree(projectPath: string, path: string, branch: string): Promise<GitWorktree> {
+  if (!isTauriRuntime) return { path, branch, head: '', bare: false };
+  return invoke<GitWorktree>('git_create_worktree', { projectPath, path, branch });
 }
 
 export async function gitDiff(projectPath: string, staged = false): Promise<string> {

@@ -210,6 +210,15 @@ pub struct GitBranch {
     pub current: bool,
 }
 
+#[derive(Debug, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct GitWorktree {
+    pub path: String,
+    pub head: String,
+    pub branch: Option<String>,
+    pub bare: bool,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GitChange {
@@ -827,6 +836,121 @@ fn validate_git_branch(branch: &str) -> Result<&str, AppError> {
     Ok(branch)
 }
 
+fn parse_git_worktrees(output: &str) -> Vec<GitWorktree> {
+    let mut worktrees = Vec::new();
+    let mut current: Option<GitWorktree> = None;
+    for line in output.lines() {
+        if let Some(path) = line.strip_prefix("worktree ") {
+            if let Some(worktree) = current.take() {
+                worktrees.push(worktree);
+            }
+            current = Some(GitWorktree {
+                path: path.to_string(),
+                head: String::new(),
+                branch: None,
+                bare: false,
+            });
+        } else if let Some(head) = line.strip_prefix("HEAD ") {
+            if let Some(worktree) = current.as_mut() {
+                worktree.head = head.to_string();
+            }
+        } else if let Some(branch) = line.strip_prefix("branch refs/heads/") {
+            if let Some(worktree) = current.as_mut() {
+                worktree.branch = Some(branch.to_string());
+            }
+        } else if line == "bare" {
+            if let Some(worktree) = current.as_mut() {
+                worktree.bare = true;
+            }
+        }
+    }
+    if let Some(worktree) = current {
+        worktrees.push(worktree);
+    }
+    worktrees
+}
+
+#[tauri::command]
+async fn git_worktrees(project_path: String) -> Result<Vec<GitWorktree>, AppError> {
+    let output = run_git(&project_path, &["worktree", "list", "--porcelain"])?;
+    Ok(parse_git_worktrees(&output))
+}
+
+fn worktree_target(project_path: &str, requested_path: &str) -> Result<PathBuf, AppError> {
+    let root = project_root(project_path)?;
+    let requested_path = requested_path.trim();
+    if requested_path.is_empty() {
+        return Err(AppError::Git(
+            "o caminho do worktree não pode ser vazio".into(),
+        ));
+    }
+    let requested = PathBuf::from(requested_path);
+    let candidate = if requested.is_absolute() {
+        requested
+    } else {
+        root.parent().unwrap_or(root.as_path()).join(requested)
+    };
+    let parent = candidate
+        .parent()
+        .ok_or_else(|| AppError::Git("o diretório pai do worktree é inválido".into()))?;
+    let parent = fs::canonicalize(parent)
+        .map_err(|_| AppError::Git("o diretório pai do worktree precisa existir".into()))?;
+    let name = candidate
+        .file_name()
+        .ok_or_else(|| AppError::Git("o worktree precisa ter um nome".into()))?;
+    let target = parent.join(name);
+    if target == root || target.exists() {
+        return Err(AppError::Git(
+            "o caminho do worktree já existe ou é o projeto atual".into(),
+        ));
+    }
+    Ok(target)
+}
+
+#[tauri::command]
+async fn git_create_worktree(
+    project_path: String,
+    path: String,
+    branch: String,
+    state: State<'_, AppState>,
+) -> Result<GitWorktree, AppError> {
+    let branch = validate_git_branch(&branch)?;
+    let target = worktree_target(&project_path, &path)?;
+    let target_string = target.to_string_lossy().into_owned();
+    let branch_ref = format!("refs/heads/{branch}");
+    let branch_exists = run_git(
+        &project_path,
+        &["show-ref", "--verify", branch_ref.as_str()],
+    )
+    .is_ok();
+    if branch_exists {
+        run_git(
+            &project_path,
+            &["worktree", "add", target_string.as_str(), branch],
+        )?;
+    } else {
+        run_git(
+            &project_path,
+            &["worktree", "add", "-b", branch, target_string.as_str()],
+        )?;
+    }
+    let database = pool(&state)?;
+    sqlx::query("INSERT INTO git_worktrees (id, project_path, path, branch, status, created_at) VALUES (?, ?, ?, ?, 'active', ?)")
+        .bind(Uuid::new_v4().to_string())
+        .bind(&project_path)
+        .bind(&target_string)
+        .bind(branch)
+        .bind(Utc::now().to_rfc3339())
+        .execute(&database)
+        .await?;
+    Ok(GitWorktree {
+        path: target_string,
+        head: String::new(),
+        branch: Some(branch.to_string()),
+        bare: false,
+    })
+}
+
 #[tauri::command]
 async fn git_diff(project_path: String, staged: bool) -> Result<String, AppError> {
     if staged {
@@ -1069,6 +1193,8 @@ pub fn run() {
             git_status,
             git_branches,
             git_checkout,
+            git_worktrees,
+            git_create_worktree,
             git_diff,
             git_show_file,
             git_stage,
@@ -1170,6 +1296,30 @@ mod tests {
             .count(),
             1
         );
+        let worktree_root = test_root("worktree");
+        let worktree_path = fs::canonicalize(worktree_root.parent().unwrap())
+            .expect("canonicalizar pai do worktree")
+            .join(worktree_root.file_name().unwrap());
+        let worktree_path = worktree_path.to_str().expect("caminho UTF-8");
+        run_git(
+            project_path,
+            &["worktree", "add", "-b", "feature/test", worktree_path],
+        )
+        .expect("criar worktree");
+        let worktrees = parse_git_worktrees(
+            &run_git(project_path, &["worktree", "list", "--porcelain"]).expect("listar worktrees"),
+        );
+        assert!(
+            worktrees.iter().any(|worktree| {
+                worktree.path == worktree_path && worktree.branch.as_deref() == Some("feature/test")
+            }),
+            "worktrees encontrados: {worktrees:?}"
+        );
+        run_git(
+            project_path,
+            &["worktree", "remove", "--force", worktree_path],
+        )
+        .expect("remover worktree");
         let clean = parse_git_status(
             &run_git(project_path, &["status", "--porcelain=v1", "-b"])
                 .expect("consultar status final"),

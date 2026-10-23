@@ -51,6 +51,18 @@
 .git-panel { min-height: 0; display: flex; flex: 1; flex-direction: column; background: #0f1216; }
 .git-toolbar { display: flex; align-items: center; justify-content: space-between; min-height: 38px; padding: 4px 10px; border-bottom: 1px solid var(--border); }
 .git-branch-select { max-width: 260px; height: 26px; padding: 0 8px; color: var(--accent-purple); background: var(--surface); border: 1px solid var(--border); border-radius: 5px; outline: 0; font-size: 10px; }
+.git-worktrees { border-bottom: 1px solid var(--border); color: var(--muted); font-size: 10px; }
+.git-worktrees summary { cursor: pointer; padding: 9px 12px; list-style: none; }
+.git-worktrees summary::-webkit-details-marker { display: none; }
+.git-worktree-list { padding: 0 10px 10px; }
+.git-worktree-item { display: flex; flex-direction: column; gap: 3px; padding: 7px; border: 1px solid rgba(48,52,59,.7); border-radius: 5px; }
+.git-worktree-item + .git-worktree-item { margin-top: 5px; }
+.git-worktree-branch { color: var(--accent-purple); }
+.git-worktree-path { overflow: hidden; color: #68727d; text-overflow: ellipsis; white-space: nowrap; }
+.git-worktree-form { display: grid; gap: 6px; margin-top: 8px; }
+.git-worktree-form input { height: 28px; padding: 0 7px; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 4px; outline: 0; font-size: 10px; }
+.git-worktree-form input:focus { border-color: var(--accent-purple); }
+.git-worktree-form .secondary-button { justify-content: center; height: 27px; font-size: 10px; }
 .git-changes { min-height: 0; flex: 0 0 190px; overflow: auto; padding: 6px; border-bottom: 1px solid var(--border); }
 .git-change { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 7px; color: var(--muted); font-size: 11px; }
 .git-change:hover { color: var(--text); background: var(--elevated); border-radius: 4px; }
