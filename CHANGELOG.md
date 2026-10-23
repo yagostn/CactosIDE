@@ -32,3 +32,4 @@
 - Processos iniciados por agentes vinculados à sessão de origem no histórico persistente.
 - Fundação persistente de Message Bus e Context Manager com mensagens tipadas, deduplicação, entrega controlada e contexto com proveniência.
 - Painel Agents com envio de mensagens `MESSAGE` para sessões ativas e histórico de fila.
+- Despacho explícito de mensagens queued para sessões Codex encerradas por retomada oficial.

@@ -266,6 +266,11 @@ export async function updateAgentMessage(projectPath: string, messageId: string,
   return messageBusRecordSchema.parse(await invoke<unknown>('update_agent_message', { projectPath, messageId, status, error }));
 }
 
+export async function dispatchAgentMessage(projectPath: string, messageId: string): Promise<MessageBusRecord> {
+  if (!isTauriRuntime) throw new Error('Despacho de mensagens exige a janela Tauri.');
+  return messageBusRecordSchema.parse(await invoke<unknown>('dispatch_agent_message', { projectPath, messageId }));
+}
+
 export async function saveSharedContext(projectPath: string, input: SharedContextInput): Promise<SharedContextRecord> {
   if (!isTauriRuntime) throw new Error('Contexto compartilhado exige a janela Tauri.');
   return sharedContextRecordSchema.parse(await invoke<unknown>('save_shared_context', { projectPath, input }));

@@ -886,15 +886,16 @@ async fn start_agent_session(
         .await?)
 }
 
-#[tauri::command]
-async fn resume_agent_session(
+#[allow(clippy::too_many_arguments)]
+async fn resume_agent_runtime(
     app: AppHandle,
     project_path: String,
     session_id: String,
     prompt: String,
     sandbox: String,
     approval_id: Option<String>,
-    state: State<'_, AppState>,
+    database: SqlitePool,
+    agents: Arc<Mutex<HashMap<String, AgentSession>>>,
 ) -> Result<AgentSessionRecord, AppError> {
     let root = project_root(&project_path)?;
     let sandbox = validate_agent_sandbox(&sandbox)?;
@@ -902,7 +903,6 @@ async fn resume_agent_session(
     if prompt.is_empty() || prompt.len() > 50_000 {
         return Err(AppError::Terminal("o prompt do agente é inválido".into()));
     }
-    let database = pool(&state)?;
     let record = sqlx::query_as::<_, AgentSessionRecord>("SELECT id, agent_id, project_path, cwd, external_session_id, status, sandbox, created_at, started_at, ended_at FROM agent_sessions WHERE id = ? AND project_path = ?")
         .bind(&session_id)
         .bind(&project_path)
@@ -925,8 +925,7 @@ async fn resume_agent_session(
         approval_id.as_deref(),
     )
     .await?;
-    if state
-        .agents
+    if agents
         .lock()
         .map_err(|_| AppError::Terminal("não foi possível acessar as sessões de agentes".into()))?
         .contains_key(&session_id)
@@ -993,8 +992,7 @@ async fn resume_agent_session(
         .execute(&database)
         .await?;
     let child = Arc::new(Mutex::new(child));
-    state
-        .agents
+    agents
         .lock()
         .map_err(|_| AppError::Terminal("não foi possível registrar a sessão do agente".into()))?
         .insert(
@@ -1006,17 +1004,35 @@ async fn resume_agent_session(
         );
     spawn_agent_output_reader(app.clone(), database.clone(), session_id.clone(), stdout);
     spawn_agent_stderr_reader(app.clone(), database.clone(), session_id.clone(), stderr);
-    spawn_agent_exit_watcher(
-        app,
-        state.agents.clone(),
-        session_id.clone(),
-        child,
-        database.clone(),
-    );
+    spawn_agent_exit_watcher(app, agents, session_id.clone(), child, database.clone());
     Ok(sqlx::query_as::<_, AgentSessionRecord>("SELECT id, agent_id, project_path, cwd, external_session_id, status, sandbox, created_at, started_at, ended_at FROM agent_sessions WHERE id = ?")
         .bind(session_id)
         .fetch_one(&database)
         .await?)
+}
+
+#[tauri::command]
+async fn resume_agent_session(
+    app: AppHandle,
+    project_path: String,
+    session_id: String,
+    prompt: String,
+    sandbox: String,
+    approval_id: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<AgentSessionRecord, AppError> {
+    let database = pool(&state)?;
+    resume_agent_runtime(
+        app,
+        project_path,
+        session_id,
+        prompt,
+        sandbox,
+        approval_id,
+        database,
+        state.agents.clone(),
+    )
+    .await
 }
 
 #[tauri::command]
@@ -1265,6 +1281,112 @@ async fn update_agent_message(
         return Err(AppError::Terminal(
             "mensagem não está disponível para atualização".into(),
         ));
+    }
+    Ok(sqlx::query_as::<_, MessageBusRecord>("SELECT id, project_path, sender_type, sender_id, recipient_type, recipient_id, message_type, correlation_id, dedupe_key, payload, status, attempts, max_attempts, created_at, delivered_at, cancelled_at, error FROM message_bus_messages WHERE id = ? AND project_path = ?")
+        .bind(message_id)
+        .bind(project_path)
+        .fetch_one(&database)
+        .await?)
+}
+
+#[tauri::command]
+async fn dispatch_agent_message(
+    app: AppHandle,
+    project_path: String,
+    message_id: String,
+    state: State<'_, AppState>,
+) -> Result<MessageBusRecord, AppError> {
+    let project_path = project_root(&project_path)?.to_string_lossy().into_owned();
+    let database = pool(&state)?;
+    let message = sqlx::query_as::<_, MessageBusRecord>("SELECT id, project_path, sender_type, sender_id, recipient_type, recipient_id, message_type, correlation_id, dedupe_key, payload, status, attempts, max_attempts, created_at, delivered_at, cancelled_at, error FROM message_bus_messages WHERE id = ? AND project_path = ?")
+        .bind(&message_id)
+        .bind(&project_path)
+        .fetch_optional(&database)
+        .await?
+        .ok_or_else(|| AppError::Terminal("mensagem não encontrada".into()))?;
+    if message.status != "queued" {
+        return Err(AppError::Terminal(
+            "somente mensagens queued podem ser despachadas".into(),
+        ));
+    }
+    let recipient_id = message.recipient_id.clone().ok_or_else(|| {
+        AppError::Terminal("a mensagem não possui uma sessão destinatária".into())
+    })?;
+    let recipient = sqlx::query_as::<_, AgentSessionRecord>("SELECT id, agent_id, project_path, cwd, external_session_id, status, sandbox, created_at, started_at, ended_at FROM agent_sessions WHERE id = ? AND project_path = ?")
+        .bind(&recipient_id)
+        .bind(&project_path)
+        .fetch_optional(&database)
+        .await?
+        .ok_or_else(|| AppError::Terminal("sessão destinatária não encontrada".into()))?;
+    if recipient.status == "running" {
+        return Err(AppError::Terminal(
+            "a sessão destinatária ainda está em execução; aguarde o encerramento antes de retomar"
+                .into(),
+        ));
+    }
+    if recipient.agent_id != "codex" || recipient.external_session_id.is_none() {
+        return Err(AppError::Terminal(
+            "o adaptador destinatário ainda não possui transporte de retomada".into(),
+        ));
+    }
+    let payload = serde_json::from_str::<serde_json::Value>(&message.payload)
+        .map_err(|_| AppError::Terminal("payload da mensagem não é JSON válido".into()))?;
+    let prompt = payload
+        .get("text")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(ToString::to_string)
+        .unwrap_or_else(|| format!("Mensagem de colaboração: {}", message.payload));
+    let resumed = resume_agent_runtime(
+        app,
+        project_path.clone(),
+        recipient_id.clone(),
+        prompt,
+        "read-only".into(),
+        None,
+        database.clone(),
+        state.agents.clone(),
+    )
+    .await;
+    match resumed {
+        Ok(_) => {
+            sqlx::query("UPDATE message_bus_messages SET status = 'delivered', attempts = attempts + 1, delivered_at = ? WHERE id = ? AND status = 'queued'")
+                .bind(Utc::now().to_rfc3339())
+                .bind(&message_id)
+                .execute(&database)
+                .await?;
+            record_audit_event(
+                &database,
+                Some(&project_path),
+                "user",
+                None,
+                "message.dispatch",
+                &message_id,
+                "delivered",
+                serde_json::json!({ "recipientSessionId": recipient_id }),
+            )
+            .await?;
+        }
+        Err(error) => {
+            sqlx::query("UPDATE message_bus_messages SET status = 'failed', attempts = attempts + 1, error = ? WHERE id = ? AND status = 'queued'")
+                .bind(error.to_string())
+                .bind(&message_id)
+                .execute(&database)
+                .await?;
+            record_audit_event(
+                &database,
+                Some(&project_path),
+                "user",
+                None,
+                "message.dispatch",
+                &message_id,
+                "failed",
+                serde_json::json!({}),
+            )
+            .await?;
+            return Err(error);
+        }
     }
     Ok(sqlx::query_as::<_, MessageBusRecord>("SELECT id, project_path, sender_type, sender_id, recipient_type, recipient_id, message_type, correlation_id, dedupe_key, payload, status, attempts, max_attempts, created_at, delivered_at, cancelled_at, error FROM message_bus_messages WHERE id = ? AND project_path = ?")
         .bind(message_id)
@@ -3606,6 +3728,7 @@ pub fn run() {
             send_agent_message,
             list_agent_messages,
             update_agent_message,
+            dispatch_agent_message,
             save_shared_context,
             list_shared_context,
             delete_shared_context,
