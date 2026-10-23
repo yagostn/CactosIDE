@@ -1,14 +1,14 @@
 import { useState } from 'react';
 import { Handle, Position, type NodeProps } from '@xyflow/react';
 import {
-  Bot,
+  AtSign,
   CheckSquare,
   FolderKanban,
   GitBranch,
-  GitCommit,
   Globe2,
   ListTodo,
   Maximize2,
+  Mic,
   Minimize2,
   NotebookPen,
   Paperclip,
@@ -42,7 +42,7 @@ export function CanvasNode({ data, id }: NodeProps) {
   }
 }
 
-// 1. PROJECT NODE
+// 1. PROJECT NODE (Matching Lovable 100%)
 function ProjectNodeCard({
   data,
   id,
@@ -53,18 +53,20 @@ function ProjectNodeCard({
   onDelete?: (id: string) => void;
 }) {
   const title = String(data.title ?? 'Sistema Financeiro');
-  const path = String(data.path ?? data.description ?? '/local/sistema-financeiro');
+  const path = String(data.path ?? '~/demo/projeto');
+  const branch = String(data.branch ?? 'main');
+  const files = String(data.files ?? '128');
 
   return (
     <div className="group relative w-[220px] overflow-hidden rounded-xl border border-border/60 bg-surface text-xs shadow-[0_12px_30px_-20px_rgb(0_0_0/0.5)] transition-all duration-200 hover:-translate-y-px hover:border-border">
       <Handle type="target" position={Position.Left} className="react-flow__handle" />
       <div className="flex items-center gap-2 px-3 py-2.5">
-        <div className="flex size-6 shrink-0 items-center justify-center rounded-lg bg-hover text-foreground">
-          <FolderKanban className="size-3.5" />
+        <div className="flex size-6 items-center justify-center rounded-lg bg-hover">
+          <FolderKanban className="size-3.5 text-foreground" />
         </div>
         <div className="min-w-0 flex-1">
           <div className="truncate font-medium text-foreground">{title}</div>
-          <div className="truncate font-mono text-[10px] text-faint">main · 12 arquivos</div>
+          <div className="truncate text-[10px] text-faint">Project</div>
         </div>
         {onDelete && (
           <button
@@ -73,23 +75,41 @@ function ProjectNodeCard({
               e.stopPropagation();
               onDelete(id);
             }}
-            className="nodrag rounded p-0.5 text-faint hover:bg-hover hover:text-foreground"
+            className="nodrag rounded p-0.5 text-faint opacity-0 transition-opacity hover:bg-hover hover:text-foreground group-hover:opacity-100 cursor-pointer"
             title="Remover"
           >
-            <X className="size-3" />
+            <X className="size-3.5" />
           </button>
         )}
       </div>
-      <div className="border-t border-border/40 bg-background/50 px-3 py-1.5 font-mono text-[10px] text-faint flex items-center justify-between">
-        <span className="truncate">{path}</span>
-        <span className="size-1.5 rounded-full bg-ok" title="Ativo" />
+
+      <div className="space-y-1 px-2.5 py-2 text-[11px]">
+        <div className="flex justify-between gap-2">
+          <span className="text-faint">Caminho</span>
+          <span className="truncate text-muted-foreground font-mono text-[10.5px]">{path}</span>
+        </div>
+        <div className="flex justify-between gap-2">
+          <span className="text-faint">Branch</span>
+          <span className="truncate text-muted-foreground font-mono text-[10.5px]">{branch}</span>
+        </div>
+        <div className="flex justify-between gap-2">
+          <span className="text-faint">Arquivos</span>
+          <span className="truncate text-muted-foreground">{files}</span>
+        </div>
+      </div>
+
+      <div className="flex items-center justify-between border-t border-border/70 px-2.5 py-1.5 text-[10px] text-muted-foreground">
+        <span className="flex items-center gap-1.5">
+          <span className="inline-block size-1.5 shrink-0 rounded-full bg-faint" />
+          Idle
+        </span>
       </div>
       <Handle type="source" position={Position.Right} className="react-flow__handle" />
     </div>
   );
 }
 
-// 2. AGENT NODE
+// 2. AGENT NODE (Matching Lovable 100%)
 type AgentSize = 'compact' | 'standard' | 'expanded';
 
 function AgentNodeCard({
@@ -103,10 +123,20 @@ function AgentNodeCard({
 }) {
   const title = String(data.title ?? 'Claude Arquiteto');
   const provider = (data.provider as string) ?? (title.toLowerCase().includes('gemini') ? 'google' : title.toLowerCase().includes('codex') ? 'codex' : 'anthropic');
-  const model = String(data.model ?? (provider === 'google' ? 'gemini-2.5-pro' : provider === 'codex' ? 'codex-davinci' : 'claude-3-7-sonnet'));
-  const role = String(data.role ?? (title.toLowerCase().includes('qa') ? 'QA' : title.toLowerCase().includes('backend') ? 'Backend' : 'Arquiteto'));
+  const subtitle = String(
+    data.subtitle ??
+      (provider === 'google'
+        ? 'gemini-sim-pro · QA · Sistema Financeiro'
+        : provider === 'codex'
+          ? title.toLowerCase().includes('frontend')
+            ? 'codex-sim-2 · Frontend · Sistema Financeiro'
+            : 'codex-sim-2 · Backend · Sistema Financeiro'
+          : 'claude-sim-4 · Arquiteto · Sistema Financeiro'),
+  );
+
   const [size, setSize] = useState<AgentSize>((data.size as AgentSize) ?? 'standard');
   const [prompt, setPrompt] = useState('');
+  const [mode, setMode] = useState('Implementar');
   const [messages, setMessages] = useState<Array<{ sender: string; text: string }>>([
     ...(Array.isArray(data.initialMessages) ? (data.initialMessages as Array<{ sender: string; text: string }>) : []),
   ]);
@@ -117,15 +147,23 @@ function AgentNodeCard({
   const logoSrc =
     provider === 'google'
       ? '/logos/gemini.svg'
-      : provider === 'anthropic' || title.toLowerCase().includes('claude')
-        ? '/logos/claude-ai-icon.svg'
-        : null;
+      : provider === 'codex'
+        ? '/logos/openai_dark.svg'
+        : '/logos/claude-ai-icon.svg';
+
+  const statusDotClass =
+    title.toLowerCase().includes('backend')
+      ? 'bg-run animate-pulse-dot'
+      : title.toLowerCase().includes('qa')
+        ? 'bg-err'
+        : title.toLowerCase().includes('arquiteto')
+          ? 'bg-warn animate-pulse-dot'
+          : 'bg-muted-foreground';
 
   const quickChips = [
     'Planejar a próxima tarefa',
     'Revisar alterações',
     'Escrever testes',
-    'Implementar',
   ];
 
   const handleSend = (textToSend?: string) => {
@@ -134,7 +172,7 @@ function AgentNodeCard({
     setMessages((prev) => [
       ...prev,
       { sender: 'Você', text: text.trim() },
-      { sender: title, text: `Processando "${text.trim()}": analisando workspace e executando tarefas pertinentes.` },
+      { sender: title, text: `Processando "${text.trim()}": executando tarefa no workspace.` },
     ]);
     setPrompt('');
   };
@@ -144,29 +182,23 @@ function AgentNodeCard({
 
   return (
     <div
-      className={`group relative flex flex-col overflow-hidden rounded-2xl border border-border/60 bg-surface text-xs shadow-[0_24px_60px_-30px_rgb(0_0_0/0.6)] transition-all duration-200 hover:border-border ${widthClass} ${heightClass}`}
+      className={`group relative flex flex-col overflow-hidden rounded-2xl border border-border/60 bg-surface text-xs shadow-[0_24px_60px_-30px_rgb(0_0_0/0.6)] transition-[border-color,box-shadow,transform] duration-200 hover:border-border ${widthClass} ${heightClass}`}
     >
-      {/* Top accent line */}
       <div className={`pointer-events-none absolute left-3 top-0 h-px w-8 rounded-full opacity-70 ${accentColorClass}`} />
-
       <Handle type="target" position={Position.Left} className="react-flow__handle" />
 
       {/* Header */}
       <div className="drag-handle flex cursor-grab items-center gap-2 border-b border-border/40 px-3 py-2 active:cursor-grabbing">
         <div className="flex size-6 shrink-0 items-center justify-center rounded border border-border bg-background">
-          {logoSrc ? (
-            <img src={logoSrc} alt={title} className="size-3.5 object-contain" />
-          ) : (
-            <Bot className="size-3.5 text-foreground" />
-          )}
+          <img alt={title} draggable={false} className="shrink-0 object-contain size-3.5" src={logoSrc} />
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5 truncate font-medium text-foreground">
             {title}
-            <span className="inline-block size-1.5 shrink-0 rounded-full bg-ok" />
+            <span className={`inline-block size-1.5 shrink-0 rounded-full ${statusDotClass}`} />
           </div>
           <div className="truncate text-[10px] text-faint">
-            {model} · {role}
+            {subtitle}
           </div>
         </div>
 
@@ -176,28 +208,34 @@ function AgentNodeCard({
             type="button"
             onClick={() => setSize('compact')}
             aria-label="Compacto"
-            className={`nodrag flex size-5 items-center justify-center rounded transition-colors ${size === 'compact' ? 'bg-hover text-foreground' : 'text-faint hover:bg-hover hover:text-foreground'}`}
             title="Compacto"
+            className={`nodrag flex size-6 items-center justify-center rounded transition-colors cursor-pointer ${
+              size === 'compact' ? 'bg-hover text-foreground' : 'text-faint hover:bg-hover hover:text-foreground'
+            }`}
           >
-            <Minimize2 className="size-2.5" />
+            <Minimize2 className="size-3" />
           </button>
           <button
             type="button"
             onClick={() => setSize('standard')}
             aria-label="Padrão"
-            className={`nodrag flex size-5 items-center justify-center rounded transition-colors ${size === 'standard' ? 'bg-hover text-foreground' : 'text-faint hover:bg-hover hover:text-foreground'}`}
             title="Padrão"
+            className={`nodrag flex size-6 items-center justify-center rounded transition-colors cursor-pointer ${
+              size === 'standard' ? 'bg-hover text-foreground' : 'text-faint hover:bg-hover hover:text-foreground'
+            }`}
           >
-            <Square className="size-2.5" />
+            <Square className="size-3" />
           </button>
           <button
             type="button"
             onClick={() => setSize('expanded')}
             aria-label="Expandido"
-            className={`nodrag flex size-5 items-center justify-center rounded transition-colors ${size === 'expanded' ? 'bg-hover text-foreground' : 'text-faint hover:bg-hover hover:text-foreground'}`}
             title="Expandido"
+            className={`nodrag flex size-6 items-center justify-center rounded transition-colors cursor-pointer ${
+              size === 'expanded' ? 'bg-hover text-foreground' : 'text-faint hover:bg-hover hover:text-foreground'
+            }`}
           >
-            <Maximize2 className="size-2.5" />
+            <Maximize2 className="size-3" />
           </button>
           {onDelete && (
             <button
@@ -206,11 +244,11 @@ function AgentNodeCard({
                 e.stopPropagation();
                 onDelete(id);
               }}
-              aria-label="Fechar"
-              className="nodrag flex size-5 items-center justify-center rounded text-faint hover:bg-hover hover:text-foreground"
+              aria-label="Fechar painel"
               title="Fechar painel"
+              className="nodrag flex size-6 items-center justify-center rounded text-faint hover:bg-hover hover:text-foreground cursor-pointer"
             >
-              <X className="size-3" />
+              <X className="size-3.5" />
             </button>
           )}
         </div>
@@ -231,24 +269,20 @@ function AgentNodeCard({
         <div className="nodrag nowheel flex min-h-0 flex-1 cursor-default flex-col">
           <div className="min-h-0 flex-1 select-text overflow-y-auto px-3 py-2 text-[11.5px]">
             {messages.length === 0 ? (
-              <div className="flex h-full flex-col items-center justify-center gap-2.5 py-4 text-center text-faint">
-                <div className="flex size-10 items-center justify-center rounded-xl border border-border bg-background shadow-inner">
-                  {logoSrc ? (
-                    <img src={logoSrc} alt={title} className="size-5 object-contain" />
-                  ) : (
-                    <Bot className="size-5 text-foreground" />
-                  )}
+              <div className="flex h-full flex-col items-center justify-center gap-3 py-6 text-center text-faint">
+                <div className="flex size-10 items-center justify-center rounded-xl border border-border bg-background">
+                  <img alt={title} draggable={false} className="shrink-0 object-contain size-5" src={logoSrc} />
                 </div>
                 <div>
-                  <div className="text-[12.5px] font-medium text-foreground">{title}</div>
-                  <div className="mt-0.5 text-[10.5px]">Pronto para trabalhar · agente autônomo</div>
+                  <div className="text-[13px] font-medium text-foreground">{title}</div>
+                  <div className="mt-0.5 text-[11px]">Pronto para trabalhar · respostas simuladas</div>
                 </div>
-                <div className="flex flex-wrap justify-center gap-1.5 pt-1">
+                <div className="flex flex-wrap justify-center gap-1.5">
                   {quickChips.map((chip) => (
                     <button
                       key={chip}
                       onClick={() => handleSend(chip)}
-                      className="rounded-full border border-border bg-card/60 px-2.5 py-1 text-[10.5px] text-muted-foreground transition-colors hover:border-faint hover:text-foreground active:scale-95"
+                      className="rounded-full border border-border px-2.5 py-1 text-[10.5px] text-muted-foreground transition-colors hover:border-faint hover:text-foreground cursor-pointer active:scale-95"
                     >
                       {chip}
                     </button>
@@ -260,7 +294,11 @@ function AgentNodeCard({
                 {messages.map((msg, idx) => (
                   <div
                     key={idx}
-                    className={`rounded-lg p-2 ${msg.sender === 'Você' ? 'bg-hover/60 ml-4 text-foreground' : 'bg-background/80 mr-4 border border-border/50 text-muted-foreground'}`}
+                    className={`rounded-lg p-2 ${
+                      msg.sender === 'Você'
+                        ? 'bg-hover/60 ml-4 text-foreground'
+                        : 'bg-background/80 mr-4 border border-border/50 text-muted-foreground'
+                    }`}
                   >
                     <div className="text-[10px] font-medium text-faint">{msg.sender}</div>
                     <div className="mt-1 text-[11.5px] leading-relaxed">{msg.text}</div>
@@ -271,7 +309,7 @@ function AgentNodeCard({
           </div>
 
           {/* Prompt Bar */}
-          <div className="border-t border-border/40 p-2 bg-surface/50">
+          <div className="p-2 border-t border-border/40">
             <div className="rounded-lg border border-border bg-background transition-colors focus-within:border-faint">
               <textarea
                 rows={size === 'expanded' ? 3 : 2}
@@ -286,24 +324,46 @@ function AgentNodeCard({
                 placeholder={`Pergunte a ${title}…`}
                 className="block w-full resize-none bg-transparent px-2.5 pt-2 text-[12px] text-foreground outline-none placeholder:text-faint"
               />
-              <div className="flex items-center justify-between px-1.5 pb-1.5">
-                <div className="flex items-center gap-0.5">
-                  <button
-                    type="button"
-                    className="rounded p-1 text-faint transition-colors hover:bg-hover hover:text-foreground"
-                    title="Anexar arquivo"
-                  >
-                    <Paperclip className="size-3.5" />
-                  </button>
-                </div>
+              <div className="flex items-center gap-1 px-1.5 pb-1.5">
+                <button
+                  type="button"
+                  className="rounded p-1 text-faint transition-colors hover:bg-hover hover:text-foreground cursor-pointer"
+                  title="Anexar arquivo"
+                >
+                  <Paperclip className="size-3.5" />
+                </button>
+                <button
+                  type="button"
+                  className="rounded p-1 text-faint transition-colors hover:bg-hover hover:text-foreground cursor-pointer"
+                  title="Mencionar agente"
+                >
+                  <AtSign className="size-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMode(mode === 'Implementar' ? 'Planejar' : 'Implementar')}
+                  className="rounded-full border border-border px-2 py-0.5 text-[10px] text-muted-foreground transition-colors hover:bg-hover cursor-pointer"
+                  title="Modo de trabalho"
+                >
+                  {mode}
+                </button>
+                <button
+                  type="button"
+                  aria-label="Mensagem de voz"
+                  title="Mensagem de voz"
+                  className="flex items-center gap-1 rounded p-1 hover:bg-hover text-faint hover:text-foreground cursor-pointer"
+                >
+                  <Mic className="size-3.5" />
+                </button>
+                <div className="flex-1" />
                 <button
                   type="button"
                   onClick={() => handleSend()}
                   disabled={!prompt.trim()}
-                  className="flex size-6 items-center justify-center rounded bg-primary text-primary-foreground transition-all hover:bg-primary/90 disabled:opacity-30 disabled:pointer-events-none"
-                  title="Enviar"
+                  className="flex items-center gap-1 rounded-md bg-primary px-2 py-1 text-[10.5px] text-primary-foreground disabled:opacity-40 transition-all cursor-pointer"
                 >
                   <Send className="size-3" />
+                  Enviar
                 </button>
               </div>
             </div>
@@ -316,7 +376,7 @@ function AgentNodeCard({
   );
 }
 
-// 3. TERMINAL NODE
+// 3. TERMINAL NODE (Matching Lovable 100%)
 function TerminalNodeCard({
   data,
   id,
@@ -326,64 +386,91 @@ function TerminalNodeCard({
   id: string;
   onDelete?: (id: string) => void;
 }) {
-  const title = String(data.title ?? 'Terminal');
+  const title = String(data.title ?? 'Terminal Testes');
   const [command, setCommand] = useState('');
   const [lines, setLines] = useState<string[]>([
-    'Workflow IDE runtime v0.1.0-proto',
-    '$ pnpm test',
-    '✓ 14 testes executados com sucesso (1.8s)',
+    'Terminal simulado. Digite "help" para ver comandos.',
   ]);
 
   const handleCommandSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!command.trim()) return;
-    setLines((prev) => [...prev, `❯ ${command.trim()}`, `Executado: ${command.trim()}`]);
+    const cmd = command.trim();
+    if (cmd === 'help') {
+      setLines((prev) => [
+        ...prev,
+        `❯ ${cmd}`,
+        'Comandos disponíveis: help, test, status, run, clear',
+      ]);
+    } else if (cmd === 'clear') {
+      setLines(['Terminal simulado. Digite "help" para ver comandos.']);
+    } else if (cmd === 'test') {
+      setLines((prev) => [
+        ...prev,
+        `❯ ${cmd}`,
+        'Executando testes no workspace...',
+        '✓ 14 testes passaram com sucesso (1.2s)',
+      ]);
+    } else {
+      setLines((prev) => [...prev, `❯ ${cmd}`, `Executando: ${cmd}`]);
+    }
     setCommand('');
   };
 
   return (
-    <div className="group relative flex h-[320px] w-[520px] flex-col overflow-hidden rounded-2xl border border-border/60 bg-[#0d0f13] text-xs shadow-[0_24px_60px_-30px_rgb(0_0_0/0.6)] transition-all duration-200 hover:border-border">
+    <div className="group relative flex h-[320px] w-[520px] flex-col overflow-hidden rounded-2xl border border-border/60 bg-surface text-xs shadow-[0_24px_60px_-30px_rgb(0_0_0/0.6)] transition-[border-color,box-shadow,transform] duration-200 hover:border-border">
       <div className="pointer-events-none absolute left-3 top-0 h-px w-8 rounded-full opacity-70 bg-tool-terminal" />
       <Handle type="target" position={Position.Left} className="react-flow__handle" />
 
-      <div className="drag-handle flex cursor-grab items-center gap-2 border-b border-border/50 bg-[#12151b] px-3 py-2 active:cursor-grabbing">
+      <div className="drag-handle flex cursor-grab items-center gap-2 px-3 py-2 active:cursor-grabbing border-b border-border/40">
         <SquareTerminal className="size-3.5 text-tool-terminal" />
-        <span className="font-mono font-medium text-foreground">{title}</span>
-        <span className="text-[10px] text-faint">zsh · local</span>
-        <div className="ml-auto flex items-center gap-1">
-          {onDelete && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onDelete(id);
-              }}
-              className="nodrag rounded p-0.5 text-faint hover:bg-hover hover:text-foreground"
-              title="Fechar terminal"
-            >
-              <X className="size-3" />
-            </button>
-          )}
+        <div className="min-w-0 flex-1 truncate">
+          <span className="font-medium text-foreground">{title}</span>
+          <span className="ml-1.5 text-[10px] text-faint">zsh · ~/demo/sistema-financeiro · Local</span>
         </div>
+        <span className="inline-block size-1.5 shrink-0 rounded-full bg-faint" />
+        <button
+          type="button"
+          aria-label="Maximizar"
+          title="Maximizar"
+          className="nodrag flex size-6 items-center justify-center rounded text-faint hover:bg-hover hover:text-foreground cursor-pointer"
+        >
+          <Maximize2 className="size-3" />
+        </button>
+        {onDelete && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onDelete(id);
+            }}
+            aria-label="Fechar"
+            title="Fechar"
+            className="nodrag flex size-6 items-center justify-center rounded text-faint hover:bg-hover hover:text-foreground cursor-pointer"
+          >
+            <X className="size-3.5" />
+          </button>
+        )}
       </div>
 
-      <div className="nodrag nowheel flex flex-1 flex-col overflow-hidden p-3 font-mono text-[11px] leading-relaxed text-muted-foreground select-text">
-        <div className="flex-1 overflow-y-auto space-y-1">
+      <div className="nodrag nowheel flex min-h-0 flex-1 cursor-default flex-col">
+        <div className="min-h-0 flex-1 select-text overflow-y-auto bg-background px-3 py-2 font-mono leading-relaxed" style={{ fontSize: '11px' }}>
           {lines.map((l, i) => (
-            <div key={i} className={l.startsWith('❯') ? 'text-foreground font-semibold' : ''}>
+            <div key={i} className={l.startsWith('❯') ? 'text-foreground font-semibold' : 'text-faint'}>
               {l}
             </div>
           ))}
+          <form onSubmit={handleCommandSubmit} className="mt-1 flex items-center">
+            <span className="text-tool-terminal">❯&nbsp;</span>
+            <input
+              spellCheck={false}
+              aria-label="Comando para Terminal"
+              className="flex-1 bg-transparent text-foreground caret-foreground outline-none font-mono"
+              value={command}
+              onChange={(e) => setCommand(e.target.value)}
+            />
+          </form>
         </div>
-        <form onSubmit={handleCommandSubmit} className="mt-2 flex items-center gap-1.5 border-t border-border/30 pt-2">
-          <span className="text-tool-terminal font-bold">❯</span>
-          <input
-            value={command}
-            onChange={(e) => setCommand(e.target.value)}
-            placeholder="Digite um comando..."
-            className="flex-1 bg-transparent text-foreground outline-none font-mono text-[11px] placeholder:text-faint"
-          />
-        </form>
       </div>
 
       <Handle type="source" position={Position.Right} className="react-flow__handle" />
@@ -391,7 +478,7 @@ function TerminalNodeCard({
   );
 }
 
-// 4. GIT NODE
+// 4. GIT NODE (Matching Lovable 100%)
 function GitNodeCard({
   data,
   id,
@@ -402,17 +489,21 @@ function GitNodeCard({
   onDelete?: (id: string) => void;
 }) {
   const title = String(data.title ?? 'Git');
-  const branch = String(data.branch ?? 'main');
+  const branch = String(data.branch ?? 'feature/auth');
+  const pending = String(data.pending ?? '4');
+  const lastCommit = String(data.lastCommit ?? 'feat: sessão');
 
   return (
-    <div className="group relative w-[280px] overflow-hidden rounded-xl border border-border/60 bg-surface text-xs shadow-lg transition-all duration-200 hover:border-border">
-      <div className="pointer-events-none absolute left-3 top-0 h-px w-8 rounded-full opacity-70 bg-tool-git" />
+    <div className="group relative w-[220px] overflow-hidden rounded-xl border border-border/60 bg-surface text-xs shadow-[0_12px_30px_-20px_rgb(0_0_0/0.5)] transition-all duration-200 hover:-translate-y-px hover:border-border">
       <Handle type="target" position={Position.Left} className="react-flow__handle" />
-
-      <div className="drag-handle flex cursor-grab items-center gap-2 border-b border-border/40 px-3 py-2 active:cursor-grabbing">
-        <GitBranch className="size-3.5 text-tool-git" />
-        <span className="font-medium text-foreground">{title}</span>
-        <span className="rounded bg-hover px-1.5 py-0.2 font-mono text-[10px] text-faint">{branch}</span>
+      <div className="flex items-center gap-2 px-3 py-2.5">
+        <div className="flex size-6 items-center justify-center rounded-lg bg-hover">
+          <GitBranch className="size-3.5 text-foreground" />
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="truncate font-medium text-foreground">{title}</div>
+          <div className="truncate text-[10px] text-faint">Git</div>
+        </div>
         {onDelete && (
           <button
             type="button"
@@ -420,27 +511,34 @@ function GitNodeCard({
               e.stopPropagation();
               onDelete(id);
             }}
-            className="nodrag ml-auto rounded p-0.5 text-faint hover:bg-hover hover:text-foreground"
+            className="nodrag rounded p-0.5 text-faint opacity-0 transition-opacity hover:bg-hover hover:text-foreground group-hover:opacity-100 cursor-pointer"
           >
-            <X className="size-3" />
+            <X className="size-3.5" />
           </button>
         )}
       </div>
 
-      <div className="p-3 space-y-2">
-        <div className="flex items-center justify-between text-muted-foreground text-[11px]">
-          <span>Alterações pendentes</span>
-          <span className="rounded bg-ok/20 px-1.5 font-mono text-[10px] text-ok">3 arquivos</span>
+      <div className="space-y-1 px-2.5 py-2 text-[11px]">
+        <div className="flex justify-between gap-2">
+          <span className="text-faint">Branch</span>
+          <span className="truncate text-muted-foreground font-mono text-[10.5px]">{branch}</span>
         </div>
-        <div className="rounded border border-border/50 bg-background/60 p-2 text-[10.5px] text-faint font-mono">
-          <div className="text-foreground flex items-center gap-1 font-medium">
-            <GitCommit className="size-3 text-tool-git" />
-            feat: sincronização Lovable UI
-          </div>
-          <div className="mt-1">há 5 min por Yago Santana</div>
+        <div className="flex justify-between gap-2">
+          <span className="text-faint">Pendentes</span>
+          <span className="truncate text-muted-foreground">{pending}</span>
+        </div>
+        <div className="flex justify-between gap-2">
+          <span className="text-faint">Último</span>
+          <span className="truncate text-muted-foreground font-mono text-[10.5px]">{lastCommit}</span>
         </div>
       </div>
 
+      <div className="flex items-center justify-between border-t border-border/70 px-2.5 py-1.5 text-[10px] text-muted-foreground">
+        <span className="flex items-center gap-1.5">
+          <span className="inline-block size-1.5 shrink-0 rounded-full bg-faint" />
+          Idle
+        </span>
+      </div>
       <Handle type="source" position={Position.Right} className="react-flow__handle" />
     </div>
   );
@@ -474,7 +572,7 @@ function NoteNodeCard({
               e.stopPropagation();
               onDelete(id);
             }}
-            className="nodrag ml-auto rounded p-0.5 text-faint hover:bg-hover hover:text-foreground"
+            className="nodrag ml-auto rounded p-0.5 text-faint hover:bg-hover hover:text-foreground cursor-pointer"
           >
             <X className="size-3" />
           </button>
@@ -534,7 +632,7 @@ function TasksNodeCard({
               e.stopPropagation();
               onDelete(id);
             }}
-            className="nodrag rounded p-0.5 text-faint hover:bg-hover hover:text-foreground"
+            className="nodrag rounded p-0.5 text-faint hover:bg-hover hover:text-foreground cursor-pointer"
           >
             <X className="size-3" />
           </button>
@@ -549,7 +647,9 @@ function TasksNodeCard({
             className="flex items-center gap-2 rounded px-1.5 py-1 cursor-pointer hover:bg-hover transition-colors"
           >
             <div
-              className={`size-3.5 rounded border flex items-center justify-center ${item.done ? 'bg-primary border-primary text-primary-foreground' : 'border-border'}`}
+              className={`size-3.5 rounded border flex items-center justify-center ${
+                item.done ? 'bg-primary border-primary text-primary-foreground' : 'border-border'
+              }`}
             >
               {item.done && <CheckSquare className="size-2.5" />}
             </div>
@@ -598,7 +698,7 @@ function BrowserNodeCard({
               e.stopPropagation();
               onDelete(id);
             }}
-            className="nodrag rounded p-0.5 text-faint hover:bg-hover hover:text-foreground"
+            className="nodrag rounded p-0.5 text-faint hover:bg-hover hover:text-foreground cursor-pointer"
           >
             <X className="size-3" />
           </button>

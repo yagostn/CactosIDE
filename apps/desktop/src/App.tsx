@@ -3,7 +3,6 @@ import {
   addEdge,
   Background,
   Controls,
-  MiniMap,
   ReactFlow,
   useEdgesState,
   useNodesState,
@@ -16,37 +15,23 @@ import {
 } from '@xyflow/react';
 import {
   Bell,
-  Bot,
   Bug,
   Check,
-  ChevronDown,
   ChevronRight,
   Command,
-  Cpu,
-  Crosshair,
-  FolderKanban,
   FolderOpen,
-  GitBranch,
-  Globe2,
   History,
   LayoutGrid,
-  ListTodo,
-  Maximize2,
   MessageSquare,
-  NotebookPen,
   PanelLeft,
   PanelRight,
   Pause,
   Play,
   Plus,
-  Redo2,
   Search,
   Settings,
   Square,
   SquareTerminal,
-  Trash2,
-  Undo2,
-  Wifi,
   X,
 } from 'lucide-react';
 import type { PanelKind, Project, Workspace } from '@workflow-ide/shared-types';
@@ -66,106 +51,137 @@ import {
   loadWorkspacePanels,
   saveWorkspaceConnection,
   saveWorkspacePanel,
-  selectDirectory,
   touchProject,
 } from './lib/runtime';
 import { useIdeStore } from './stores/ide-store';
 
 export type ViewMode = 'home' | 'canvas' | 'console' | 'chat';
 
-const DEFAULT_FULLSTACK_NODES: Node[] = [
+const DEMO_PROJECTS: Project[] = [
+  { id: 'p_finance', name: 'Sistema Financeiro', path: '~/demo/projeto', createdAt: '', updatedAt: '' },
+  { id: 'p_ponto', name: 'Sistema de Ponto', path: '~/demo/sistema-ponto', createdAt: '', updatedAt: '' },
+  { id: 'p_connect', name: 'ConnectHub', path: '~/demo/connecthub', createdAt: '', updatedAt: '' },
+  { id: 'p_exp', name: 'Projeto Experimental', path: '~/demo/experimental', createdAt: '', updatedAt: '' },
+];
+
+const DEMO_WORKSPACES: Workspace[] = [
+  { id: 'ws_api', projectId: 'p_finance', name: 'Desenvolvimento de API', layout: 'fullstack', createdAt: '', updatedAt: '' },
+  { id: 'ws_fe', projectId: 'p_finance', name: 'Frontend Dashboard', layout: 'default', createdAt: '', updatedAt: '' },
+  { id: 'ws_review', projectId: 'p_finance', name: 'Revisão de Código', layout: 'default', createdAt: '', updatedAt: '' },
+  { id: 'ws_e2e', projectId: 'p_finance', name: 'Testes E2E', layout: 'default', createdAt: '', updatedAt: '' },
+  { id: 'ws_bugs', projectId: 'p_finance', name: 'Correção de Bugs', layout: 'default', createdAt: '', updatedAt: '' },
+];
+
+const LOVABLE_INITIAL_NODES: Node[] = [
   {
-    id: 'n_proj',
+    id: 'n_mvl36r4m0spj',
     type: 'canvas',
     position: { x: 0, y: 416 },
-    data: { kind: 'project', title: 'Sistema Financeiro', path: '/local/sistema-financeiro' },
+    style: { width: 220 },
+    data: {
+      kind: 'project',
+      title: 'Sistema Financeiro',
+      path: '~/demo/projeto',
+      branch: 'main',
+      files: '128',
+    },
   },
   {
-    id: 'n_claude',
+    id: 'n_mvl36r4m10c9',
     type: 'canvas',
     position: { x: 540, y: 416 },
+    style: { width: 420, height: 380 },
     data: {
       kind: 'agent',
       title: 'Claude Arquiteto',
       provider: 'anthropic',
-      model: 'claude-3-7-sonnet',
-      role: 'Arquiteto',
+      subtitle: 'claude-sim-4 · Arquiteto · Sistema Financeiro',
     },
   },
   {
-    id: 'n_codex_be',
+    id: 'n_mvl36r4m2cq6',
     type: 'canvas',
     position: { x: 1080, y: 52 },
-    data: {
-      kind: 'agent',
-      title: 'Codex Backend',
-      provider: 'codex',
-      model: 'codex-davinci',
-      role: 'Backend',
-    },
-  },
-  {
-    id: 'n_codex_fe',
-    type: 'canvas',
-    position: { x: 1080, y: 468 },
+    style: { width: 420, height: 380 },
     data: {
       kind: 'agent',
       title: 'Codex Frontend',
       provider: 'codex',
-      model: 'codex-davinci',
-      role: 'Frontend',
+      subtitle: 'codex-sim-2 · Frontend · Sistema Financeiro',
     },
   },
   {
-    id: 'n_gemini_qa',
+    id: 'n_mvl36r4m3ovt',
+    type: 'canvas',
+    position: { x: 1080, y: 468 },
+    style: { width: 420, height: 380 },
+    data: {
+      kind: 'agent',
+      title: 'Codex Backend',
+      provider: 'codex',
+      subtitle: 'codex-sim-2 · Backend · Sistema Financeiro',
+    },
+  },
+  {
+    id: 'n_mvl36r4m4kpx',
     type: 'canvas',
     position: { x: 1080, y: 884 },
+    style: { width: 420, height: 380 },
     data: {
       kind: 'agent',
       title: 'Gemini QA',
       provider: 'google',
-      model: 'gemini-2.5-pro',
-      role: 'QA & Testes',
+      subtitle: 'gemini-sim-pro · QA · Sistema Financeiro',
     },
   },
   {
-    id: 'n_term',
+    id: 'n_mvl36r4m5dtj',
     type: 'canvas',
     position: { x: 1620, y: 312 },
-    data: { kind: 'terminal', title: 'Terminal Testes' },
+    style: { width: 520, height: 320 },
+    data: {
+      kind: 'terminal',
+      title: 'Terminal Testes',
+    },
   },
   {
-    id: 'n_git',
+    id: 'n_mvl36r4m6sl6',
     type: 'canvas',
     position: { x: 2160, y: 416 },
-    data: { kind: 'git', title: 'Git Repositório', branch: 'main' },
+    style: { width: 220 },
+    data: {
+      kind: 'git',
+      title: 'Git',
+      branch: 'feature/auth',
+      pending: '4',
+      lastCommit: 'feat: sessão',
+    },
   },
 ];
 
-const DEFAULT_FULLSTACK_EDGES: Edge[] = [
-  { id: 'e_proj_claude', source: 'n_proj', target: 'n_claude', animated: true },
-  { id: 'e_claude_be', source: 'n_claude', target: 'n_codex_be', animated: true },
-  { id: 'e_claude_fe', source: 'n_claude', target: 'n_codex_fe', animated: true },
-  { id: 'e_claude_qa', source: 'n_claude', target: 'n_gemini_qa', animated: true },
-  { id: 'e_be_term', source: 'n_codex_be', target: 'n_term', animated: true },
-  { id: 'e_fe_term', source: 'n_codex_fe', target: 'n_term', animated: true },
-  { id: 'e_term_git', source: 'n_term', target: 'n_git', animated: true },
+const LOVABLE_INITIAL_EDGES: Edge[] = [
+  { id: 'e_mvl36r4m7ywm', source: 'n_mvl36r4m0spj', target: 'n_mvl36r4m10c9', animated: true },
+  { id: 'e_mvl36r4m8l7j', source: 'n_mvl36r4m10c9', target: 'n_mvl36r4m2cq6', label: '→ delegação', animated: true },
+  { id: 'e_mvl36r4m9tkv', source: 'n_mvl36r4m10c9', target: 'n_mvl36r4m3ovt', label: '→ delegação', animated: true },
+  { id: 'e_mvl36r4magpl', source: 'n_mvl36r4m10c9', target: 'n_mvl36r4m4kpx', label: '→ delegação', animated: true },
+  { id: 'e_mvl36r4mbgft', source: 'n_mvl36r4m2cq6', target: 'n_mvl36r4m5dtj', animated: true },
+  { id: 'e_mvl36r4mc6aj', source: 'n_mvl36r4m3ovt', target: 'n_mvl36r4m5dtj', animated: true },
+  { id: 'e_mvl36r4md19v', source: 'n_mvl36r4m4kpx', target: 'n_mvl36r4m5dtj', animated: true },
+  { id: 'e_mvl36r4meiuu', source: 'n_mvl36r4m5dtj', target: 'n_mvl36r4m6sl6', animated: true },
 ];
 
 export function App() {
-  const [viewMode, setViewMode] = useState<ViewMode>('home');
+  const [viewMode, setViewMode] = useState<ViewMode>('canvas');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [rightPanelOpen, setRightPanelOpen] = useState(true);
-  const [nodes, setNodes, onNodesChangeState] = useNodesState(DEFAULT_FULLSTACK_NODES);
-  const [edges, setEdges, onEdgesChangeState] = useEdgesState(DEFAULT_FULLSTACK_EDGES);
+  const [nodes, setNodes, onNodesChangeState] = useNodesState(LOVABLE_INITIAL_NODES);
+  const [edges, setEdges, onEdgesChangeState] = useEdgesState(LOVABLE_INITIAL_EDGES);
   const [commandOpen, setCommandOpen] = useState(false);
   const [commandQuery, setCommandQuery] = useState('');
   const [newProjectOpen, setNewProjectOpen] = useState(false);
   const [newWorkspaceOpen, setNewWorkspaceOpen] = useState(false);
-  const [addMenuOpen, setAddMenuOpen] = useState(false);
-  const [layoutsMenuOpen, setLayoutsMenuOpen] = useState(false);
-  const [workspaceOptions, setWorkspaceOptions] = useState<Workspace[]>([]);
-  const [activeTool, setActiveTool] = useState<RightTool>('inspector');
+  const [workspaceOptions, setWorkspaceOptions] = useState<Workspace[]>(DEMO_WORKSPACES);
+  const [activeTool, setActiveTool] = useState<RightTool>('agents');
   const [isRunning, setIsRunning] = useState(false);
 
   const setProjects = useIdeStore((state) => state.setProjects);
@@ -234,195 +250,44 @@ export function App() {
       void saveWorkspacePanel({
         id: node.id,
         workspaceId: activeWorkspace.id,
-        kind,
         title,
+        kind,
         x: Math.round(node.position.x),
         y: Math.round(node.position.y),
-        width: Math.round(node.measured?.width ?? 400),
-        height: Math.round(node.measured?.height ?? 300),
-        data: (existing?.data ?? {}) as Record<string, unknown>,
+        width: 380,
+        height: 280,
+        data: (existing?.data as Record<string, unknown>) ?? {},
       });
     },
     [activeWorkspace, nodes],
   );
 
-  const addNodeWithKind = useCallback(
-    (kind: PanelKind | 'project', title: string, customData?: Record<string, unknown>) => {
-      const id = `node-${kind}-${Date.now()}`;
-      const x = 300 + Math.random() * 200;
-      const y = 200 + Math.random() * 150;
-      const newNode: Node = {
-        id,
-        type: 'canvas',
-        position: { x, y },
-        data: {
-          kind,
-          title,
-          ...customData,
-          onDelete: removeNode,
-        },
-      };
-      setNodes((prev) => [...prev, newNode]);
-      if (activeWorkspace) {
-        void saveWorkspacePanel({
-          id,
-          workspaceId: activeWorkspace.id,
-          kind: kind === 'project' ? 'note' : kind,
-          title,
-          x: Math.round(x),
-          y: Math.round(y),
-          width: 400,
-          height: 300,
-          data: customData ?? {},
-        });
-      }
-      setAddMenuOpen(false);
-    },
-    [activeWorkspace, removeNode, setNodes],
-  );
-
-  // Template handler
   const handleApplyTemplate = useCallback(
-    (preset: TemplatePreset) => {
+    (template: TemplatePreset) => {
       let presetNodes: Node[] = [];
       let presetEdges: Edge[] = [];
 
-      switch (preset) {
-        case 'empty':
-          presetNodes = [
-            {
-              id: 'n_proj',
-              type: 'canvas',
-              position: { x: 100, y: 250 },
-              data: { kind: 'project', title: activeProject?.name ?? 'Meu Projeto', path: activeProject?.path ?? '/local' },
-            },
-          ];
-          presetEdges = [];
-          break;
+      switch (template) {
         case 'fullstack':
-        case 'workspace_complete':
-          presetNodes = [
-            ...DEFAULT_FULLSTACK_NODES,
-            {
-              id: 'n_tasks',
-              type: 'canvas',
-              position: { x: 540, y: 884 },
-              data: { kind: 'tasks', title: 'Roadmap da Release' },
-            },
-            {
-              id: 'n_browser',
-              type: 'canvas',
-              position: { x: 1620, y: 700 },
-              data: { kind: 'browser', title: 'App Preview', url: 'http://localhost:3000' },
-            },
-          ];
-          presetEdges = [
-            ...DEFAULT_FULLSTACK_EDGES,
-            { id: 'e_claude_tasks', source: 'n_claude', target: 'n_tasks', animated: true },
-          ];
-          break;
-        case 'review':
-          presetNodes = [
-            {
-              id: 'n_proj',
-              type: 'canvas',
-              position: { x: 100, y: 300 },
-              data: { kind: 'project', title: activeProject?.name ?? 'Sistema Financeiro' },
-            },
-            {
-              id: 'n_claude',
-              type: 'canvas',
-              position: { x: 450, y: 200 },
-              data: { kind: 'agent', title: 'Claude Revisor', provider: 'anthropic', model: 'claude-3-7-sonnet' },
-            },
-            {
-              id: 'n_gemini',
-              type: 'canvas',
-              position: { x: 450, y: 600 },
-              data: { kind: 'agent', title: 'Gemini Security QA', provider: 'google', model: 'gemini-2.5-pro' },
-            },
-            {
-              id: 'n_git',
-              type: 'canvas',
-              position: { x: 950, y: 350 },
-              data: { kind: 'git', title: 'Branch Review', branch: 'feat/auth-v2' },
-            },
-          ];
-          presetEdges = [
-            { id: 'e_pr_claude', source: 'n_proj', target: 'n_claude', animated: true },
-            { id: 'e_pr_gemini', source: 'n_proj', target: 'n_gemini', animated: true },
-            { id: 'e_claude_git', source: 'n_claude', target: 'n_git', animated: true },
-            { id: 'e_gemini_git', source: 'n_gemini', target: 'n_git', animated: true },
-          ];
-          break;
-        case 'bugfix':
-          presetNodes = [
-            {
-              id: 'n_proj',
-              type: 'canvas',
-              position: { x: 100, y: 300 },
-              data: { kind: 'project', title: activeProject?.name ?? 'Sistema Financeiro' },
-            },
-            {
-              id: 'n_codex',
-              type: 'canvas',
-              position: { x: 500, y: 250 },
-              data: { kind: 'agent', title: 'Codex Bugfix', provider: 'codex', model: 'codex-davinci' },
-            },
-            {
-              id: 'n_term',
-              type: 'canvas',
-              position: { x: 980, y: 250 },
-              data: { kind: 'terminal', title: 'Terminal Debug' },
-            },
-          ];
-          presetEdges = [
-            { id: 'e_p_c', source: 'n_proj', target: 'n_codex', animated: true },
-            { id: 'e_c_t', source: 'n_codex', target: 'n_term', animated: true },
-          ];
-          break;
-        case 'tests':
-          presetNodes = [
-            {
-              id: 'n_proj',
-              type: 'canvas',
-              position: { x: 100, y: 300 },
-              data: { kind: 'project', title: activeProject?.name ?? 'Sistema Financeiro' },
-            },
-            {
-              id: 'n_gemini',
-              type: 'canvas',
-              position: { x: 500, y: 250 },
-              data: { kind: 'agent', title: 'Gemini QA', provider: 'google', model: 'gemini-2.5-pro' },
-            },
-            {
-              id: 'n_term',
-              type: 'canvas',
-              position: { x: 980, y: 250 },
-              data: { kind: 'terminal', title: 'Vitest Runner' },
-            },
-          ];
-          presetEdges = [
-            { id: 'e_p_g', source: 'n_proj', target: 'n_gemini', animated: true },
-            { id: 'e_g_t', source: 'n_gemini', target: 'n_term', animated: true },
-          ];
-          break;
         default:
-          presetNodes = DEFAULT_FULLSTACK_NODES;
-          presetEdges = DEFAULT_FULLSTACK_EDGES;
+          presetNodes = LOVABLE_INITIAL_NODES;
+          presetEdges = LOVABLE_INITIAL_EDGES;
           break;
       }
 
       setNodes(
         presetNodes.map((n) => ({
           ...n,
-          data: { ...n.data, onDelete: removeNode },
+          data: {
+            ...n.data,
+            onDelete: removeNode,
+          },
         })),
       );
       setEdges(presetEdges);
       setViewMode('canvas');
     },
-    [activeProject, removeNode, setEdges, setNodes],
+    [removeNode, setEdges, setNodes],
   );
 
   const activateProject = useCallback(
@@ -430,10 +295,11 @@ export function App() {
       setActiveProject(project);
       await touchProject(project.id);
       const loaded = await listWorkspaces(project.id);
-      setWorkspaceOptions(loaded);
-      const chosen = loaded[0] ?? null;
+      const availableWorkspaces = loaded.length > 0 ? loaded : DEMO_WORKSPACES;
+      setWorkspaceOptions(availableWorkspaces);
+      const chosen = availableWorkspaces[0] ?? null;
       setActiveWorkspace(chosen);
-      if (chosen) {
+      if (chosen && loaded.length > 0) {
         const panels = await loadWorkspacePanels(chosen.id);
         const conns = await loadWorkspaceConnections(chosen.id);
         if (panels.length > 0) {
@@ -466,10 +332,12 @@ export function App() {
       await initializeRuntime();
       const list = await listProjects();
       if (!cancelled) {
-        setProjects(list);
-        if (list.length > 0 && !activeProject) {
-          await activateProject(list[0]);
-        }
+        const effectiveProjects = list.length > 0 ? list : DEMO_PROJECTS;
+        setProjects(effectiveProjects);
+        const defaultProj = effectiveProjects[0];
+        setActiveProject(defaultProj);
+        setWorkspaceOptions(DEMO_WORKSPACES);
+        setActiveWorkspace(DEMO_WORKSPACES[0]);
       }
     })();
     return () => {
@@ -500,18 +368,18 @@ export function App() {
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-background text-foreground font-sans">
-      {/* 1. HEADER (44px, matching Lovable) */}
+      {/* 1. HEADER (44px, matching Lovable 100%) */}
       <header className="chrome-glass relative z-20 flex h-11 shrink-0 items-center gap-2 border-b border-border px-2">
         {/* Toggle sidebar */}
         <button
           onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
           aria-label="Alternar sidebar"
-          className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-all duration-150 hover:bg-hover hover:text-foreground active:scale-95 cursor-pointer"
+          className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-all duration-150 hover:bg-hover hover:text-foreground active:scale-95 cursor-pointer disabled:pointer-events-none disabled:opacity-35"
         >
           <PanelLeft className="size-4" />
         </button>
 
-        {/* Brand button -> Início */}
+        {/* Logo / Brand */}
         <button
           onClick={() => setViewMode('home')}
           aria-label="Início"
@@ -528,27 +396,31 @@ export function App() {
 
         {/* Breadcrumb */}
         <div className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-          <span className="truncate max-w-[140px]">{activeProject?.name ?? 'Sistema Financeiro'}</span>
+          <span className="truncate">{activeProject?.name ?? 'Sistema Financeiro'}</span>
           <ChevronRight className="size-3 text-faint" />
-          <span className="truncate max-w-[160px] text-foreground font-medium">
+          <span className="truncate text-foreground">
             {activeWorkspace?.name ?? 'Desenvolvimento de API'}
           </span>
           <span className="ml-2 hidden items-center gap-1 text-[10.5px] text-faint md:flex">
             <Check className="size-3 text-ok" />
-            Salvo
+            Salvo localmente
           </span>
         </div>
 
         {/* Header Right Actions */}
-        <div className="ml-auto flex items-center gap-1.5">
+        <div className="ml-auto flex items-center gap-1">
           {/* Segmented View Switcher: Canvas | Console | Chat */}
-          <div className="flex h-8 items-center gap-0.5 rounded-lg border border-border bg-background/50 p-0.5 text-xs">
+          <div
+            role="group"
+            aria-label="Modo de visualização"
+            className="mr-2 flex h-8 items-center gap-0.5 rounded-lg border border-border bg-background/50 p-0.5 text-[11.5px]"
+          >
             <button
               onClick={() => setViewMode('canvas')}
               title="Modo Canvas"
               className={`flex h-full items-center gap-1.5 rounded-md px-2.5 transition-all duration-150 cursor-pointer ${
                 viewMode === 'canvas'
-                  ? 'bg-card text-foreground font-medium shadow-sm'
+                  ? 'seg-active text-foreground'
                   : 'text-faint hover:text-foreground'
               }`}
             >
@@ -564,7 +436,7 @@ export function App() {
               title="Modo Console"
               className={`flex h-full items-center gap-1.5 rounded-md px-2.5 transition-all duration-150 cursor-pointer ${
                 viewMode === 'console'
-                  ? 'bg-card text-foreground font-medium shadow-sm'
+                  ? 'seg-active text-foreground'
                   : 'text-faint hover:text-foreground'
               }`}
             >
@@ -580,7 +452,7 @@ export function App() {
               title="Modo Chat (estilo T3 Code)"
               className={`flex h-full items-center gap-1.5 rounded-md px-2.5 transition-all duration-150 cursor-pointer ${
                 viewMode === 'chat'
-                  ? 'bg-card text-foreground font-medium shadow-sm'
+                  ? 'seg-active text-foreground'
                   : 'text-faint hover:text-foreground'
               }`}
             >
@@ -589,13 +461,13 @@ export function App() {
             </button>
           </div>
 
-          {/* Local Status Pill */}
+          {/* Local Demo Pill */}
           <span
-            className="mr-1 hidden items-center gap-1.5 rounded-full border border-border px-2 py-0.5 text-[10.5px] text-faint lg:flex"
-            title="Ambiente local ativo"
+            className="mr-2 hidden items-center gap-1.5 rounded-full border border-border px-2 py-0.5 text-[10px] text-faint lg:flex"
+            title="Tudo é simulado"
           >
             <span className="size-1.5 rounded-full bg-ok" />
-            Local
+            Demo
           </span>
 
           {/* Executar Button */}
@@ -622,7 +494,7 @@ export function App() {
               disabled={!isRunning}
               onClick={() => setIsRunning(false)}
               aria-label="Pausar"
-              className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-all hover:bg-hover hover:text-foreground active:scale-95 disabled:pointer-events-none disabled:opacity-35 cursor-pointer"
+              className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-all duration-150 hover:bg-hover hover:text-foreground active:scale-95 disabled:pointer-events-none disabled:opacity-35 cursor-pointer"
             >
               <Pause className="size-3.5" />
             </button>
@@ -630,17 +502,17 @@ export function App() {
               disabled={!isRunning}
               onClick={() => setIsRunning(false)}
               aria-label="Parar"
-              className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-all hover:bg-hover hover:text-foreground active:scale-95 disabled:pointer-events-none disabled:opacity-35 cursor-pointer"
+              className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-all duration-150 hover:bg-hover hover:text-foreground active:scale-95 disabled:pointer-events-none disabled:opacity-35 cursor-pointer"
             >
               <Square className="size-3.5" />
             </button>
             <button
-              aria-label="Diagnóstico"
+              aria-label="Simular erro"
               onClick={() => {
                 setActiveTool('agents');
                 setRightPanelOpen(true);
               }}
-              className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-all hover:bg-hover hover:text-foreground active:scale-95 cursor-pointer"
+              className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-all duration-150 hover:bg-hover hover:text-foreground active:scale-95 disabled:pointer-events-none disabled:opacity-35 cursor-pointer"
             >
               <Bug className="size-3.5" />
             </button>
@@ -667,7 +539,7 @@ export function App() {
               setActiveTool('git');
               setRightPanelOpen(true);
             }}
-            className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-all hover:bg-hover hover:text-foreground active:scale-95 cursor-pointer"
+            className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-all duration-150 hover:bg-hover hover:text-foreground active:scale-95 disabled:pointer-events-none disabled:opacity-35 cursor-pointer"
           >
             <History className="size-3.5" />
           </button>
@@ -676,7 +548,7 @@ export function App() {
           <button
             aria-label="Command Palette (Ctrl+K)"
             onClick={() => setCommandOpen(true)}
-            className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-all hover:bg-hover hover:text-foreground active:scale-95 cursor-pointer"
+            className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-all duration-150 hover:bg-hover hover:text-foreground active:scale-95 disabled:pointer-events-none disabled:opacity-35 cursor-pointer"
           >
             <Command className="size-3.5" />
           </button>
@@ -688,7 +560,7 @@ export function App() {
               setActiveTool('inspector');
               setRightPanelOpen(true);
             }}
-            className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-all hover:bg-hover hover:text-foreground active:scale-95 cursor-pointer"
+            className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-all duration-150 hover:bg-hover hover:text-foreground active:scale-95 disabled:pointer-events-none disabled:opacity-35 cursor-pointer"
           >
             <Settings className="size-3.5" />
           </button>
@@ -697,7 +569,7 @@ export function App() {
           <button
             onClick={() => setRightPanelOpen(!rightPanelOpen)}
             aria-label="Alternar painel direito"
-            className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-all hover:bg-hover hover:text-foreground active:scale-95 cursor-pointer"
+            className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-all duration-150 hover:bg-hover hover:text-foreground active:scale-95 disabled:pointer-events-none disabled:opacity-35 cursor-pointer"
           >
             <PanelRight className="size-4" />
           </button>
@@ -712,14 +584,14 @@ export function App() {
           onToggle={() => setSidebarCollapsed(!sidebarCollapsed)}
           viewMode={viewMode}
           onGoHome={() => setViewMode('home')}
-          projects={projects}
-          activeProject={activeProject}
+          projects={projects.length > 0 ? projects : DEMO_PROJECTS}
+          activeProject={activeProject ?? DEMO_PROJECTS[0]}
           onProjectSelect={(proj) => {
             void activateProject(proj);
             setViewMode('canvas');
           }}
           workspaces={workspaceOptions}
-          activeWorkspace={activeWorkspace}
+          activeWorkspace={activeWorkspace ?? DEMO_WORKSPACES[0]}
           onWorkspaceSelect={(ws) => {
             setActiveWorkspace(ws);
             setViewMode('canvas');
@@ -737,9 +609,9 @@ export function App() {
         {/* Center Canvas / Home */}
         {viewMode === 'home' ? (
           <HomeView
-            projects={projects}
+            projects={projects.length > 0 ? projects : DEMO_PROJECTS}
             workspaces={workspaceOptions}
-            activeProject={activeProject}
+            activeProject={activeProject ?? DEMO_PROJECTS[0]}
             onSelectWorkspace={(ws, proj) => {
               setActiveProject(proj);
               setActiveWorkspace(ws);
@@ -749,9 +621,9 @@ export function App() {
             onApplyTemplate={handleApplyTemplate}
           />
         ) : (
-          <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-background">
+          <main className="relative min-w-0 flex-1 overflow-hidden bg-background">
             {/* React Flow Workspace */}
-            <div className="relative flex-1">
+            <div className="relative h-full w-full">
               <ReactFlow
                 nodes={nodes}
                 edges={edges}
@@ -760,220 +632,14 @@ export function App() {
                 onConnect={onConnect}
                 onNodeDragStop={onNodeDragStop}
                 nodeTypes={nodeTypes}
-                fitView
-                fitViewOptions={{ padding: 0.2 }}
+                defaultViewport={{ x: -100, y: -40, zoom: 0.68 }}
                 minZoom={0.2}
                 maxZoom={2}
                 defaultEdgeOptions={{ animated: true }}
               >
                 <Background gap={18} size={1} color="oklch(30% .01 260)" />
                 <Controls showInteractive={false} position="bottom-left" />
-                <MiniMap
-                  position="bottom-right"
-                  nodeStrokeWidth={2}
-                  pannable
-                  zoomable
-                />
               </ReactFlow>
-
-              {/* Floating Canvas Top Toolbar (matching Lovable) */}
-              <div className="absolute left-3 top-3 z-20 flex items-center gap-0.5 rounded-md border border-border bg-surface p-0.5 shadow-md">
-                <button
-                  onClick={() => setAddMenuOpen(!addMenuOpen)}
-                  aria-label="Adicionar nó (Tab)"
-                  title="Adicionar nó"
-                  className={`flex size-7 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-hover hover:text-foreground cursor-pointer ${
-                    addMenuOpen ? 'bg-card text-foreground' : ''
-                  }`}
-                >
-                  <Plus className="size-3.5" />
-                </button>
-
-                <button
-                  aria-label="Desfazer (Ctrl+Z)"
-                  title="Desfazer"
-                  className="flex size-7 items-center justify-center rounded text-muted-foreground hover:bg-hover hover:text-foreground cursor-pointer"
-                >
-                  <Undo2 className="size-3.5" />
-                </button>
-
-                <button
-                  aria-label="Refazer (Ctrl+Y)"
-                  title="Refazer"
-                  className="flex size-7 items-center justify-center rounded text-muted-foreground hover:bg-hover hover:text-foreground cursor-pointer"
-                >
-                  <Redo2 className="size-3.5" />
-                </button>
-
-                <button
-                  aria-label="Ajustar à tela"
-                  title="Ajustar à tela"
-                  onClick={() => {
-                    const el = document.querySelector('.react-flow__controls-fitview') as HTMLElement;
-                    el?.click();
-                  }}
-                  className="flex size-7 items-center justify-center rounded text-muted-foreground hover:bg-hover hover:text-foreground cursor-pointer"
-                >
-                  <Maximize2 className="size-3.5" />
-                </button>
-
-                <button
-                  aria-label="Centralizar"
-                  title="Centralizar"
-                  className="flex size-7 items-center justify-center rounded text-muted-foreground hover:bg-hover hover:text-foreground cursor-pointer"
-                >
-                  <Crosshair className="size-3.5" />
-                </button>
-
-                <button
-                  aria-label="Remover seleção"
-                  title="Remover seleção"
-                  onClick={() => {
-                    if (nodes.length > 1) {
-                      removeNode(nodes[nodes.length - 1].id);
-                    }
-                  }}
-                  className="flex size-7 items-center justify-center rounded text-muted-foreground hover:bg-hover hover:text-foreground cursor-pointer"
-                >
-                  <Trash2 className="size-3.5" />
-                </button>
-              </div>
-
-              {/* Add Node Popover */}
-              {addMenuOpen && (
-                <div className="absolute left-3 top-12 z-30 w-52 rounded-xl border border-border bg-surface p-1.5 shadow-2xl text-xs space-y-0.5">
-                  <div className="px-2 py-1 text-[10px] font-semibold text-faint uppercase tracking-wider">
-                    Adicionar Nó ao Canvas
-                  </div>
-                  <button
-                    onClick={() =>
-                      addNodeWithKind('agent', 'Claude Arquiteto', {
-                        provider: 'anthropic',
-                        model: 'claude-3-7-sonnet',
-                        role: 'Arquiteto',
-                      })
-                    }
-                    className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-muted-foreground hover:bg-hover hover:text-foreground cursor-pointer"
-                  >
-                    <Bot className="size-3.5 text-tool-claude" />
-                    <span>+ Claude Arquiteto</span>
-                  </button>
-                  <button
-                    onClick={() =>
-                      addNodeWithKind('agent', 'Codex Backend', {
-                        provider: 'codex',
-                        model: 'codex-davinci',
-                        role: 'Backend',
-                      })
-                    }
-                    className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-muted-foreground hover:bg-hover hover:text-foreground cursor-pointer"
-                  >
-                    <Bot className="size-3.5 text-tool-codex" />
-                    <span>+ Codex Backend</span>
-                  </button>
-                  <button
-                    onClick={() =>
-                      addNodeWithKind('agent', 'Gemini QA', {
-                        provider: 'google',
-                        model: 'gemini-2.5-pro',
-                        role: 'QA & Testes',
-                      })
-                    }
-                    className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-muted-foreground hover:bg-hover hover:text-foreground cursor-pointer"
-                  >
-                    <Bot className="size-3.5 text-tool-gemini" />
-                    <span>+ Gemini QA</span>
-                  </button>
-                  <button
-                    onClick={() => addNodeWithKind('terminal', 'Terminal')}
-                    className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-muted-foreground hover:bg-hover hover:text-foreground cursor-pointer"
-                  >
-                    <SquareTerminal className="size-3.5 text-tool-terminal" />
-                    <span>+ Terminal</span>
-                  </button>
-                  <button
-                    onClick={() => addNodeWithKind('git', 'Git Repositório', { branch: 'main' })}
-                    className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-muted-foreground hover:bg-hover hover:text-foreground cursor-pointer"
-                  >
-                    <GitBranch className="size-3.5 text-tool-git" />
-                    <span>+ Git</span>
-                  </button>
-                  <button
-                    onClick={() => addNodeWithKind('browser', 'Navegador')}
-                    className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-muted-foreground hover:bg-hover hover:text-foreground cursor-pointer"
-                  >
-                    <Globe2 className="size-3.5 text-tool-browser" />
-                    <span>+ Navegador</span>
-                  </button>
-                  <button
-                    onClick={() => addNodeWithKind('note', 'Nota Técnica')}
-                    className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-muted-foreground hover:bg-hover hover:text-foreground cursor-pointer"
-                  >
-                    <NotebookPen className="size-3.5 text-tool-note" />
-                    <span>+ Nota</span>
-                  </button>
-                  <button
-                    onClick={() => addNodeWithKind('tasks', 'Tarefas')}
-                    className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-muted-foreground hover:bg-hover hover:text-foreground cursor-pointer"
-                  >
-                    <ListTodo className="size-3.5 text-tool-board" />
-                    <span>+ Tarefas</span>
-                  </button>
-                </div>
-              )}
-
-              {/* Layouts Dropdown (matching Lovable) */}
-              <div className="absolute left-[200px] top-3 z-20">
-                <button
-                  onClick={() => setLayoutsMenuOpen(!layoutsMenuOpen)}
-                  className="flex h-8 items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 text-xs text-muted-foreground hover:bg-hover hover:text-foreground shadow-sm cursor-pointer"
-                >
-                  <LayoutGrid className="size-3.5" />
-                  Layouts
-                  <ChevronDown className="size-3 text-faint ml-0.5" />
-                </button>
-
-                {layoutsMenuOpen && (
-                  <div className="absolute left-0 top-9 z-30 w-52 rounded-xl border border-border bg-surface p-1 shadow-2xl text-xs space-y-0.5">
-                    <button
-                      onClick={() => {
-                        handleApplyTemplate('fullstack');
-                        setLayoutsMenuOpen(false);
-                      }}
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-muted-foreground hover:bg-hover hover:text-foreground cursor-pointer"
-                    >
-                      <span>Multiagente Completo</span>
-                    </button>
-                    <button
-                      onClick={() => {
-                        handleApplyTemplate('review');
-                        setLayoutsMenuOpen(false);
-                      }}
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-muted-foreground hover:bg-hover hover:text-foreground cursor-pointer"
-                    >
-                      <span>Code Review & QA</span>
-                    </button>
-                    <button
-                      onClick={() => {
-                        handleApplyTemplate('bugfix');
-                        setLayoutsMenuOpen(false);
-                      }}
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-muted-foreground hover:bg-hover hover:text-foreground cursor-pointer"
-                    >
-                      <span>Focado (Agente + Terminal)</span>
-                    </button>
-                    <button
-                      onClick={() => {
-                        handleApplyTemplate('empty');
-                        setLayoutsMenuOpen(false);
-                      }}
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-destructive hover:bg-destructive/10 cursor-pointer"
-                    >
-                      <span>Limpar Canvas</span>
-                    </button>
-                  </div>
-                )}
-              </div>
             </div>
           </main>
         )}
@@ -982,298 +648,220 @@ export function App() {
         <RightPanel
           open={rightPanelOpen}
           onClose={() => setRightPanelOpen(false)}
-          project={activeProject}
-          workspace={activeWorkspace}
+          project={activeProject ?? DEMO_PROJECTS[0]}
+          workspace={activeWorkspace ?? DEMO_WORKSPACES[0]}
           activeTool={activeTool}
           onToolChange={setActiveTool}
         />
       </div>
 
-      {/* 3. FOOTER (28px, matching Lovable) */}
-      <footer className="density-secondary chrome-glass flex h-7 shrink-0 items-center gap-1.5 border-t border-border px-2 text-[10.5px] text-faint select-none">
-        <span className="flex items-center gap-1 hover:text-foreground cursor-pointer">
-          <GitBranch className="size-3" />
-          main · 3●
-        </span>
-        <span className="flex items-center gap-1 hover:text-foreground">
-          <span className="size-1.5 rounded-full bg-ok" />
-          <Wifi className="size-3" />
-          Local (conectado)
-        </span>
-        <span className="hover:text-foreground">
-          {nodes.length} nós · {edges.length} conexões
-        </span>
-        <span className="flex items-center gap-1 hover:text-foreground">
-          <Cpu className="size-3" />
-          {isRunning ? 'executando' : 'ocioso'}
-        </span>
-        <span className="ml-auto text-faint">
-          Ctrl+K comandos · Tab nós · mesa de trabalho ativa
-        </span>
-      </footer>
-
-      {/* Command Palette Modal */}
+      {/* 3. MODALS (Command Palette, New Project, New Workspace) */}
+      {/* Command Palette */}
       {commandOpen && (
-        <div className="modal-backdrop" onMouseDown={() => setCommandOpen(false)}>
+        <div
+          className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 pt-24 backdrop-blur-sm"
+          onClick={() => setCommandOpen(false)}
+        >
           <div
-            className="command-dialog"
-            onMouseDown={(e) => e.stopPropagation()}
+            className="w-full max-w-lg rounded-xl border border-border bg-card p-3 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
           >
-            <div className="command-input">
-              <Search className="size-4" />
+            <div className="flex items-center gap-2 border-b border-border pb-2">
+              <Search className="size-4 text-faint" />
               <input
-                autoFocus
-                placeholder="Digite um comando, arquivo ou ação…"
+                type="text"
                 value={commandQuery}
                 onChange={(e) => setCommandQuery(e.target.value)}
+                placeholder="Digite um comando ou busque no projeto..."
+                autoFocus
+                className="w-full bg-transparent text-sm text-foreground outline-none placeholder:text-faint"
               />
-              <kbd>ESC</kbd>
+              <kbd className="rounded border border-border px-1.5 py-0.5 font-mono text-[10px] text-faint">
+                ESC
+              </kbd>
             </div>
-            <div className="command-list">
+            <div className="mt-2 space-y-1 text-xs">
               <button
                 onClick={() => {
                   setViewMode('home');
                   setCommandOpen(false);
                 }}
+                className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-muted-foreground hover:bg-hover hover:text-foreground cursor-pointer"
               >
-                <FolderKanban className="size-4" />
-                Ir para Início (Projetos & Modelos)
-                <span>↵</span>
+                <LayoutGrid className="size-3.5" />
+                <span>Ir para Início & Templates</span>
               </button>
               <button
                 onClick={() => {
                   setViewMode('canvas');
                   setCommandOpen(false);
                 }}
+                className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-muted-foreground hover:bg-hover hover:text-foreground cursor-pointer"
               >
-                <LayoutGrid className="size-4" />
-                Abrir Mesa de Trabalho (Canvas)
-                <span>↵</span>
+                <LayoutGrid className="size-3.5" />
+                <span>Alternar para Modo Canvas</span>
               </button>
               <button
                 onClick={() => {
-                  addNodeWithKind('agent', 'Claude Arquiteto', { provider: 'anthropic', model: 'claude-3-7-sonnet' });
+                  setActiveTool('agents');
+                  setRightPanelOpen(true);
                   setCommandOpen(false);
                 }}
+                className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-muted-foreground hover:bg-hover hover:text-foreground cursor-pointer"
               >
-                <Bot className="size-4 text-tool-claude" />
-                Adicionar Agente Claude
-                <span>↵</span>
+                <SquareTerminal className="size-3.5" />
+                <span>Abrir Sala de Agentes</span>
               </button>
               <button
                 onClick={() => {
-                  addNodeWithKind('agent', 'Codex Backend', { provider: 'codex', model: 'codex-davinci' });
+                  setNewWorkspaceOpen(true);
                   setCommandOpen(false);
                 }}
+                className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-muted-foreground hover:bg-hover hover:text-foreground cursor-pointer"
               >
-                <Bot className="size-4 text-tool-codex" />
-                Adicionar Agente Codex
-                <span>↵</span>
-              </button>
-              <button
-                onClick={() => {
-                  addNodeWithKind('agent', 'Gemini QA', { provider: 'google', model: 'gemini-2.5-pro' });
-                  setCommandOpen(false);
-                }}
-              >
-                <Bot className="size-4 text-tool-gemini" />
-                Adicionar Agente Gemini
-                <span>↵</span>
-              </button>
-              <button
-                onClick={() => {
-                  addNodeWithKind('terminal', 'Terminal');
-                  setCommandOpen(false);
-                }}
-              >
-                <SquareTerminal className="size-4 text-tool-terminal" />
-                Abrir Terminal no Canvas
-                <span>↵</span>
-              </button>
-              <button
-                onClick={() => {
-                  setNewProjectOpen(true);
-                  setCommandOpen(false);
-                }}
-              >
-                <Plus className="size-4" />
-                Criar Novo Projeto
-                <span>↵</span>
+                <Plus className="size-3.5" />
+                <span>Criar novo Workspace</span>
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* New Project Dialog */}
+      {/* New Project Modal */}
       {newProjectOpen && (
-        <NewProjectDialog
-          onClose={() => setNewProjectOpen(false)}
-          onCreated={async (project) => {
-            setProjects([...projects, project]);
-            await activateProject(project);
-            setNewProjectOpen(false);
-          }}
-        />
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
+          onClick={() => setNewProjectOpen(false)}
+        >
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const form = e.currentTarget;
+              const nameInput = form.elements.namedItem('pname') as HTMLInputElement;
+              const pathInput = form.elements.namedItem('ppath') as HTMLInputElement;
+              if (nameInput.value.trim() && pathInput.value.trim()) {
+                const created = await createProject(nameInput.value.trim(), pathInput.value.trim());
+                setProjects([...projects, created]);
+                await activateProject(created);
+                setNewProjectOpen(false);
+              }
+            }}
+            className="w-full max-w-md rounded-xl border border-border bg-card p-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-border pb-2 mb-3">
+              <div className="flex items-center gap-2 font-medium text-sm">
+                <FolderOpen className="size-4 text-primary" />
+                Novo Projeto
+              </div>
+              <button
+                type="button"
+                onClick={() => setNewProjectOpen(false)}
+                className="text-faint hover:text-foreground cursor-pointer"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="block mb-1 text-faint">Nome do Projeto</label>
+                <input
+                  name="pname"
+                  required
+                  placeholder="ex: Sistema ERP"
+                  className="w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-foreground outline-none focus:border-primary"
+                />
+              </div>
+              <div>
+                <label className="block mb-1 text-faint">Caminho no Sistema</label>
+                <input
+                  name="ppath"
+                  required
+                  placeholder="~/Developer/meu-projeto"
+                  className="w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-foreground outline-none focus:border-primary"
+                />
+              </div>
+            </div>
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setNewProjectOpen(false)}
+                className="rounded-md px-3 py-1.5 text-xs text-muted-foreground hover:bg-hover cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                className="btn-primary-glow rounded-md px-3 py-1.5 text-xs font-medium text-primary-foreground cursor-pointer"
+              >
+                Criar Projeto
+              </button>
+            </div>
+          </form>
+        </div>
       )}
 
-      {/* New Workspace Dialog */}
-      {newWorkspaceOpen && activeProject && (
-        <NewWorkspaceDialog
-          projectId={activeProject.id}
-          onClose={() => setNewWorkspaceOpen(false)}
-          onCreated={handleCreatedWorkspace}
-        />
+      {/* New Workspace Modal */}
+      {newWorkspaceOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
+          onClick={() => setNewWorkspaceOpen(false)}
+        >
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const form = e.currentTarget;
+              const nameInput = form.elements.namedItem('wsname') as HTMLInputElement;
+              if (activeProject && nameInput.value.trim()) {
+                const created = await createWorkspace(activeProject.id, nameInput.value.trim());
+                handleCreatedWorkspace(created);
+              }
+            }}
+            className="w-full max-w-md rounded-xl border border-border bg-card p-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-border pb-2 mb-3">
+              <div className="flex items-center gap-2 font-medium text-sm">
+                <LayoutGrid className="size-4 text-primary" />
+                Novo Workspace no Projeto {activeProject?.name}
+              </div>
+              <button
+                type="button"
+                onClick={() => setNewWorkspaceOpen(false)}
+                className="text-faint hover:text-foreground cursor-pointer"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="block mb-1 text-faint">Nome do Workspace</label>
+                <input
+                  name="wsname"
+                  required
+                  placeholder="ex: Microsserviço de Pagamentos"
+                  className="w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-foreground outline-none focus:border-primary"
+                />
+              </div>
+            </div>
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setNewWorkspaceOpen(false)}
+                className="rounded-md px-3 py-1.5 text-xs text-muted-foreground hover:bg-hover cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                className="btn-primary-glow rounded-md px-3 py-1.5 text-xs font-medium text-primary-foreground cursor-pointer"
+              >
+                Criar Workspace
+              </button>
+            </div>
+          </form>
+        </div>
       )}
-    </div>
-  );
-}
-
-function NewProjectDialog({
-  onClose,
-  onCreated,
-}: {
-  onClose: () => void;
-  onCreated: (project: Project) => void | Promise<void>;
-}) {
-  const [name, setName] = useState('Meu Projeto');
-  const [path, setPath] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
-
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!path.trim()) {
-      setError('Escolha um diretório existente para continuar.');
-      return;
-    }
-    setSaving(true);
-    setError('');
-    try {
-      await onCreated(await createProject(name, path));
-    } catch (caught: unknown) {
-      setError(caught instanceof Error ? caught.message : 'Não foi possível criar o projeto.');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const chooseDirectory = async () => {
-    const selected = await selectDirectory();
-    if (selected) {
-      setPath(selected);
-      setError('');
-    }
-  };
-
-  return (
-    <div className="modal-backdrop" onMouseDown={onClose}>
-      <form className="dialog-card" onSubmit={submit} onMouseDown={(e) => e.stopPropagation()}>
-        <header>
-          <div>
-            <span className="ide-label">PROJETO</span>
-            <h2 className="text-base font-semibold text-foreground">Adicionar projeto</h2>
-          </div>
-          <button type="button" className="icon-button" onClick={onClose}>
-            <X className="size-4" />
-          </button>
-        </header>
-        <label>
-          Nome
-          <input value={name} onChange={(e) => setName(e.target.value)} required />
-        </label>
-        <label>
-          Diretório local
-          <div className="flex items-center gap-2 mt-1">
-            <input
-              value={path}
-              onChange={(e) => setPath(e.target.value)}
-              placeholder="/caminho/do/projeto"
-              required
-              className="flex-1"
-            />
-            <button type="button" className="secondary-button" onClick={() => void chooseDirectory()}>
-              <FolderOpen className="size-3.5" />
-              Escolher
-            </button>
-          </div>
-        </label>
-        {error && <p className="form-error">{error}</p>}
-        <p className="dialog-help">
-          O backend valida o diretório antes de registrar o projeto e inicializa o workspace Principal.
-        </p>
-        <footer>
-          <button type="button" className="secondary-button" onClick={onClose}>
-            Cancelar
-          </button>
-          <button className="primary-button" disabled={saving}>
-            {saving ? 'Adicionando…' : 'Adicionar projeto'}
-          </button>
-        </footer>
-      </form>
-    </div>
-  );
-}
-
-function NewWorkspaceDialog({
-  projectId,
-  onClose,
-  onCreated,
-}: {
-  projectId: string;
-  onClose: () => void;
-  onCreated: (workspace: Workspace) => void;
-}) {
-  const [name, setName] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
-
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!name.trim()) return;
-    setSaving(true);
-    try {
-      const created = await createWorkspace(projectId, name.trim());
-      onCreated(created);
-    } catch (caught: unknown) {
-      setError(caught instanceof Error ? caught.message : 'Falha ao criar workspace.');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <div className="modal-backdrop" onMouseDown={onClose}>
-      <form className="dialog-card" onSubmit={submit} onMouseDown={(e) => e.stopPropagation()}>
-        <header>
-          <div>
-            <span className="ide-label">WORKSPACE</span>
-            <h2 className="text-base font-semibold text-foreground">Criar novo workspace</h2>
-          </div>
-          <button type="button" className="icon-button" onClick={onClose}>
-            <X className="size-4" />
-          </button>
-        </header>
-        <label>
-          Nome do workspace
-          <input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Ex: Desenvolvimento de API, Refatoração, etc."
-            autoFocus
-            required
-          />
-        </label>
-        {error && <p className="form-error">{error}</p>}
-        <footer>
-          <button type="button" className="secondary-button" onClick={onClose}>
-            Cancelar
-          </button>
-          <button className="primary-button" disabled={saving || !name.trim()}>
-            {saving ? 'Criando…' : 'Criar workspace'}
-          </button>
-        </footer>
-      </form>
     </div>
   );
 }
