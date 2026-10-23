@@ -1,30 +1,40 @@
 import { useEffect, useState } from 'react';
-import { FileCode2, FolderTree, GitBranch, Globe2, ListTodo, NotebookPen, Server, TerminalSquare, Bot, X } from 'lucide-react';
+import {
+  CodeXml,
+  Crown,
+  FolderTree,
+  GitBranch,
+  Maximize2,
+  Minimize2,
+  SlidersHorizontal,
+  SquareTerminal,
+  Terminal,
+  User,
+  Users,
+  X,
+} from 'lucide-react';
 import type { Project, Workspace } from '@workflow-ide/shared-types';
 import { EditorPane } from './EditorPane';
 import { FileExplorer } from './FileExplorer';
 import { TerminalPane } from './TerminalPane';
 import { GitPanel } from './GitPanel';
-import { ProcessPanel } from './ProcessPanel';
 import { AgentsPanel } from './AgentsPanel';
 import { NotesPane } from './NotesPane';
 import { TasksPane } from './TasksPane';
 import { BrowserPane } from './BrowserPane';
-import { loadEditorState, saveEditorState } from '../lib/runtime';
+import { loadEditorState } from '../lib/runtime';
 
-const tools = [
-  ['editor', 'Código', FileCode2],
-  ['explorer', 'Explorer', FolderTree],
-  ['terminal', 'Terminal', TerminalSquare],
-  ['processes', 'Processos', Server],
-  ['git', 'Git', GitBranch],
-  ['agents', 'Agentes', Bot],
-  ['browser', 'Browser', Globe2],
-  ['notes', 'Notas', NotebookPen],
-  ['tasks', 'Tarefas', ListTodo],
-] as const;
-
-export type RightTool = 'overview' | 'explorer' | 'editor' | 'terminal' | 'processes' | 'git' | 'agents' | 'browser' | 'notes' | 'tasks';
+export type RightTool =
+  | 'overview'
+  | 'editor'
+  | 'explorer'
+  | 'terminal'
+  | 'git'
+  | 'inspector'
+  | 'agents'
+  | 'browser'
+  | 'notes'
+  | 'tasks';
 
 type RightPanelProps = {
   open: boolean;
@@ -33,14 +43,21 @@ type RightPanelProps = {
   workspace: Workspace | null;
   activeTool: RightTool;
   onToolChange: (tool: RightTool) => void;
-  onAddNodeToCanvas?: (kind: 'note' | 'tasks' | 'browser', title: string, description: string, meta: string) => void;
 };
 
-export function RightPanel({ open, onClose, project, workspace, activeTool, onToolChange, onAddNodeToCanvas }: RightPanelProps) {
+export function RightPanel({
+  open,
+  onClose,
+  project,
+  workspace,
+  activeTool,
+  onToolChange,
+}: RightPanelProps) {
   const [activeFile, setActiveFile] = useState<string | null>(null);
   const [openFiles, setOpenFiles] = useState<string[]>([]);
-  const [diffOriginal, setDiffOriginal] = useState<{ path: string; content: string } | null>(null);
-  const [editorStateLoaded, setEditorStateLoaded] = useState(false);
+  const [diffOriginal, setDiffOriginal] = useState<string | null>(null);
+  const [isExpanded, setIsExpanded] = useState(false);
+  const [topologyMode, setTopologyMode] = useState<'leader' | 'collaborative' | 'independent'>('leader');
 
   useEffect(() => {
     setActiveFile(null);
@@ -50,145 +67,309 @@ export function RightPanel({ open, onClose, project, workspace, activeTool, onTo
 
   useEffect(() => {
     let cancelled = false;
-    setEditorStateLoaded(false);
     setDiffOriginal(null);
     if (!workspace) {
       setActiveFile(null);
       setOpenFiles([]);
       setDiffOriginal(null);
-      setEditorStateLoaded(true);
-      return () => { cancelled = true; };
+      return () => {
+        cancelled = true;
+      };
     }
-    void loadEditorState(workspace.id).then((saved) => {
-      if (cancelled) return;
-      setOpenFiles(saved?.openFiles ?? []);
-      setActiveFile(saved?.activeFile ?? saved?.openFiles[0] ?? null);
-    }).catch(() => {
-      if (!cancelled) { setOpenFiles([]); setActiveFile(null); }
-    }).finally(() => {
-      if (!cancelled) setEditorStateLoaded(true);
-    });
-    return () => { cancelled = true; };
+
+    void loadEditorState(workspace.id)
+      .then((state) => {
+        if (!cancelled && state) {
+          setOpenFiles(state.openFiles ?? []);
+          setActiveFile(state.activeFile ?? null);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [workspace?.id]);
 
-  useEffect(() => {
-    if (!workspace || !editorStateLoaded) return;
-    void saveEditorState(workspace.id, { openFiles, activeFile });
-  }, [activeFile, editorStateLoaded, openFiles, workspace?.id]);
+  const handleSelectFile = (path: string) => {
+    if (!openFiles.includes(path)) {
+      setOpenFiles((prev) => [...prev, path]);
+    }
+    setActiveFile(path);
+    setDiffOriginal(null);
+    onToolChange('editor');
+  };
 
-  useEffect(() => {
-    const listener = (event: Event) => {
-      const path = (event as CustomEvent<{ path?: string }>).detail?.path;
-      if (!path) return;
-      setOpenFiles((files) => files.includes(path) ? files : [...files, path]);
-      setActiveFile(path);
+  const handleCloseFile = (path: string) => {
+    const next = openFiles.filter((f) => f !== path);
+    setOpenFiles(next);
+    if (activeFile === path) {
+      setActiveFile(next.length ? next[next.length - 1] : null);
       setDiffOriginal(null);
-      onToolChange('editor');
-    };
-    window.addEventListener('workflow-ide:open-file', listener);
-    return () => window.removeEventListener('workflow-ide:open-file', listener);
-  }, [onToolChange]);
+    }
+  };
 
   if (!open) return null;
 
-  const openFile = (filePath: string) => {
-    setOpenFiles((files) => files.includes(filePath) ? files : [...files, filePath]);
-    setActiveFile(filePath);
-    setDiffOriginal(null);
-    onToolChange('editor');
-  };
-
-  const openDiff = (filePath: string, original: string) => {
-    setOpenFiles((files) => files.includes(filePath) ? files : [...files, filePath]);
-    setActiveFile(filePath);
-    setDiffOriginal({ path: filePath, content: original });
-    onToolChange('editor');
-  };
-
-  const selectFile = (filePath: string) => {
-    setActiveFile(filePath);
-    setDiffOriginal(null);
-  };
-
-  const closeFile = (filePath: string) => {
-    setOpenFiles((files) => {
-      const next = files.filter((file) => file !== filePath);
-      if (activeFile === filePath) {
-        setActiveFile(next[next.length - 1] ?? null);
-        setDiffOriginal(null);
-      }
-      return next;
-    });
-  };
-
-  const title =
-    activeTool === 'editor' ? 'Código' :
-    activeTool === 'explorer' ? 'Explorer' :
-    activeTool === 'terminal' ? 'Terminal' :
-    activeTool === 'processes' ? 'Processos' :
-    activeTool === 'git' ? 'Git' :
-    activeTool === 'agents' ? 'Agentes' :
-    activeTool === 'browser' ? 'Browser' :
-    activeTool === 'notes' ? 'Notas' :
-    activeTool === 'tasks' ? 'Tarefas' : 'Workspace';
+  const width = isExpanded ? '640px' : '400px';
 
   return (
-    <aside className="right-panel">
-      <header className="right-panel-toolbar">
-        <div className="right-tool-tabs">
-          {tools.map(([tool, label, Icon]) => (
-            <button
-              className={`right-tool-tab ${tool === activeTool ? 'selected' : ''}`}
-              key={tool}
-              title={label}
-              aria-label={label}
-              onClick={() => onToolChange(tool as RightTool)}
-            >
-              <Icon size={15} />
-            </button>
-          ))}
-        </div>
-        <button className="icon-button" onClick={onClose} aria-label="Fechar painel">
-          <X size={15} />
-        </button>
-      </header>
+    <aside
+      className="chrome-glass relative flex h-full shrink-0 flex-col border-l border-border transition-[width] duration-200"
+      style={{ width }}
+    >
+      {/* Top horizontal tab strip */}
+      <div className="flex h-10 shrink-0 items-center gap-1 border-b border-border px-1.5">
+        <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto rounded-lg bg-background/40 p-0.5">
+          <button
+            onClick={() => onToolChange('editor')}
+            title="Editor (Code)"
+            aria-label="Code"
+            className={`flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[11.5px] transition-all cursor-pointer ${
+              activeTool === 'editor'
+                ? 'bg-card text-foreground font-medium shadow-sm'
+                : 'text-faint hover:bg-hover/60 hover:text-foreground'
+            }`}
+          >
+            <CodeXml className="size-3.5" />
+            <span className="hidden sm:inline">Code</span>
+          </button>
 
-      <div className="right-panel-heading">
-        <strong>{title}</strong>
-        <span>{project?.name ?? 'Nenhum projeto'}</span>
+          <button
+            onClick={() => onToolChange('explorer')}
+            title="Arquivos (Explorer)"
+            aria-label="Explorer"
+            className={`flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[11.5px] transition-all cursor-pointer ${
+              activeTool === 'explorer'
+                ? 'bg-card text-foreground font-medium shadow-sm'
+                : 'text-faint hover:bg-hover/60 hover:text-foreground'
+            }`}
+          >
+            <FolderTree className="size-3.5" />
+            <span className="hidden sm:inline">Files</span>
+          </button>
+
+          <button
+            onClick={() => onToolChange('terminal')}
+            title="Terminal"
+            aria-label="Terminal"
+            className={`flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[11.5px] transition-all cursor-pointer ${
+              activeTool === 'terminal'
+                ? 'bg-card text-foreground font-medium shadow-sm'
+                : 'text-faint hover:bg-hover/60 hover:text-foreground'
+            }`}
+          >
+            <Terminal className="size-3.5" />
+            <span className="hidden sm:inline">Term</span>
+          </button>
+
+          <button
+            onClick={() => onToolChange('git')}
+            title="Git"
+            aria-label="Git"
+            className={`flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[11.5px] transition-all cursor-pointer ${
+              activeTool === 'git'
+                ? 'bg-card text-foreground font-medium shadow-sm'
+                : 'text-faint hover:bg-hover/60 hover:text-foreground'
+            }`}
+          >
+            <GitBranch className="size-3.5" />
+            <span className="hidden sm:inline">Git</span>
+          </button>
+
+          <button
+            onClick={() => onToolChange('inspector')}
+            title="Inspetor de Topologia"
+            aria-label="Inspector"
+            className={`flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[11.5px] transition-all cursor-pointer ${
+              activeTool === 'inspector'
+                ? 'bg-card text-foreground font-medium shadow-sm'
+                : 'text-faint hover:bg-hover/60 hover:text-foreground'
+            }`}
+          >
+            <SlidersHorizontal className="size-3.5" />
+            <span className="hidden sm:inline">Topologia</span>
+          </button>
+
+          <button
+            onClick={() => onToolChange('agents')}
+            title="Agent CLI & Permissões"
+            aria-label="Agent CLI"
+            className={`flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[11.5px] transition-all cursor-pointer ${
+              activeTool === 'agents'
+                ? 'bg-card text-foreground font-medium shadow-sm'
+                : 'text-faint hover:bg-hover/60 hover:text-foreground'
+            }`}
+          >
+            <SquareTerminal className="size-3.5" />
+            <span className="hidden sm:inline">CLI</span>
+          </button>
+        </div>
+
+        {/* Expand & Close buttons */}
+        <button
+          onClick={() => setIsExpanded(!isExpanded)}
+          aria-label={isExpanded ? 'Recolher painel' : 'Expandir painel'}
+          title={isExpanded ? 'Largura padrão' : 'Expandir painel'}
+          className="rounded-md p-1.5 text-faint transition-colors hover:bg-hover hover:text-foreground cursor-pointer"
+        >
+          {isExpanded ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
+        </button>
+
+        <button
+          onClick={onClose}
+          aria-label="Fechar painel"
+          title="Fechar painel"
+          className="rounded-md p-1.5 text-faint transition-colors hover:bg-hover hover:text-foreground cursor-pointer"
+        >
+          <X className="size-3.5" />
+        </button>
       </div>
 
-      {activeTool === 'explorer' && <FileExplorer project={project} onOpenFile={openFile} />}
-      {activeTool === 'editor' && (
-        <EditorPane
-          project={project}
-          filePath={activeFile}
-          openFiles={openFiles}
-          diffOriginal={diffOriginal?.path === activeFile ? diffOriginal.content : null}
-          onSelectFile={selectFile}
-          onCloseFile={closeFile}
-          onExitDiff={() => setDiffOriginal(null)}
-        />
-      )}
-      {activeTool === 'terminal' && <TerminalPane project={project} />}
-      {activeTool === 'processes' && <ProcessPanel project={project} />}
-      {activeTool === 'git' && <GitPanel project={project} onOpenDiff={openDiff} />}
-      {activeTool === 'agents' && <AgentsPanel project={project} />}
-      {activeTool === 'browser' && <BrowserPane project={project} onAddNodeToCanvas={onAddNodeToCanvas} />}
-      {activeTool === 'notes' && <NotesPane project={project} onAddNodeToCanvas={onAddNodeToCanvas} />}
-      {activeTool === 'tasks' && <TasksPane project={project} onAddNodeToCanvas={onAddNodeToCanvas} />}
+      {/* Panel Content */}
+      <div className="min-h-0 flex-1 overflow-hidden flex flex-col">
+        {activeTool === 'inspector' && (
+          <div className="flex h-full flex-col overflow-y-auto">
+            {/* Topology Mode Segmented Control */}
+            <div className="border-b border-border p-2.5">
+              <div className="grid grid-cols-3 gap-1 rounded-md border border-border bg-background p-0.5">
+                <button
+                  onClick={() => setTopologyMode('leader')}
+                  className={`flex items-center justify-center gap-1.5 rounded py-1 text-[11px] cursor-pointer transition-colors ${
+                    topologyMode === 'leader' ? 'bg-card text-foreground font-medium' : 'text-faint hover:text-muted-foreground'
+                  }`}
+                >
+                  <Crown className="size-3" />
+                  Leader
+                </button>
+                <button
+                  onClick={() => setTopologyMode('collaborative')}
+                  className={`flex items-center justify-center gap-1.5 rounded py-1 text-[11px] cursor-pointer transition-colors ${
+                    topologyMode === 'collaborative' ? 'bg-card text-foreground font-medium' : 'text-faint hover:text-muted-foreground'
+                  }`}
+                >
+                  <Users className="size-3" />
+                  Collaborative
+                </button>
+                <button
+                  onClick={() => setTopologyMode('independent')}
+                  className={`flex items-center justify-center gap-1.5 rounded py-1 text-[11px] cursor-pointer transition-colors ${
+                    topologyMode === 'independent' ? 'bg-card text-foreground font-medium' : 'text-faint hover:text-muted-foreground'
+                  }`}
+                >
+                  <User className="size-3" />
+                  Independent
+                </button>
+              </div>
+              <p className="mt-1.5 px-0.5 text-[10.5px] text-faint">
+                {topologyMode === 'leader'
+                  ? 'Um agente líder coordena os demais e responde ao nó anterior.'
+                  : topologyMode === 'collaborative'
+                    ? 'Agentes compartilham o contexto e trocam mensagens diretamente no bus de eventos.'
+                    : 'Cada agente executa tarefas independentes sem mediação contínua.'}
+              </p>
+            </div>
 
-      {activeTool === 'overview' && (
-        <section className="inspector-section">
-          <div className="section-label"><span>ESTADO</span></div>
-          <div className="state-card">
-            <span className="status-dot green" /> Canvas sincronizado
-            <div className="muted-text">Layout e conexões persistidos no SQLite.</div>
+            {/* Instâncias */}
+            <div className="border-b border-border px-2.5 py-2">
+              <div className="mb-1.5 flex items-center justify-between">
+                <span className="ide-label">Instâncias · 4</span>
+              </div>
+              <div className="flex flex-wrap gap-1">
+                <span className="group flex items-center gap-1.5 rounded border border-border bg-card px-1.5 py-0.5 text-[10.5px] text-muted-foreground">
+                  <span className="inline-block size-1.5 shrink-0 rounded-full bg-warn animate-pulse-dot" />
+                  Claude Arquiteto
+                  <span className="text-faint">Planejando</span>
+                </span>
+                <span className="group flex items-center gap-1.5 rounded border border-border bg-card px-1.5 py-0.5 text-[10.5px] text-muted-foreground">
+                  <span className="inline-block size-1.5 shrink-0 rounded-full bg-run animate-pulse-dot" />
+                  Codex Backend
+                  <span className="text-faint">Executando</span>
+                </span>
+                <span className="group flex items-center gap-1.5 rounded border border-border bg-card px-1.5 py-0.5 text-[10.5px] text-muted-foreground">
+                  <span className="inline-block size-1.5 shrink-0 rounded-full bg-muted-foreground" />
+                  Codex Frontend
+                  <span className="text-faint">Aguardando</span>
+                </span>
+                <span className="group flex items-center gap-1.5 rounded border border-border bg-card px-1.5 py-0.5 text-[10.5px] text-muted-foreground">
+                  <span className="inline-block size-1.5 shrink-0 rounded-full bg-ok" />
+                  Gemini QA
+                  <span className="text-faint">Pronto</span>
+                </span>
+              </div>
+            </div>
+
+            {/* Permissões & Sandbox resumo */}
+            <div className="p-3 space-y-2 text-xs text-muted-foreground">
+              <div className="ide-label">Segurança do Workspace</div>
+              <div className="rounded-lg border border-border bg-background/60 p-2.5 text-[11px] space-y-1">
+                <div className="flex items-center justify-between">
+                  <span>Modo de execução:</span>
+                  <strong className="text-foreground">Supervisionado</strong>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span>Permissões de escrita:</span>
+                  <span className="text-ok">Mediadas pelo Host Rust</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span>Audit Trail:</span>
+                  <span>Ativo (SQLite WAL)</span>
+                </div>
+              </div>
+            </div>
           </div>
-          <div className="section-label"><span>ATALHOS</span></div>
-          <p className="muted-text">Escolha uma ferramenta na barra horizontal para abrir código, terminal, Git, processos, agentes, notas ou navegador local.</p>
-        </section>
-      )}
+        )}
+
+        {activeTool === 'editor' && (
+          <EditorPane
+            project={project}
+            filePath={activeFile}
+            openFiles={openFiles}
+            onSelectFile={handleSelectFile}
+            onCloseFile={handleCloseFile}
+            diffOriginal={diffOriginal}
+            onExitDiff={() => setDiffOriginal(null)}
+          />
+        )}
+
+        {activeTool === 'explorer' && (
+          <FileExplorer
+            project={project}
+            onOpenFile={handleSelectFile}
+          />
+        )}
+
+        {activeTool === 'terminal' && (
+          <TerminalPane project={project} />
+        )}
+
+        {activeTool === 'git' && (
+          <GitPanel
+            project={project}
+            onOpenDiff={(path: string, original: string) => {
+              setDiffOriginal(original);
+              if (!openFiles.includes(path)) setOpenFiles((prev) => [...prev, path]);
+              setActiveFile(path);
+              onToolChange('editor');
+            }}
+          />
+        )}
+
+        {activeTool === 'agents' && (
+          <AgentsPanel project={project} />
+        )}
+
+        {activeTool === 'browser' && (
+          <BrowserPane project={project} />
+        )}
+
+        {activeTool === 'notes' && (
+          <NotesPane project={project} />
+        )}
+
+        {activeTool === 'tasks' && (
+          <TasksPane project={project} />
+        )}
+      </div>
     </aside>
   );
 }
