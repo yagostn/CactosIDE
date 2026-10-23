@@ -62,7 +62,7 @@ Fase 08 — Agent Runtime e segurança: em andamento. As fundações de terminal
 
 ## Ainda não validado
 
-- Teste de execução visual da janela Tauri ainda não realizado nesta sessão.
+- O bundle `.app` foi aberto pela janela Tauri e restaurou o canvas, o inspector e os painéis persistidos. O painel Agents detectou `codex-cli 0.156.1` e Claude Code `2.1.309`; Gemini CLI foi identificado como ausente. O ciclo completo de uma sessão Codex iniciada pela UI ainda não foi exercitado.
 - Fluxo manual do seletor nativo com diretório real ainda não demonstrado nesta sessão.
 - Empacotamento `.dmg` falha no ambiente atual porque `hdiutil` retorna `Dispositivo não configurado`.
 - LSP ainda não implementado.
@@ -74,4 +74,4 @@ Fase 08 — Agent Runtime e segurança: em andamento. As fundações de terminal
 
 ## Próxima tarefa
 
-Exercitar o ciclo de aprovação, retomada e despacho automático Codex pela janela Tauri e demonstrar os eventos no painel Agents.
+Exercitar o ciclo de aprovação, retomada e despacho automático Codex pela janela Tauri em um projeto de teste controlado e demonstrar os eventos reais no painel Agents.
