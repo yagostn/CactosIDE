@@ -565,6 +565,25 @@ fn claude_adapter() -> AgentAdapterInfo {
     )
 }
 
+fn claude_read_only_args(external_session_id: Option<&str>) -> Vec<String> {
+    let mut args = vec![
+        "-p".to_string(),
+        "--output-format".to_string(),
+        "stream-json".to_string(),
+        "--verbose".to_string(),
+        "--permission-mode".to_string(),
+        "plan".to_string(),
+        "--permission-prompts".to_string(),
+        "none".to_string(),
+        "--tools".to_string(),
+        "Read,Glob,Grep".to_string(),
+    ];
+    if let Some(external_session_id) = external_session_id {
+        args.extend(["--resume".to_string(), external_session_id.to_string()]);
+    }
+    args
+}
+
 fn agent_external_session_id(event: &serde_json::Value) -> Option<String> {
     ["thread_id", "session_id"]
         .into_iter()
@@ -874,16 +893,7 @@ async fn start_agent_session(
             "--skip-git-repo-check",
         ]);
     } else {
-        command.args([
-            "-p",
-            "--output-format",
-            "stream-json",
-            "--verbose",
-            "--permission-mode",
-            "plan",
-            "--permission-prompts",
-            "none",
-        ]);
+        command.args(claude_read_only_args(None));
     }
     command
         .arg(prompt)
@@ -1018,18 +1028,7 @@ async fn resume_agent_runtime(
             external_session_id.as_str(),
         ]);
     } else {
-        command.args([
-            "-p",
-            "--output-format",
-            "stream-json",
-            "--verbose",
-            "--permission-mode",
-            "plan",
-            "--permission-prompts",
-            "none",
-            "--resume",
-            external_session_id.as_str(),
-        ]);
+        command.args(claude_read_only_args(Some(external_session_id.as_str())));
     }
     command
         .arg(prompt)
@@ -4007,6 +4006,23 @@ mod tests {
             agent_event_content(&result).as_deref(),
             Some("CLAUDE_RESULT_OK")
         );
+    }
+
+    #[test]
+    fn restringe_ferramentas_das_sessoes_claude_read_only() {
+        let start = claude_read_only_args(None);
+        let resume = claude_read_only_args(Some("session-1"));
+
+        assert!(start
+            .windows(2)
+            .any(|pair| pair[0] == "--tools" && pair[1] == "Read,Glob,Grep"));
+        assert!(!start.iter().any(|argument| argument == "--resume"));
+        assert!(resume
+            .windows(2)
+            .any(|pair| pair[0] == "--tools" && pair[1] == "Read,Glob,Grep"));
+        assert!(resume
+            .windows(2)
+            .any(|pair| pair[0] == "--resume" && pair[1] == "session-1"));
     }
 
     #[test]
