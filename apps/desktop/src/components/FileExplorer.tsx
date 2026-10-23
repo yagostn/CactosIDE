@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { listen } from '@tauri-apps/api/event';
 import { ArrowLeft, ChevronRight, FileCode2, Folder, FolderOpen, RefreshCw } from 'lucide-react';
 import type { Project } from '@workflow-ide/shared-types';
-import { listDirectory, type FileEntry } from '../lib/runtime';
+import { isTauriRuntime, listDirectory, type FileChangeEvent, type FileEntry } from '../lib/runtime';
 
 type FileExplorerProps = { project: Project | null; onOpenFile: (relativePath: string) => void };
 
@@ -11,7 +12,7 @@ export function FileExplorer({ project, onOpenFile }: FileExplorerProps) {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const loadEntries = async () => {
+  const loadEntries = useCallback(async () => {
     if (!project) return;
     setLoading(true);
     setError('');
@@ -22,7 +23,7 @@ export function FileExplorer({ project, onOpenFile }: FileExplorerProps) {
     } finally {
       setLoading(false);
     }
-  };
+  }, [project?.path, relativePath]);
 
   useEffect(() => {
     setRelativePath('');
@@ -30,7 +31,19 @@ export function FileExplorer({ project, onOpenFile }: FileExplorerProps) {
 
   useEffect(() => {
     void loadEntries();
-  }, [project?.id, project?.path, relativePath]);
+  }, [loadEntries]);
+
+  useEffect(() => {
+    if (!isTauriRuntime || !project) return;
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    void listen<FileChangeEvent>('file-change', (event) => {
+      if (event.payload.projectPath !== project.path) return;
+      const changedDirectory = relativePath === '' || event.payload.paths.some((path) => path === relativePath || path.startsWith(`${relativePath}/`));
+      if (changedDirectory) void loadEntries();
+    }).then((cleanup) => { if (disposed) cleanup(); else unlisten = cleanup; });
+    return () => { disposed = true; unlisten?.(); };
+  }, [loadEntries, project, relativePath]);
 
   if (!project) return <div className="empty-panel">Adicione um projeto para explorar arquivos.</div>;
 

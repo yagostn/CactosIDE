@@ -8,3 +8,4 @@
 - Seletor nativo de diretórios, explorer real e Monaco Editor com leitura e gravação segura de arquivos.
 - Terminal nativo com portable-pty e painel xterm.js para shell local interativo.
 - Git Manager inicial com status, diff staged/não staged, stage/unstage e commit local.
+- File watcher nativo com `notify` e proteção contra sobrescrita silenciosa de edições externas no Monaco.

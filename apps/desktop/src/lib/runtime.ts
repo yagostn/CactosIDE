@@ -7,6 +7,7 @@ export const isTauriRuntime = '__TAURI_INTERNALS__' in window;
 export type RuntimeInfo = { databasePath: string; platform: string };
 export type FileEntry = { name: string; relativePath: string; kind: 'file' | 'directory'; size: number };
 export type FileContent = { relativePath: string; content: string };
+export type FileChangeEvent = { projectPath: string; paths: string[]; kind: string };
 export type TerminalInfo = { id: string; cwd: string; shell: string };
 export type GitChange = { path: string; indexStatus: string; worktreeStatus: string };
 export type GitStatus = { branch: string; changes: GitChange[] };
@@ -56,6 +57,16 @@ export async function readProjectFile(projectPath: string, relativePath: string)
 export async function writeProjectFile(projectPath: string, relativePath: string, content: string): Promise<void> {
   if (!isTauriRuntime) return;
   await invoke('write_file', { projectPath, relativePath, content });
+}
+
+export async function watchProjectFiles(projectPath: string): Promise<void> {
+  if (!isTauriRuntime) return;
+  await invoke('watch_project_files', { projectPath });
+}
+
+export async function unwatchProjectFiles(projectPath: string): Promise<void> {
+  if (!isTauriRuntime) return;
+  await invoke('unwatch_project_files', { projectPath });
 }
 
 export async function createTerminal(projectPath: string, rows: number, cols: number): Promise<TerminalInfo> {

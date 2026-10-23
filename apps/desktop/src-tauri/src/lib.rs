@@ -2,12 +2,13 @@ use std::{
     collections::HashMap,
     fs,
     io::{Read, Write},
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     process::Command,
     sync::{Arc, Mutex},
 };
 
 use chrono::Utc;
+use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use portable_pty::{native_pty_system, CommandBuilder, MasterPty, PtySize};
 use serde::{Deserialize, Serialize};
 use sqlx::{
@@ -29,6 +30,7 @@ pub struct TerminalSession {
 pub struct AppState {
     pub db: Mutex<Option<SqlitePool>>,
     pub terminals: Mutex<HashMap<String, TerminalSession>>,
+    pub watchers: Mutex<HashMap<String, RecommendedWatcher>>,
 }
 
 #[derive(Debug, Error)]
@@ -53,6 +55,8 @@ pub enum AppError {
     Terminal(String),
     #[error("erro de Git: {0}")]
     Git(String),
+    #[error("erro de file watcher: {0}")]
+    Watcher(String),
 }
 
 impl Serialize for AppError {
@@ -135,6 +139,14 @@ pub struct FileEntry {
 pub struct FileContent {
     pub relative_path: String,
     pub content: String,
+}
+
+#[derive(Debug, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct FileChangeEvent {
+    pub project_path: String,
+    pub paths: Vec<String>,
+    pub kind: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -403,6 +415,80 @@ async fn write_file(
     }
     let (_, file_path) = safe_project_path(&project_path, &relative_path, true)?;
     fs::write(file_path, content)?;
+    Ok(())
+}
+
+fn is_ignored_watch_path(root: &Path, path: &Path) -> bool {
+    path.strip_prefix(root)
+        .map(|relative| {
+            relative.components().any(|component| match component {
+                Component::Normal(name) => {
+                    matches!(name.to_str(), Some(".git" | "node_modules" | "target"))
+                }
+                _ => false,
+            })
+        })
+        .unwrap_or(true)
+}
+
+#[tauri::command]
+async fn watch_project_files(
+    project_path: String,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), AppError> {
+    let root = project_root(&project_path)?;
+    let key = root.to_string_lossy().into_owned();
+    let mut watchers = state
+        .watchers
+        .lock()
+        .map_err(|_| AppError::Watcher("não foi possível acessar os watchers".into()))?;
+    if watchers.contains_key(&key) {
+        return Ok(());
+    }
+    let callback_root = root.clone();
+    let callback_project = project_path;
+    let watcher = notify::recommended_watcher(move |result: notify::Result<notify::Event>| {
+        let Ok(event) = result else { return };
+        let paths: Vec<String> = event
+            .paths
+            .iter()
+            .filter(|path| !is_ignored_watch_path(&callback_root, path))
+            .filter_map(|path| path.strip_prefix(&callback_root).ok())
+            .map(|path| path.to_string_lossy().replace('\\', "/"))
+            .collect();
+        if paths.is_empty() {
+            return;
+        }
+        let _ = app.emit(
+            "file-change",
+            FileChangeEvent {
+                project_path: callback_project.clone(),
+                paths,
+                kind: format!("{:?}", event.kind),
+            },
+        );
+    })
+    .map_err(|error| AppError::Watcher(error.to_string()))?;
+    let mut watcher = watcher;
+    watcher
+        .watch(&root, RecursiveMode::Recursive)
+        .map_err(|error| AppError::Watcher(error.to_string()))?;
+    watchers.insert(key, watcher);
+    Ok(())
+}
+
+#[tauri::command]
+async fn unwatch_project_files(
+    project_path: String,
+    state: State<'_, AppState>,
+) -> Result<(), AppError> {
+    let root = project_root(&project_path)?;
+    state
+        .watchers
+        .lock()
+        .map_err(|_| AppError::Watcher("não foi possível acessar os watchers".into()))?
+        .remove(&root.to_string_lossy().into_owned());
     Ok(())
 }
 
@@ -695,6 +781,8 @@ pub fn run() {
             list_directory,
             read_file,
             write_file,
+            watch_project_files,
+            unwatch_project_files,
             create_terminal,
             write_terminal,
             resize_terminal,

@@ -5,7 +5,7 @@ import type { Project, Workspace, WorkspacePanel } from '@workflow-ide/shared-ty
 import { CanvasNode } from './components/CanvasNode';
 import { RightPanel, type RightTool } from './components/RightPanel';
 import { Sidebar } from './components/Sidebar';
-import { createProject, createWorkspace, initializeRuntime, listProjects, listWorkspaces, loadWorkspacePanels, saveWorkspacePanel, selectDirectory, touchProject } from './lib/runtime';
+import { createProject, createWorkspace, initializeRuntime, listProjects, listWorkspaces, loadWorkspacePanels, saveWorkspacePanel, selectDirectory, touchProject, unwatchProjectFiles, watchProjectFiles } from './lib/runtime';
 import { useIdeStore } from './stores/ide-store';
 
 const initialNodes: Node[] = [
@@ -66,6 +66,12 @@ export function App() {
     };
     void bootstrap().catch((error: unknown) => console.error('Falha ao inicializar Workflow IDE', error)).finally(() => setReady(true));
   }, [activateProject, setProjects]);
+
+  useEffect(() => {
+    if (!activeProject) return;
+    void watchProjectFiles(activeProject.path).catch((error: unknown) => console.error('Falha ao iniciar file watcher', error));
+    return () => { void unwatchProjectFiles(activeProject.path); };
+  }, [activeProject?.id, activeProject?.path]);
 
   useEffect(() => {
     const listener = (event: KeyboardEvent) => { if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); setCommandOpen((open) => !open); } };

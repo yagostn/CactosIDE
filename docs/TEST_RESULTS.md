@@ -25,3 +25,6 @@
 - Fase 07: `cargo fmt --check`, `cargo check`, Clippy e `cargo test` passaram; 4 testes Rust, incluindo parsing e integração Git em projeto temporário.
 - Fase 07: Git Manager expõe status, diff, stage/unstage e commit local por comandos Rust sem shell intermediário. A validação manual da janela Tauri ainda está pendente.
 - Fase 07: bundle Tauri `.app` macOS passou após integrar o Git Manager; artefato gerado com 16,88 MiB.
+- Fase 07: crate `notify` `8.2.0` resolvido pelo Cargo; TypeScript, ESLint, `cargo check` e Clippy passaram após integrar watcher e resolução de conflito externo.
+- Fase 07: `cargo test` passou com 4 testes Rust; o evento de watcher foi compilado, mas a demonstração visual da janela Tauri ainda está pendente.
+- Fase 07: bundle Tauri `.app` macOS passou após integrar o watcher; artefato gerado com 17,04 MiB.

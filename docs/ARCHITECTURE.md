@@ -21,6 +21,8 @@ Rust/Tauri
 - Caminhos recebidos pelo backend são validados antes de persistência ou execução.
 - O seletor de diretório usa o plugin oficial de diálogo Tauri; a seleção apenas fornece o caminho, enquanto o backend valida a existência antes de persistir.
 - A API de arquivos recebe sempre `project_path` e `relative_path`; o backend canonicaliza ambos e rejeita caminhos fora da raiz antes de ler ou gravar.
+- File watchers são mantidos no `AppState` por projeto e emitem eventos Tauri com caminhos relativos; diretórios de dependências e metadados Git são filtrados no backend.
+- O editor mantém conteúdo salvo e conteúdo em edição separados; uma alteração externa só atualiza automaticamente quando não há edição local pendente. Em conflito, o usuário escolhe recarregar ou manter sua versão.
 - Sessões PTY vivem no `AppState` e são identificadas por UUID; saída é emitida como evento Tauri e entrada, resize e encerramento passam por comandos Rust.
 - Operações Git começam no backend Rust, validam a raiz do projeto, usam `std::process::Command` com argumentos estruturados e não passam por shell; o frontend recebe status, diffs e resultado de commit através da ponte Tauri.
 - Persistência usa IDs estáveis, timestamps UTC e foreign keys.

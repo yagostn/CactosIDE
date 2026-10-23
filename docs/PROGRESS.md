@@ -4,7 +4,7 @@ Atualizado em 2026-10-22.
 
 ## Estado atual
 
-Fase 07 — Git: em andamento. As fundações de terminal e editor continuam disponíveis; o Git Manager inicial foi integrado.
+Fase 07 — Git e edição reativa: em andamento. As fundações de terminal e editor continuam disponíveis; Git Manager inicial e file watcher nativo foram integrados.
 
 ## Implementado
 
@@ -25,6 +25,8 @@ Fase 07 — Git: em andamento. As fundações de terminal e editor continuam dis
 - Explorer real com navegação de diretórios e atualização.
 - API Rust para listar, ler e gravar arquivos de texto dentro do projeto.
 - Monaco Editor com syntax highlighting inicial, edição e salvamento.
+- File watcher nativo multiplataforma com `notify`, eventos Tauri e filtragem de `.git`, `node_modules` e `target`.
+- Detecção de alterações externas no editor com escolha explícita entre recarregar e manter a edição local.
 - Testes Rust para caminho interno e rejeição de traversal.
 - Terminal Manager com `portable-pty` para shell nativo por plataforma.
 - Eventos Tauri para streaming de saída, entrada bidirecional, resize e encerramento.
@@ -39,7 +41,7 @@ Fase 07 — Git: em andamento. As fundações de terminal e editor continuam dis
 - Teste de execução visual da janela Tauri ainda não realizado nesta sessão.
 - Fluxo manual do seletor nativo com diretório real ainda não demonstrado nesta sessão.
 - Empacotamento `.dmg` falha no ambiente atual porque `hdiutil` retorna `Dispositivo não configurado`.
-- File watchers, abas, diff, conflitos e LSP ainda não implementados.
+- Abas persistentes, diff visual no Monaco, busca global e LSP ainda não implementados.
 - Restauração de metadados de terminais e gerenciamento avançado de processos ainda não implementados.
 - Branches avançadas, worktrees, push, pull, GitHub e revisão de conflitos ainda não implementados.
 - PTY persistente, gerenciamento avançado de processos, agentes, SSH, browser e workflow engine ainda não implementados.
@@ -47,4 +49,4 @@ Fase 07 — Git: em andamento. As fundações de terminal e editor continuam dis
 
 ## Próxima tarefa
 
-Adicionar file watchers, abas persistentes, diff e resolução de conflitos de edição; depois persistir metadados de terminais e avançar o Git Manager para branches e worktrees.
+Adicionar abas persistentes, diff visual e busca global; depois persistir metadados de terminais e avançar o Git Manager para branches e worktrees.
