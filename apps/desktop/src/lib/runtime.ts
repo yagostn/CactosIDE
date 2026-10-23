@@ -249,9 +249,9 @@ export async function detectAgents(): Promise<AgentAdapterInfo[]> {
   return agentAdapterInfoSchema.array().parse(await invoke<unknown[]>('detect_agents'));
 }
 
-export async function startAgentSession(projectPath: string, prompt: string, sandbox: 'read-only' | 'workspace-write' = 'read-only', approvalId?: string | null): Promise<AgentSessionRecord> {
+export async function startAgentSession(projectPath: string, provider: 'codex' | 'claude', prompt: string, sandbox: 'read-only' | 'workspace-write' = 'read-only', approvalId?: string | null): Promise<AgentSessionRecord> {
   if (!isTauriRuntime) throw new Error('Sessões de agentes exigem a janela Tauri.');
-  return agentSessionRecordSchema.parse(await invoke<unknown>('start_agent_session', { provider: 'codex', projectPath, prompt, sandbox, approvalId }));
+  return agentSessionRecordSchema.parse(await invoke<unknown>('start_agent_session', { provider, projectPath, prompt, sandbox, approvalId }));
 }
 
 export async function resumeAgentSession(projectPath: string, sessionId: string, prompt: string, sandbox: 'read-only' | 'workspace-write' = 'read-only', approvalId?: string | null): Promise<AgentSessionRecord> {

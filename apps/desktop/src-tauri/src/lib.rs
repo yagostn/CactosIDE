@@ -514,16 +514,55 @@ fn agent_event_type(event: &serde_json::Value) -> String {
 }
 
 fn agent_event_content(event: &serde_json::Value) -> Option<String> {
+    let nested_message_text = event
+        .get("message")
+        .and_then(|value| value.get("content"))
+        .and_then(serde_json::Value::as_array)
+        .and_then(|items| items.iter().find_map(|item| item.get("text")));
     [
         event.get("text"),
         event.get("message").and_then(|value| value.get("text")),
         event.get("item").and_then(|value| value.get("text")),
         event.get("content").and_then(|value| value.get("text")),
+        nested_message_text,
+        event.get("result"),
     ]
     .into_iter()
     .flatten()
     .find_map(serde_json::Value::as_str)
     .map(ToString::to_string)
+}
+
+fn codex_adapter() -> AgentAdapterInfo {
+    detect_agent_adapter(
+        "codex",
+        "openai",
+        "Codex",
+        "codex",
+        &[
+            "headless",
+            "streaming-events",
+            "session-resume",
+            "process-cancellation",
+        ],
+        "codex exec --json (JSONL)",
+    )
+}
+
+fn claude_adapter() -> AgentAdapterInfo {
+    detect_agent_adapter(
+        "claude",
+        "anthropic",
+        "Claude Code",
+        "claude",
+        &[
+            "headless",
+            "streaming-events",
+            "session-resume",
+            "process-cancellation",
+        ],
+        "claude -p --output-format stream-json",
+    )
 }
 
 fn agent_external_session_id(event: &serde_json::Value) -> Option<String> {
@@ -593,32 +632,8 @@ fn detect_agent_adapter(
 #[tauri::command]
 async fn detect_agents() -> Result<Vec<AgentAdapterInfo>, AppError> {
     Ok(vec![
-        detect_agent_adapter(
-            "codex",
-            "openai",
-            "Codex",
-            "codex",
-            &[
-                "headless",
-                "streaming-events",
-                "session-resume",
-                "process-cancellation",
-            ],
-            "codex exec --json (JSONL)",
-        ),
-        detect_agent_adapter(
-            "claude",
-            "anthropic",
-            "Claude Code",
-            "claude",
-            &[
-                "headless",
-                "streaming-events",
-                "session-resume",
-                "process-cancellation",
-            ],
-            "claude -p --output-format stream-json",
-        ),
+        codex_adapter(),
+        claude_adapter(),
         detect_agent_adapter(
             "gemini",
             "google",
@@ -813,26 +828,25 @@ async fn start_agent_session(
 ) -> Result<AgentSessionRecord, AppError> {
     let root = project_root(&project_path)?;
     let sandbox = validate_agent_sandbox(&sandbox)?;
-    if provider != "codex" {
-        return Err(AppError::Terminal(
-            "o adaptador ainda não possui execução de sessão implementada".into(),
-        ));
-    }
-    let adapter = detect_agent_adapter(
-        "codex",
-        "openai",
-        "Codex",
-        "codex",
-        &[
-            "headless",
-            "streaming-events",
-            "session-resume",
-            "process-cancellation",
-        ],
-        "codex exec --json (JSONL)",
-    );
+    let adapter = match provider.as_str() {
+        "codex" => codex_adapter(),
+        "claude" => claude_adapter(),
+        _ => {
+            return Err(AppError::Terminal(
+                "o adaptador ainda não possui execução de sessão implementada".into(),
+            ))
+        }
+    };
     if !adapter.installed {
-        return Err(AppError::Terminal("Codex CLI não foi encontrado".into()));
+        return Err(AppError::Terminal(format!(
+            "{} não foi encontrado",
+            adapter.display_name
+        )));
+    }
+    if adapter.id == "claude" && sandbox != "read-only" {
+        return Err(AppError::Permission(
+            "Claude Code está disponível somente em modo read-only até o host de permissões do runtime estar integrado".into(),
+        ));
     }
     let prompt = prompt.trim();
     if prompt.is_empty() || prompt.len() > 50_000 {
@@ -850,15 +864,28 @@ async fn start_agent_session(
     .await?;
     ensure_agent_record(&database, &adapter).await?;
     let mut command = Command::new(&adapter.executable);
-    command
-        .current_dir(&root)
-        .args([
+    command.current_dir(&root);
+    if adapter.id == "codex" {
+        command.args([
             "exec",
             "--json",
             "--sandbox",
             sandbox,
             "--skip-git-repo-check",
-        ])
+        ]);
+    } else {
+        command.args([
+            "-p",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--permission-mode",
+            "plan",
+            "--permission-prompts",
+            "none",
+        ]);
+    }
+    command
         .arg(prompt)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -943,9 +970,18 @@ async fn resume_agent_runtime(
     let external_session_id = record.external_session_id.ok_or_else(|| {
         AppError::Terminal("a sessão ainda não forneceu um identificador retomável".into())
     })?;
-    if record.agent_id != "codex" {
-        return Err(AppError::Terminal(
-            "o adaptador desta sessão ainda não possui retomada implementada".into(),
+    let adapter = match record.agent_id.as_str() {
+        "codex" => codex_adapter(),
+        "claude" => claude_adapter(),
+        _ => {
+            return Err(AppError::Terminal(
+                "o adaptador desta sessão ainda não possui retomada implementada".into(),
+            ))
+        }
+    };
+    if adapter.id == "claude" && sandbox != "read-only" {
+        return Err(AppError::Permission(
+            "Claude Code está disponível somente em modo read-only até o host de permissões do runtime estar integrado".into(),
         ));
     }
     authorize_agent_sandbox(
@@ -965,32 +1001,37 @@ async fn resume_agent_runtime(
             "a sessão de agente já está em execução".into(),
         ));
     }
-    let adapter = detect_agent_adapter(
-        "codex",
-        "openai",
-        "Codex",
-        "codex",
-        &[
-            "headless",
-            "streaming-events",
-            "session-resume",
-            "process-cancellation",
-        ],
-        "codex exec --json (JSONL)",
-    );
     if !adapter.installed {
-        return Err(AppError::Terminal("Codex CLI não foi encontrado".into()));
+        return Err(AppError::Terminal(format!(
+            "{} não foi encontrado",
+            adapter.display_name
+        )));
     }
     let mut command = Command::new(&adapter.executable);
-    command
-        .current_dir(&root)
-        .args([
+    command.current_dir(&root);
+    if adapter.id == "codex" {
+        command.args([
             "exec",
             "resume",
             "--json",
             "--skip-git-repo-check",
             external_session_id.as_str(),
-        ])
+        ]);
+    } else {
+        command.args([
+            "-p",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--permission-mode",
+            "plan",
+            "--permission-prompts",
+            "none",
+            "--resume",
+            external_session_id.as_str(),
+        ]);
+    }
+    command
         .arg(prompt)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -3948,6 +3989,24 @@ mod tests {
         assert_eq!(adapter.version, None);
         assert_eq!(adapter.capabilities, ["headless", "streaming-events"]);
         assert_eq!(adapter.protocol, "test protocol");
+    }
+
+    #[test]
+    fn extrai_texto_de_eventos_claude_stream_json() {
+        let assistant = serde_json::json!({
+            "type": "assistant",
+            "message": {"content": [{"type": "text", "text": "CLAUDE_OK"}]}
+        });
+        let result = serde_json::json!({"type": "result", "result": "CLAUDE_RESULT_OK"});
+
+        assert_eq!(
+            agent_event_content(&assistant).as_deref(),
+            Some("CLAUDE_OK")
+        );
+        assert_eq!(
+            agent_event_content(&result).as_deref(),
+            Some("CLAUDE_RESULT_OK")
+        );
     }
 
     #[test]

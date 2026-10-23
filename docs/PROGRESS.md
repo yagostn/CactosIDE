@@ -48,6 +48,7 @@ Fase 09 — Adaptadores adicionais: em andamento. As fundações de terminal, ed
 - Testes de integração base para o runtime: todas as migrations são aplicadas em SQLite `:memory:` e o file watcher filtra diretórios gerados ou internos (`.git`, `node_modules` e `target`).
 - Agent Runtime inicial: backend detecta `codex`, `claude` e `gemini` via `--version`, expõe versão, fornecedor, protocolo e capacidades; painel Agents mostra o estado de cada CLI sem simular sessões.
 - Primeira sessão real de Codex: `codex exec --json` em modo `read-only`, eventos JSONL persistidos em `agent_messages`, estados em `agent_sessions`, streaming Tauri, retomada por `external_session_id` e cancelamento controlado pelo backend; o painel Agents inicia, retoma e acompanha a sessão.
+- Adaptador Claude Code real: `claude -p --output-format stream-json --verbose --permission-mode plan --permission-prompts none` em `read-only`, com eventos JSONL, resposta final, persistência, cancelamento e retomada pelo mesmo `external_session_id`; a UI permite selecionar Claude e bloqueia `workspace-write` até existir mediação de permissões do host.
 - Permission Engine inicial: perfis `supervised`, `balanced` e `controlled`, escopo `workspace-write`, aprovações persistidas, auditoria e checagem Rust antes de iniciar ou retomar agentes; `danger-full-access` é rejeitado.
 - Fluxo visual de aprovação integrado ao painel Agents: o usuário pode solicitar escrita, decidir uma aprovação pendente e reutilizar o ID aprovado na próxima inicialização Codex.
 - Auditoria das operações da UI integrada ao backend para gravação de arquivos, processos, Git, worktrees e criação de pull requests, sem persistir conteúdo de arquivos, mensagens de commit ou comandos completos.
@@ -72,9 +73,9 @@ Fase 09 — Adaptadores adicionais: em andamento. As fundações de terminal, ed
 - Restauração de processos vivos ainda não implementada; sessões ativas são marcadas `interrupted` ao iniciar a IDE.
 - Fluxo de pull request ainda depende de um projeto com remote GitHub configurado; o repositório local atual não possui remote.
 - Reinício seguro reutiliza o comando persistido; processos são iniciados em grupo próprio no Unix e com grupo novo no Windows para permitir encerramento controlado da árvore.
-- PTY persistente, execução de escrita após aprovação, Claude/Gemini em sessão, gerenciamento avançado de processos, SSH, browser e workflow engine ainda não implementados.
+- PTY persistente, execução de escrita após aprovação, Gemini em sessão, gerenciamento avançado de processos, SSH, browser e workflow engine ainda não implementados. A retomada Claude funciona, mas o prompt de retomada precisa ser explícito para não continuar ferramentas do histórico; essa mediação ainda será endurecida.
 - Fluxo manual do Git no `.app` ainda precisa ser demonstrado com um repositório temporário.
 
 ## Próxima tarefa
 
-Implementar uma sessão Claude Code real usando o protocolo `claude -p --output-format stream-json`, com persistência de eventos e estados no mesmo contrato do Agent Runtime.
+Integrar o host de permissões e a política de prompt do Claude Code para retomadas seguras, mantendo a execução de escrita bloqueada até que aprovações sejam mediadas pelo backend.

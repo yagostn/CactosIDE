@@ -40,3 +40,4 @@
 - Painel Agents atualiza automaticamente o histórico do Message Bus quando uma sessão termina.
 - Correção da persistência de mensagens com deduplicação no SQLite e teste de regressão para o índice parcial.
 - Dispatcher automático validado na UI: mensagens passam de `queued` para `delivered` e retomam a sessão Codex por `external_session_id`.
+- Adaptador Claude Code real em `read-only`, com protocolo `stream-json`, eventos persistidos, seleção na UI, cancelamento e retomada validada pela janela Tauri; escrita permanece bloqueada até a mediação de permissões do host.
