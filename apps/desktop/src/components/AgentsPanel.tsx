@@ -81,7 +81,7 @@ export function AgentsPanel({ project }: { project: Project | null }) {
     const nextPrompt = prompt.trim() || 'Continue a análise anterior e informe o próximo passo verificável.';
     setStarting(true);
     setError('');
-    try { await resumeAgentSession(project.path, session.id, nextPrompt); await refreshSessions(); } catch (caught: unknown) { setError(caught instanceof Error ? caught.message : 'Não foi possível retomar a sessão.'); } finally { setStarting(false); }
+    try { await resumeAgentSession(project.path, session.id, nextPrompt, session.sandbox as 'read-only' | 'workspace-write', approvalId); await refreshSessions(); } catch (caught: unknown) { setError(caught instanceof Error ? caught.message : 'Não foi possível retomar a sessão.'); } finally { setStarting(false); }
   };
   const changeProfile = async (profile: PermissionPolicy['profile']) => {
     if (!project) return;

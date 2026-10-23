@@ -923,7 +923,7 @@ async fn resume_agent_runtime(
     agents: Arc<Mutex<HashMap<String, AgentSession>>>,
 ) -> Result<AgentSessionRecord, AppError> {
     let root = project_root(&project_path)?;
-    let sandbox = validate_agent_sandbox(&sandbox)?;
+    let requested_sandbox = validate_agent_sandbox(&sandbox)?;
     let prompt = prompt.trim();
     if prompt.is_empty() || prompt.len() > 50_000 {
         return Err(AppError::Terminal("o prompt do agente é inválido".into()));
@@ -934,6 +934,12 @@ async fn resume_agent_runtime(
         .fetch_optional(&database)
         .await?
         .ok_or_else(|| AppError::Terminal("sessão de agente não encontrada".into()))?;
+    let sandbox = validate_agent_sandbox(&record.sandbox)?;
+    if requested_sandbox != sandbox {
+        return Err(AppError::Permission(
+            "a retomada deve preservar o sandbox original da sessão".into(),
+        ));
+    }
     let external_session_id = record.external_session_id.ok_or_else(|| {
         AppError::Terminal("a sessão ainda não forneceu um identificador retomável".into())
     })?;
@@ -982,8 +988,6 @@ async fn resume_agent_runtime(
             "exec",
             "resume",
             "--json",
-            "--sandbox",
-            sandbox,
             "--skip-git-repo-check",
             external_session_id.as_str(),
         ])
@@ -1400,7 +1404,7 @@ async fn dispatch_agent_message_runtime(
         project_path.clone(),
         recipient_id.clone(),
         prompt,
-        "read-only".into(),
+        recipient.sandbox.clone(),
         None,
         database.clone(),
         agents,

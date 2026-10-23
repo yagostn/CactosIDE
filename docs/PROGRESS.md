@@ -74,4 +74,4 @@ Fase 08 — Agent Runtime e segurança: em andamento. As fundações de terminal
 
 ## Próxima tarefa
 
-Validar o ciclo de aprovação, retomada e despacho automático Codex em uma sessão headless real.
+Exercitar o ciclo de aprovação, retomada e despacho automático Codex pela janela Tauri e demonstrar os eventos no painel Agents.

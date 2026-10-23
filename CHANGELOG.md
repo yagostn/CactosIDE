@@ -34,3 +34,4 @@
 - Painel Agents com envio de mensagens `MESSAGE` para sessões ativas e histórico de fila.
 - Despacho explícito de mensagens queued para sessões Codex encerradas por retomada oficial.
 - Dispatcher automático de mensagens pendentes após conclusão de sessão Codex, com retry limitado e claim concorrente.
+- Validação real do protocolo Codex headless e retomada por `external_session_id` em modo `read-only`.

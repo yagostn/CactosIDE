@@ -236,9 +236,9 @@ export async function startAgentSession(projectPath: string, prompt: string, san
   return agentSessionRecordSchema.parse(await invoke<unknown>('start_agent_session', { provider: 'codex', projectPath, prompt, sandbox, approvalId }));
 }
 
-export async function resumeAgentSession(projectPath: string, sessionId: string, prompt: string): Promise<AgentSessionRecord> {
+export async function resumeAgentSession(projectPath: string, sessionId: string, prompt: string, sandbox: 'read-only' | 'workspace-write' = 'read-only', approvalId?: string | null): Promise<AgentSessionRecord> {
   if (!isTauriRuntime) throw new Error('Sessões de agentes exigem a janela Tauri.');
-  return agentSessionRecordSchema.parse(await invoke<unknown>('resume_agent_session', { projectPath, sessionId, prompt, sandbox: 'read-only' }));
+  return agentSessionRecordSchema.parse(await invoke<unknown>('resume_agent_session', { projectPath, sessionId, prompt, sandbox, approvalId }));
 }
 
 export async function listAgentSessions(projectPath: string): Promise<AgentSessionRecord[]> {
