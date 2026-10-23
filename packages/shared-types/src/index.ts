@@ -112,7 +112,7 @@ export const terminalRecordSchema = z.object({
 export type TerminalRecord = z.infer<typeof terminalRecordSchema>;
 
 export const processRecordSchema = z.object({
-  id: z.string(), projectPath: z.string(), cwd: z.string(), command: z.string(), status: z.string(), pid: z.number().nullable(), detectedPort: z.number().nullable(), createdAt: z.string(), endedAt: z.string().nullable(),
+  id: z.string(), projectPath: z.string(), cwd: z.string(), command: z.string(), status: z.string(), pid: z.number().nullable(), detectedPort: z.number().nullable(), agentSessionId: z.string().nullable(), createdAt: z.string(), endedAt: z.string().nullable(),
 });
 export type ProcessRecord = z.infer<typeof processRecordSchema>;
 

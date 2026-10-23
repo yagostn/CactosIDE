@@ -61,6 +61,11 @@ export async function writeProjectFile(projectPath: string, relativePath: string
   await invoke('write_file', { projectPath, relativePath, content });
 }
 
+export async function agentWriteFile(projectPath: string, sessionId: string, relativePath: string, content: string, approvalId?: string | null): Promise<void> {
+  if (!isTauriRuntime) throw new Error('Ferramentas de agentes exigem a janela Tauri.');
+  await invoke('agent_write_file', { projectPath, sessionId, relativePath, content, approvalId });
+}
+
 export async function watchProjectFiles(projectPath: string): Promise<void> {
   if (!isTauriRuntime) return;
   await invoke('watch_project_files', { projectPath });
@@ -97,8 +102,13 @@ export async function listTerminals(projectPath: string): Promise<TerminalRecord
 }
 
 export async function startProcess(projectPath: string, command: string): Promise<ProcessRecord> {
-  if (!isTauriRuntime) return { id: crypto.randomUUID(), projectPath, cwd: projectPath, command, status: 'running', pid: null, detectedPort: null, createdAt: new Date().toISOString(), endedAt: null };
+  if (!isTauriRuntime) return { id: crypto.randomUUID(), projectPath, cwd: projectPath, command, status: 'running', pid: null, detectedPort: null, agentSessionId: null, createdAt: new Date().toISOString(), endedAt: null };
   return processRecordSchema.parse(await invoke<unknown>('start_process', { projectPath, command }));
+}
+
+export async function agentExecuteCommand(projectPath: string, sessionId: string, command: string, approvalId?: string | null): Promise<ProcessRecord> {
+  if (!isTauriRuntime) throw new Error('Ferramentas de agentes exigem a janela Tauri.');
+  return processRecordSchema.parse(await invoke<unknown>('agent_execute_command', { projectPath, sessionId, command, approvalId }));
 }
 
 export async function stopProcess(projectPath: string, processId: string): Promise<void> {
@@ -107,7 +117,7 @@ export async function stopProcess(projectPath: string, processId: string): Promi
 }
 
 export async function restartProcess(projectPath: string, processId: string): Promise<ProcessRecord> {
-  if (!isTauriRuntime) return { id: crypto.randomUUID(), projectPath, cwd: projectPath, command: '', status: 'running', pid: null, detectedPort: null, createdAt: new Date().toISOString(), endedAt: null };
+  if (!isTauriRuntime) return { id: crypto.randomUUID(), projectPath, cwd: projectPath, command: '', status: 'running', pid: null, detectedPort: null, agentSessionId: null, createdAt: new Date().toISOString(), endedAt: null };
   return processRecordSchema.parse(await invoke<unknown>('restart_process', { projectPath, processId }));
 }
 

@@ -230,6 +230,7 @@ pub struct ProcessRecord {
     pub status: String,
     pub pid: Option<i64>,
     pub detected_port: Option<i64>,
+    pub agent_session_id: Option<String>,
     pub created_at: String,
     pub ended_at: Option<String>,
 }
@@ -1096,6 +1097,132 @@ async fn audit_user_operation(
     }
 }
 
+async fn audit_agent_operation(
+    database: &SqlitePool,
+    project_path: &str,
+    session_id: &str,
+    action: &str,
+    target: &str,
+    outcome: &str,
+    details: serde_json::Value,
+) {
+    if let Err(error) = record_audit_event(
+        database,
+        Some(project_path),
+        "agent",
+        Some(session_id),
+        action,
+        target,
+        outcome,
+        details,
+    )
+    .await
+    {
+        tracing::warn!(%error, action, session_id, "falha ao registrar operação do agente");
+    }
+}
+
+async fn authorize_agent_action(
+    database: &SqlitePool,
+    project_path: &str,
+    session_id: &str,
+    required_scope: &str,
+    target: &str,
+    approval_id: Option<&str>,
+) -> Result<&'static str, AppError> {
+    let required_scope = validate_permission_scope(required_scope)?;
+    let session = sqlx::query_as::<_, (String, String, String)>(
+        "SELECT project_path, sandbox, status FROM agent_sessions WHERE id = ?",
+    )
+    .bind(session_id)
+    .fetch_optional(database)
+    .await?
+    .ok_or_else(|| AppError::Permission("sessão de agente não encontrada".into()))?;
+    if session.0 != project_path {
+        return Err(AppError::Permission(
+            "sessão de agente não pertence ao projeto atual".into(),
+        ));
+    }
+    if session.2 != "running" {
+        return Err(AppError::Permission(
+            "a sessão de agente não está em execução".into(),
+        ));
+    }
+    if session.1 != "workspace-write" {
+        return Err(AppError::Permission(
+            "a sessão precisa estar em workspace-write para usar esta ferramenta".into(),
+        ));
+    }
+
+    let policy = load_permission_policy(database, project_path).await?;
+    if policy.profile == "controlled" && scope_is_authorized(&policy.scopes, required_scope) {
+        audit_agent_operation(
+            database,
+            project_path,
+            session_id,
+            "agent.tool.authorize",
+            target,
+            "allowed",
+            serde_json::json!({ "scope": required_scope }),
+        )
+        .await;
+        return Ok("allowed");
+    }
+
+    let approval_action = format!("agent.scope.{required_scope}");
+    if let Some(approval_id) = approval_id {
+        let approved = sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*) FROM approvals WHERE id = ? AND project_path = ? AND session_id = ? AND action = ? AND target = ? AND status = 'approved'",
+        )
+        .bind(approval_id)
+        .bind(project_path)
+        .bind(session_id)
+        .bind(&approval_action)
+        .bind(target)
+        .fetch_one(database)
+        .await?
+            > 0;
+        if approved {
+            audit_agent_operation(
+                database,
+                project_path,
+                session_id,
+                "agent.tool.authorize",
+                target,
+                "approved",
+                serde_json::json!({ "scope": required_scope, "approvalId": approval_id }),
+            )
+            .await;
+            return Ok("approved");
+        }
+    }
+
+    let approval_id = Uuid::new_v4().to_string();
+    sqlx::query("INSERT INTO approvals (id, project_path, session_id, action, target, reason, status, requested_at) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)")
+        .bind(&approval_id)
+        .bind(project_path)
+        .bind(session_id)
+        .bind(&approval_action)
+        .bind(target)
+        .bind(format!("A sessão solicitou o escopo {required_scope}."))
+        .bind(Utc::now().to_rfc3339())
+        .execute(database)
+        .await?;
+    audit_agent_operation(
+        database,
+        project_path,
+        session_id,
+        "agent.tool.authorize",
+        target,
+        "approval-required",
+        serde_json::json!({ "scope": required_scope, "approvalId": approval_id }),
+    )
+    .await;
+    Err(AppError::Permission(format!(
+        "o escopo {required_scope} exige aprovação; solicitação {approval_id} criada"
+    )))
+}
+
 async fn authorize_agent_sandbox(
     database: &SqlitePool,
     project_path: &str,
@@ -1536,6 +1663,44 @@ async fn write_file(
     Ok(())
 }
 
+#[tauri::command]
+async fn agent_write_file(
+    project_path: String,
+    session_id: String,
+    relative_path: String,
+    content: String,
+    approval_id: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<(), AppError> {
+    if content.len() > 2 * 1024 * 1024 {
+        return Err(AppError::FileTooLarge(relative_path));
+    }
+    let content_bytes = content.len();
+    let (_, file_path) = safe_project_path(&project_path, &relative_path, true)?;
+    let database = pool(&state)?;
+    let authorization = authorize_agent_action(
+        &database,
+        &project_path,
+        &session_id,
+        "workspace-write",
+        &relative_path,
+        approval_id.as_deref(),
+    )
+    .await?;
+    fs::write(file_path, content)?;
+    audit_agent_operation(
+        &database,
+        &project_path,
+        &session_id,
+        "agent.file.write",
+        &relative_path,
+        authorization,
+        serde_json::json!({ "bytes": content_bytes }),
+    )
+    .await;
+    Ok(())
+}
+
 fn is_ignored_watch_path(root: &Path, path: &Path) -> bool {
     path.strip_prefix(root)
         .map(|relative| {
@@ -1945,6 +2110,7 @@ async fn start_process_runtime(
     app: AppHandle,
     project_path: String,
     command: String,
+    agent_session_id: Option<&str>,
     database: SqlitePool,
     processes: Arc<Mutex<HashMap<String, ProcessSession>>>,
 ) -> Result<ProcessRecord, AppError> {
@@ -1970,12 +2136,13 @@ async fn start_process_runtime(
         .chain(args.iter().map(String::as_str))
         .collect::<Vec<_>>()
         .join(" ");
-    if let Err(error) = sqlx::query("INSERT INTO processes (id, project_path, cwd, command, status, pid, created_at) VALUES (?, ?, ?, ?, 'running', ?, ?)")
+    if let Err(error) = sqlx::query("INSERT INTO processes (id, project_path, cwd, command, status, pid, agent_session_id, created_at) VALUES (?, ?, ?, ?, 'running', ?, ?, ?)")
         .bind(&id)
         .bind(&project_path)
         .bind(cwd.to_string_lossy().as_ref())
         .bind(&command)
         .bind(pid)
+        .bind(agent_session_id)
         .bind(&now)
         .execute(&database)
         .await
@@ -2042,6 +2209,7 @@ async fn start_process_runtime(
         status: "running".into(),
         pid: Some(pid),
         detected_port: None,
+        agent_session_id: agent_session_id.map(ToString::to_string),
         created_at: now,
         ended_at: None,
     })
@@ -2059,6 +2227,7 @@ async fn start_process(
         app,
         project_path,
         command,
+        None,
         database.clone(),
         state.processes.clone(),
     )
@@ -2068,6 +2237,48 @@ async fn start_process(
         &record.project_path,
         "process.start",
         &record.id,
+        serde_json::json!({ "command_length": record.command.len(), "pid": record.pid }),
+    )
+    .await;
+    Ok(record)
+}
+
+#[tauri::command]
+async fn agent_execute_command(
+    app: AppHandle,
+    project_path: String,
+    session_id: String,
+    command: String,
+    approval_id: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<ProcessRecord, AppError> {
+    let (_, _) = parse_process_command(&command)?;
+    let database = pool(&state)?;
+    let authorization = authorize_agent_action(
+        &database,
+        &project_path,
+        &session_id,
+        "execute-command",
+        "process",
+        approval_id.as_deref(),
+    )
+    .await?;
+    let record = start_process_runtime(
+        app,
+        project_path,
+        command,
+        Some(&session_id),
+        database.clone(),
+        state.processes.clone(),
+    )
+    .await?;
+    audit_agent_operation(
+        &database,
+        &record.project_path,
+        &session_id,
+        "agent.process.start",
+        &record.id,
+        authorization,
         serde_json::json!({ "command_length": record.command.len(), "pid": record.pid }),
     )
     .await;
@@ -2121,7 +2332,7 @@ async fn restart_process(
     state: State<'_, AppState>,
 ) -> Result<ProcessRecord, AppError> {
     let database = pool(&state)?;
-    let record = sqlx::query_as::<_, ProcessRecord>("SELECT id, project_path, cwd, command, status, pid, detected_port, created_at, ended_at FROM processes WHERE id = ? AND project_path = ?")
+    let record = sqlx::query_as::<_, ProcessRecord>("SELECT id, project_path, cwd, command, status, pid, detected_port, agent_session_id, created_at, ended_at FROM processes WHERE id = ? AND project_path = ?")
         .bind(&process_id)
         .bind(&project_path)
         .fetch_optional(&database)
@@ -2150,6 +2361,7 @@ async fn restart_process(
         app,
         project_path,
         record.command,
+        record.agent_session_id.as_deref(),
         database.clone(),
         state.processes.clone(),
     )
@@ -2174,7 +2386,7 @@ async fn list_processes(
     state: State<'_, AppState>,
 ) -> Result<Vec<ProcessRecord>, AppError> {
     let database = pool(&state)?;
-    Ok(sqlx::query_as::<_, ProcessRecord>("SELECT id, project_path, cwd, command, status, pid, detected_port, created_at, ended_at FROM processes WHERE project_path = ? ORDER BY created_at DESC LIMIT 30")
+    Ok(sqlx::query_as::<_, ProcessRecord>("SELECT id, project_path, cwd, command, status, pid, detected_port, agent_session_id, created_at, ended_at FROM processes WHERE project_path = ? ORDER BY created_at DESC LIMIT 30")
         .bind(project_path)
         .fetch_all(&database)
         .await?)
@@ -2950,6 +3162,7 @@ pub fn run() {
             list_directory,
             read_file,
             write_file,
+            agent_write_file,
             watch_project_files,
             unwatch_project_files,
             create_terminal,
@@ -2958,6 +3171,7 @@ pub fn run() {
             terminate_terminal,
             list_terminals,
             start_process,
+            agent_execute_command,
             stop_process,
             restart_process,
             list_processes,
@@ -3168,6 +3382,14 @@ mod tests {
                 "terminals"
             ]
         );
+        let process_columns: Vec<String> =
+            sqlx::query_scalar("SELECT name FROM pragma_table_info('processes') ORDER BY cid")
+                .fetch_all(&database)
+                .await
+                .expect("listar colunas de processos");
+        assert!(process_columns
+            .iter()
+            .any(|column| column == "agent_session_id"));
     }
 
     #[tokio::test]
@@ -3205,6 +3427,66 @@ mod tests {
         assert_eq!(row.2, "src/main.rs");
         assert_eq!(row.3, "allowed");
         assert_eq!(row.4, r#"{"bytes":42}"#);
+    }
+
+    #[tokio::test]
+    async fn exige_aprovacao_para_ferramenta_de_agente_e_aceita_aprovacao_decidida() {
+        let database = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(
+                SqliteConnectOptions::new()
+                    .filename(":memory:")
+                    .foreign_keys(true),
+            )
+            .await
+            .expect("abrir SQLite de teste");
+        sqlx::migrate!()
+            .run(&database)
+            .await
+            .expect("aplicar migrations");
+        let now = Utc::now().to_rfc3339();
+        sqlx::query("INSERT INTO agent_sessions (id, agent_id, project_path, cwd, status, sandbox, created_at, started_at) VALUES ('session-1', 'codex', '/tmp/project', '/tmp/project', 'running', 'workspace-write', ?, ?)")
+            .bind(&now)
+            .bind(&now)
+            .execute(&database)
+            .await
+            .expect("criar sessão de teste");
+
+        let denied = authorize_agent_action(
+            &database,
+            "/tmp/project",
+            "session-1",
+            "workspace-write",
+            "src/main.rs",
+            None,
+        )
+        .await;
+        assert!(
+            matches!(denied, Err(AppError::Permission(message)) if message.contains("exige aprovação"))
+        );
+        let approval_id: String =
+            sqlx::query_scalar("SELECT id FROM approvals WHERE session_id = 'session-1'")
+                .fetch_one(&database)
+                .await
+                .expect("consultar aprovação criada");
+        sqlx::query("UPDATE approvals SET status = 'approved', decided_at = ?, decided_by = 'user' WHERE id = ?")
+            .bind(&now)
+            .bind(&approval_id)
+            .execute(&database)
+            .await
+            .expect("aprovar ferramenta");
+
+        let approved = authorize_agent_action(
+            &database,
+            "/tmp/project",
+            "session-1",
+            "workspace-write",
+            "src/main.rs",
+            Some(&approval_id),
+        )
+        .await
+        .expect("usar aprovação existente");
+        assert_eq!(approved, "approved");
     }
 
     #[test]

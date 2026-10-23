@@ -51,6 +51,8 @@ Fase 08 — Agent Runtime e segurança: em andamento. As fundações de terminal
 - Permission Engine inicial: perfis `supervised`, `balanced` e `controlled`, escopo `workspace-write`, aprovações persistidas, auditoria e checagem Rust antes de iniciar ou retomar agentes; `danger-full-access` é rejeitado.
 - Fluxo visual de aprovação integrado ao painel Agents: o usuário pode solicitar escrita, decidir uma aprovação pendente e reutilizar o ID aprovado na próxima inicialização Codex.
 - Auditoria das operações da UI integrada ao backend para gravação de arquivos, processos, Git, worktrees e criação de pull requests, sem persistir conteúdo de arquivos, mensagens de commit ou comandos completos.
+- Ferramentas de agente `agent_write_file` e `agent_execute_command` com identidade de sessão, validação de sandbox, escopo do Permission Engine, aprovação vinculada ao alvo e execução real sem shell intermediário.
+- Processos do Agent Runtime carregam `agent_session_id` no SQLite e nos contratos compartilhados, preservando a proveniência de processos iniciados por ferramentas.
 - Ícone customizado e bundle `.app` macOS gerado com sucesso.
 - CI inicial para frontend e Rust.
 - Documentação inicial de arquitetura, decisões e continuidade.
@@ -69,4 +71,4 @@ Fase 08 — Agent Runtime e segurança: em andamento. As fundações de terminal
 
 ## Próxima tarefa
 
-Criar as ferramentas de agentes sobre uma identidade de sessão, aplicando o Permission Engine antes de cada operação sensível, e validar o ciclo de aprovação com uma sessão Codex real.
+Implementar Context Manager e Message Bus persistidos para delegação entre agentes, mantendo proveniência e limites de interação.
