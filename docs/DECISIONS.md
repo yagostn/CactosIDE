@@ -15,3 +15,7 @@ SQLite atende ao modelo local-first e SQLx fornece queries verificáveis, migrat
 ## ADR-004 — Canvas representa recursos de desenvolvimento
 
 Nós e conexões organizam agentes, terminais, editores, notas, tarefas e contexto. O modelo não deve herdar semântica de webhook ou automação empresarial.
+
+## ADR-005 — Adaptadores de agentes começam por CLIs oficiais
+
+O runtime detecta CLIs instalados e registra capacidades observáveis antes de criar sessões. O primeiro contrato usa os modos headless documentados por cada fornecedor: JSONL do Codex, `stream-json` do Claude Code e `stream-json` do Gemini CLI. A IDE não faz scraping de login, não extrai tokens de outros aplicativos e não trata detecção como autenticação.

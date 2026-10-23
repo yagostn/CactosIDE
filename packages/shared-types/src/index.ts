@@ -42,6 +42,26 @@ export type WorkspaceConnection = {
   label?: string;
 };
 
+export const agentCapabilitySchema = z.enum([
+  'headless',
+  'streaming-events',
+  'session-resume',
+  'process-cancellation',
+]);
+export type AgentCapability = z.infer<typeof agentCapabilitySchema>;
+
+export const agentAdapterInfoSchema = z.object({
+  id: z.string(),
+  provider: z.string(),
+  displayName: z.string(),
+  executable: z.string(),
+  installed: z.boolean(),
+  version: z.string().nullable(),
+  capabilities: z.array(agentCapabilitySchema),
+  protocol: z.string(),
+});
+export type AgentAdapterInfo = z.infer<typeof agentAdapterInfoSchema>;
+
 export const terminalRecordSchema = z.object({
   id: z.string(), projectPath: z.string(), cwd: z.string(), shell: z.string(), status: z.string(), createdAt: z.string(), endedAt: z.string().nullable(),
 });

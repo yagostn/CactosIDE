@@ -4,7 +4,7 @@ Atualizado em 2026-10-23.
 
 ## Estado atual
 
-Fase 07 — Git e edição reativa: em andamento. As fundações de terminal e editor continuam disponíveis; Git Manager inicial e file watcher nativo foram integrados.
+Fase 08 — Agent Runtime: fundação em andamento. As fundações de terminal, editor e Git continuam disponíveis; o registry inicial de adaptadores detecta CLIs locais e declara capacidades observáveis.
 
 ## Implementado
 
@@ -46,6 +46,7 @@ Fase 07 — Git e edição reativa: em andamento. As fundações de terminal e e
 - Integração GitHub via `gh` CLI oficial: detecção de instalação/autenticação, listagem de repositórios, listagem de pull requests e formulário de criação com confirmação.
 - Contratos compartilhados em `@workflow-ide/shared-types` para processos, Git e GitHub, com schemas Zod aplicados às respostas da ponte Tauri.
 - Testes de integração base para o runtime: todas as migrations são aplicadas em SQLite `:memory:` e o file watcher filtra diretórios gerados ou internos (`.git`, `node_modules` e `target`).
+- Agent Runtime inicial: backend detecta `codex`, `claude` e `gemini` via `--version`, expõe versão, fornecedor, protocolo e capacidades; painel Agents mostra o estado de cada CLI sem simular sessões.
 - Ícone customizado e bundle `.app` macOS gerado com sucesso.
 - CI inicial para frontend e Rust.
 - Documentação inicial de arquitetura, decisões e continuidade.
@@ -59,9 +60,9 @@ Fase 07 — Git e edição reativa: em andamento. As fundações de terminal e e
 - Restauração de processos vivos ainda não implementada; sessões ativas são marcadas `interrupted` ao iniciar a IDE.
 - Fluxo de pull request ainda depende de um projeto com remote GitHub configurado; o repositório local atual não possui remote.
 - Reinício seguro reutiliza o comando persistido; processos são iniciados em grupo próprio no Unix e com grupo novo no Windows para permitir encerramento controlado da árvore.
-- PTY persistente, gerenciamento avançado de processos, agentes, SSH, browser e workflow engine ainda não implementados.
+- PTY persistente, gerenciamento avançado de processos, sessões headless de agentes, SSH, browser e workflow engine ainda não implementados.
 - Fluxo manual do Git no `.app` ainda precisa ser demonstrado com um repositório temporário.
 
 ## Próxima tarefa
 
-Adicionar testes de integração para comandos Tauri, recuperação de processos e persistência de editor, terminais e worktrees.
+Implementar a primeira sessão headless real do Codex com streaming JSONL, cancelamento controlado, persistência da sessão e permissões explícitas.

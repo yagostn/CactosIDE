@@ -8,7 +8,7 @@ React UI
   └── Tauri invoke: fronteira tipada com Rust
 
 Contratos compartilhados
-  └── @workflow-ide/shared-types: modelos TypeScript e schemas Zod para respostas de Git, processos e GitHub
+  └── @workflow-ide/shared-types: modelos TypeScript e schemas Zod para Git, processos, GitHub e agentes
 
 Rust/Tauri
   ├── commands: API mínima exposta ao frontend
@@ -35,6 +35,8 @@ Rust/Tauri
 - Sincronização remota valida a branch ativa e o `origin` no backend; `pull` usa somente `--ff-only`, `fetch` usa `--all --prune` e `push` recebe branch derivada do status Git. O frontend só dispara essas operações após ação explícita do usuário.
 - GitHub usa o `gh` CLI oficial, sem extração de tokens: o backend consulta `gh api user`, `gh repo list` e `gh pr list/create`, e retorna estado de autenticação, repositórios e pull requests tipados.
 - O runtime valida respostas de comandos Tauri com schemas Zod do pacote compartilhado; falhas de formato são propagadas como erro de contrato e não entram no estado da UI.
+- O Agent Runtime começa por um registry de adaptadores detectáveis no backend. A detecção executa somente `<cli> --version`, sem shell e sem login automático; capacidades e protocolo são exibidos como metadados, enquanto sessões só serão habilitadas por adaptadores com execução headless e eventos estruturados comprovados.
+- Os contratos atuais dos CLIs seguem suas interfaces oficiais: Codex `codex exec --json`, Claude Code `claude -p --output-format stream-json` e Gemini CLI `gemini -p --output-format stream-json`. A presença do executável não representa autenticação nem uma sessão ativa.
 - Worktrees são criados e listados no backend com o Git CLI; o caminho pai precisa existir, o destino não pode existir e cada criação é registrada em `git_worktrees`.
 - O histórico de commits usa `git log` com formato delimitado e limita a consulta a 100 itens; repositórios sem commit retornam uma lista vazia.
 - Conflitos são derivados do status Git porcelain (`U`, `AA` e `DD`) no backend; a revisão usa o diff do arquivo e a edição Monaco já existente, mantendo a resolução sob ação explícita do usuário.

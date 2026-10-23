@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gitStatusSchema, githubPullRequestSchema, processRecordSchema } from '@workflow-ide/shared-types';
+import { agentAdapterInfoSchema, gitStatusSchema, githubPullRequestSchema, processRecordSchema } from '@workflow-ide/shared-types';
 
 describe('contratos compartilhados do runtime', () => {
   it('aceita status Git com upstream e conflito', () => {
@@ -20,5 +20,19 @@ describe('contratos compartilhados do runtime', () => {
   it('valida pull request tipado', () => {
     const pullRequest = githubPullRequestSchema.parse({ number: 4, title: 'Teste', state: 'OPEN', url: 'https://github.com/acme/ide/pull/4', headRefName: 'feature', baseRefName: 'main', author: { login: 'yago' } });
     expect(pullRequest.author?.login).toBe('yago');
+  });
+
+  it('aceita capacidades declaradas de um adaptador de agente', () => {
+    const adapter = agentAdapterInfoSchema.parse({
+      id: 'codex',
+      provider: 'openai',
+      displayName: 'Codex',
+      executable: 'codex',
+      installed: true,
+      version: 'codex-cli 0.156.1',
+      capabilities: ['headless', 'streaming-events', 'session-resume', 'process-cancellation'],
+      protocol: 'codex exec --json (JSONL)',
+    });
+    expect(adapter.capabilities).toContain('streaming-events');
   });
 });

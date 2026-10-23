@@ -1,6 +1,6 @@
-import type { GitBranch, GitCommit, GitHubAuthStatus, GitHubPullRequest, GitHubRepository, GitStatus, GitWorktree, ProcessRecord, Project, TerminalRecord, Workspace, WorkspacePanel } from '@workflow-ide/shared-types';
-export type { GitBranch, GitChange, GitCommit, GitHubAuthStatus, GitHubPullRequest, GitHubRepository, GitStatus, GitWorktree, ProcessRecord, TerminalRecord } from '@workflow-ide/shared-types';
-import { gitBranchSchema, gitCommitSchema, githubAuthStatusSchema, githubPullRequestSchema, githubRepositorySchema, gitStatusSchema, gitWorktreeSchema, processRecordSchema, terminalRecordSchema } from '@workflow-ide/shared-types';
+import type { AgentAdapterInfo, GitBranch, GitCommit, GitHubAuthStatus, GitHubPullRequest, GitHubRepository, GitStatus, GitWorktree, ProcessRecord, Project, TerminalRecord, Workspace, WorkspacePanel } from '@workflow-ide/shared-types';
+export type { AgentAdapterInfo, GitBranch, GitChange, GitCommit, GitHubAuthStatus, GitHubPullRequest, GitHubRepository, GitStatus, GitWorktree, ProcessRecord, TerminalRecord } from '@workflow-ide/shared-types';
+import { agentAdapterInfoSchema, gitBranchSchema, gitCommitSchema, githubAuthStatusSchema, githubPullRequestSchema, githubRepositorySchema, gitStatusSchema, gitWorktreeSchema, processRecordSchema, terminalRecordSchema } from '@workflow-ide/shared-types';
 import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
 
@@ -214,6 +214,11 @@ export async function gitCommit(projectPath: string, message: string): Promise<s
 export async function searchProject(projectPath: string, query: string): Promise<SearchResult[]> {
   if (!isTauriRuntime) return [];
   return invoke<SearchResult[]>('search_project', { projectPath, query });
+}
+
+export async function detectAgents(): Promise<AgentAdapterInfo[]> {
+  if (!isTauriRuntime) return [];
+  return agentAdapterInfoSchema.array().parse(await invoke<unknown[]>('detect_agents'));
 }
 
 export async function listWorkspacePanels(workspaceId: string): Promise<WorkspacePanel[]> {

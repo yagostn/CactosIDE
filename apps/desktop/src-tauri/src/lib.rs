@@ -323,6 +323,102 @@ pub struct SearchResult {
     pub preview: String,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentAdapterInfo {
+    pub id: String,
+    pub provider: String,
+    pub display_name: String,
+    pub executable: String,
+    pub installed: bool,
+    pub version: Option<String>,
+    pub capabilities: Vec<String>,
+    pub protocol: String,
+}
+
+fn detect_agent_adapter(
+    id: &str,
+    provider: &str,
+    display_name: &str,
+    executable: &str,
+    capabilities: &[&str],
+    protocol: &str,
+) -> AgentAdapterInfo {
+    let result = Command::new(executable).arg("--version").output();
+    let (installed, version) = match result {
+        Ok(output) => {
+            let text = String::from_utf8_lossy(&output.stdout);
+            let fallback = String::from_utf8_lossy(&output.stderr);
+            let version = text
+                .lines()
+                .chain(fallback.lines())
+                .map(str::trim)
+                .find(|line| !line.is_empty())
+                .map(ToString::to_string);
+            (true, version)
+        }
+        Err(_) => (false, None),
+    };
+    AgentAdapterInfo {
+        id: id.to_string(),
+        provider: provider.to_string(),
+        display_name: display_name.to_string(),
+        executable: executable.to_string(),
+        installed,
+        version,
+        capabilities: capabilities
+            .iter()
+            .map(|value| (*value).to_string())
+            .collect(),
+        protocol: protocol.to_string(),
+    }
+}
+
+#[tauri::command]
+async fn detect_agents() -> Result<Vec<AgentAdapterInfo>, AppError> {
+    Ok(vec![
+        detect_agent_adapter(
+            "codex",
+            "openai",
+            "Codex",
+            "codex",
+            &[
+                "headless",
+                "streaming-events",
+                "session-resume",
+                "process-cancellation",
+            ],
+            "codex exec --json (JSONL)",
+        ),
+        detect_agent_adapter(
+            "claude",
+            "anthropic",
+            "Claude Code",
+            "claude",
+            &[
+                "headless",
+                "streaming-events",
+                "session-resume",
+                "process-cancellation",
+            ],
+            "claude -p --output-format stream-json",
+        ),
+        detect_agent_adapter(
+            "gemini",
+            "google",
+            "Gemini CLI",
+            "gemini",
+            &[
+                "headless",
+                "streaming-events",
+                "session-resume",
+                "process-cancellation",
+            ],
+            "gemini -p --output-format stream-json",
+        ),
+    ])
+}
+
 fn project_root(project_path: &str) -> Result<PathBuf, AppError> {
     let root = fs::canonicalize(project_path)?;
     if !root.is_dir() {
@@ -1874,6 +1970,7 @@ pub fn run() {
             git_unstage,
             git_commit,
             search_project,
+            detect_agents,
             save_workspace_panel,
             list_workspace_panels,
             load_editor_state,
@@ -1976,6 +2073,22 @@ mod tests {
         .expect("interpretar pull requests");
         assert_eq!(pull_requests[0].number, 7);
         assert_eq!(pull_requests[0].author.as_ref().unwrap().login, "yago");
+    }
+
+    #[test]
+    fn preserva_capacidades_de_adaptador_detectado() {
+        let adapter = detect_agent_adapter(
+            "test-agent",
+            "test",
+            "Agente de teste",
+            "definitely-not-installed-workflow-ide-agent",
+            &["headless", "streaming-events"],
+            "test protocol",
+        );
+        assert!(!adapter.installed);
+        assert_eq!(adapter.version, None);
+        assert_eq!(adapter.capabilities, ["headless", "streaming-events"]);
+        assert_eq!(adapter.protocol, "test protocol");
     }
 
     #[tokio::test]

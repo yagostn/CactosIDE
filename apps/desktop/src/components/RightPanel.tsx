@@ -1,18 +1,19 @@
 import { useEffect, useState } from 'react';
-import { ChevronRight, FileCode2, FolderTree, GitBranch, Globe2, ListTodo, NotebookPen, Server, TerminalSquare, X } from 'lucide-react';
+import { ChevronRight, FileCode2, FolderTree, GitBranch, Globe2, ListTodo, NotebookPen, Server, TerminalSquare, Bot, X } from 'lucide-react';
 import type { Project, Workspace } from '@workflow-ide/shared-types';
 import { EditorPane } from './EditorPane';
 import { FileExplorer } from './FileExplorer';
 import { TerminalPane } from './TerminalPane';
 import { GitPanel } from './GitPanel';
 import { ProcessPanel } from './ProcessPanel';
+import { AgentsPanel } from './AgentsPanel';
 import { loadEditorState, saveEditorState } from '../lib/runtime';
 
 const tools = [
-  ['Editor', FileCode2], ['Explorer', FolderTree], ['Terminal', TerminalSquare], ['Processos', Server], ['Git', GitBranch], ['Agents', FileCode2], ['Browser', Globe2], ['Notes', NotebookPen], ['Tasks', ListTodo],
+  ['Editor', FileCode2], ['Explorer', FolderTree], ['Terminal', TerminalSquare], ['Processos', Server], ['Git', GitBranch], ['Agents', Bot], ['Browser', Globe2], ['Notes', NotebookPen], ['Tasks', ListTodo],
 ] as const;
 
-export type RightTool = 'overview' | 'explorer' | 'editor' | 'terminal' | 'processes' | 'git';
+export type RightTool = 'overview' | 'explorer' | 'editor' | 'terminal' | 'processes' | 'git' | 'agents';
 
 type RightPanelProps = { open: boolean; onClose: () => void; project: Project | null; workspace: Workspace | null; activeTool: RightTool; onToolChange: (tool: RightTool) => void };
 
@@ -80,13 +81,14 @@ export function RightPanel({ open, onClose, project, workspace, activeTool, onTo
     });
   };
   return <aside className={`right-panel ${activeTool !== 'overview' ? 'right-panel-expanded' : ''}`}>
-    <header className="panel-titlebar"><div><span className="eyebrow">INSPECTOR</span><h2>{activeTool === 'editor' ? 'Editor' : activeTool === 'explorer' ? 'Explorer' : activeTool === 'terminal' ? 'Terminal' : activeTool === 'processes' ? 'Processos' : activeTool === 'git' ? 'Git' : 'Workspace'}</h2></div><button className="icon-button" onClick={onClose} aria-label="Fechar painel"><X size={16} /></button></header>
-    <section className="inspector-section"><div className="section-label"><span>ACESSO RÁPIDO</span></div>{tools.map(([label, Icon]) => <button className={`quick-tool ${((label === 'Explorer' && activeTool === 'explorer') || (label === 'Editor' && activeTool === 'editor') || (label === 'Terminal' && activeTool === 'terminal') || (label === 'Processos' && activeTool === 'processes') || (label === 'Git' && activeTool === 'git')) ? 'selected' : ''}`} key={label} onClick={() => { if (label === 'Explorer') onToolChange('explorer'); else if (label === 'Editor') onToolChange('editor'); else if (label === 'Terminal') onToolChange('terminal'); else if (label === 'Processos') onToolChange('processes'); else if (label === 'Git') onToolChange('git'); }}><Icon size={15} /><span>{label}</span><ChevronRight size={14} /></button>)}</section>
+    <header className="panel-titlebar"><div><span className="eyebrow">INSPECTOR</span><h2>{activeTool === 'editor' ? 'Editor' : activeTool === 'explorer' ? 'Explorer' : activeTool === 'terminal' ? 'Terminal' : activeTool === 'processes' ? 'Processos' : activeTool === 'git' ? 'Git' : activeTool === 'agents' ? 'Agentes' : 'Workspace'}</h2></div><button className="icon-button" onClick={onClose} aria-label="Fechar painel"><X size={16} /></button></header>
+    <section className="inspector-section"><div className="section-label"><span>ACESSO RÁPIDO</span></div>{tools.map(([label, Icon]) => <button className={`quick-tool ${((label === 'Explorer' && activeTool === 'explorer') || (label === 'Editor' && activeTool === 'editor') || (label === 'Terminal' && activeTool === 'terminal') || (label === 'Processos' && activeTool === 'processes') || (label === 'Git' && activeTool === 'git') || (label === 'Agents' && activeTool === 'agents')) ? 'selected' : ''}`} key={label} onClick={() => { if (label === 'Explorer') onToolChange('explorer'); else if (label === 'Editor') onToolChange('editor'); else if (label === 'Terminal') onToolChange('terminal'); else if (label === 'Processos') onToolChange('processes'); else if (label === 'Git') onToolChange('git'); else if (label === 'Agents') onToolChange('agents'); }}><Icon size={15} /><span>{label}</span><ChevronRight size={14} /></button>)}</section>
     {activeTool === 'explorer' && <FileExplorer project={project} onOpenFile={openFile} />}
     {activeTool === 'editor' && <EditorPane project={project} filePath={activeFile} openFiles={openFiles} diffOriginal={diffOriginal?.path === activeFile ? diffOriginal.content : null} onSelectFile={selectFile} onCloseFile={closeFile} onExitDiff={() => setDiffOriginal(null)} />}
     {activeTool === 'terminal' && <TerminalPane project={project} />}
     {activeTool === 'processes' && <ProcessPanel project={project} />}
     {activeTool === 'git' && <GitPanel project={project} onOpenDiff={openDiff} />}
+    {activeTool === 'agents' && <AgentsPanel />}
     {activeTool === 'overview' && <section className="inspector-section"><div className="section-label"><span>ESTADO</span></div><div className="state-card"><span className="status-dot green" />Canvas sincronizado<div className="muted-text">Layout salvo há poucos segundos</div></div></section>}
   </aside>;
 }
