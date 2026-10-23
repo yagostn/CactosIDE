@@ -738,6 +738,130 @@ async fn start_agent_session(
 }
 
 #[tauri::command]
+async fn resume_agent_session(
+    app: AppHandle,
+    project_path: String,
+    session_id: String,
+    prompt: String,
+    sandbox: String,
+    state: State<'_, AppState>,
+) -> Result<AgentSessionRecord, AppError> {
+    let root = project_root(&project_path)?;
+    let sandbox = validate_agent_sandbox(&sandbox)?;
+    let prompt = prompt.trim();
+    if prompt.is_empty() || prompt.len() > 50_000 {
+        return Err(AppError::Terminal("o prompt do agente é inválido".into()));
+    }
+    let database = pool(&state)?;
+    let record = sqlx::query_as::<_, AgentSessionRecord>("SELECT id, agent_id, project_path, cwd, external_session_id, status, sandbox, created_at, started_at, ended_at FROM agent_sessions WHERE id = ? AND project_path = ?")
+        .bind(&session_id)
+        .bind(&project_path)
+        .fetch_optional(&database)
+        .await?
+        .ok_or_else(|| AppError::Terminal("sessão de agente não encontrada".into()))?;
+    let external_session_id = record.external_session_id.ok_or_else(|| {
+        AppError::Terminal("a sessão ainda não forneceu um identificador retomável".into())
+    })?;
+    if record.agent_id != "codex" {
+        return Err(AppError::Terminal(
+            "o adaptador desta sessão ainda não possui retomada implementada".into(),
+        ));
+    }
+    if state
+        .agents
+        .lock()
+        .map_err(|_| AppError::Terminal("não foi possível acessar as sessões de agentes".into()))?
+        .contains_key(&session_id)
+    {
+        return Err(AppError::Terminal(
+            "a sessão de agente já está em execução".into(),
+        ));
+    }
+    let adapter = detect_agent_adapter(
+        "codex",
+        "openai",
+        "Codex",
+        "codex",
+        &[
+            "headless",
+            "streaming-events",
+            "session-resume",
+            "process-cancellation",
+        ],
+        "codex exec --json (JSONL)",
+    );
+    if !adapter.installed {
+        return Err(AppError::Terminal("Codex CLI não foi encontrado".into()));
+    }
+    let mut command = Command::new(&adapter.executable);
+    command
+        .current_dir(&root)
+        .args([
+            "exec",
+            "resume",
+            "--json",
+            "--sandbox",
+            sandbox,
+            "--skip-git-repo-check",
+            external_session_id.as_str(),
+        ])
+        .arg(prompt)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = command.spawn().map_err(|error| {
+        AppError::Terminal(format!("não foi possível retomar o Codex: {error}"))
+    })?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| AppError::Terminal("stdout do agente indisponível".into()))?;
+    let stderr = child
+        .stderr
+        .take()
+        .ok_or_else(|| AppError::Terminal("stderr do agente indisponível".into()))?;
+    let now = Utc::now().to_rfc3339();
+    sqlx::query("UPDATE agent_sessions SET status = 'running', sandbox = ?, started_at = ?, ended_at = NULL WHERE id = ?")
+        .bind(sandbox)
+        .bind(&now)
+        .bind(&session_id)
+        .execute(&database)
+        .await?;
+    sqlx::query("INSERT INTO agent_messages (id, session_id, role, event_type, content, raw_event, created_at) VALUES (?, ?, 'user', 'message', ?, ?, ?)")
+        .bind(Uuid::new_v4().to_string())
+        .bind(&session_id)
+        .bind(prompt)
+        .bind(serde_json::json!({ "type": "user_message", "text": prompt }).to_string())
+        .bind(&now)
+        .execute(&database)
+        .await?;
+    let child = Arc::new(Mutex::new(child));
+    state
+        .agents
+        .lock()
+        .map_err(|_| AppError::Terminal("não foi possível registrar a sessão do agente".into()))?
+        .insert(
+            session_id.clone(),
+            AgentSession {
+                child: child.clone(),
+                project_path,
+            },
+        );
+    spawn_agent_output_reader(app.clone(), database.clone(), session_id.clone(), stdout);
+    spawn_agent_stderr_reader(app.clone(), database.clone(), session_id.clone(), stderr);
+    spawn_agent_exit_watcher(
+        app,
+        state.agents.clone(),
+        session_id.clone(),
+        child,
+        database.clone(),
+    );
+    Ok(sqlx::query_as::<_, AgentSessionRecord>("SELECT id, agent_id, project_path, cwd, external_session_id, status, sandbox, created_at, started_at, ended_at FROM agent_sessions WHERE id = ?")
+        .bind(session_id)
+        .fetch_one(&database)
+        .await?)
+}
+
+#[tauri::command]
 async fn list_agent_sessions(
     project_path: String,
     state: State<'_, AppState>,
@@ -2345,6 +2469,7 @@ pub fn run() {
             search_project,
             detect_agents,
             start_agent_session,
+            resume_agent_session,
             list_agent_sessions,
             stop_agent_session,
             save_workspace_panel,

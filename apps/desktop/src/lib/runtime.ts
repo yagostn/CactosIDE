@@ -226,6 +226,11 @@ export async function startAgentSession(projectPath: string, prompt: string): Pr
   return agentSessionRecordSchema.parse(await invoke<unknown>('start_agent_session', { provider: 'codex', projectPath, prompt, sandbox: 'read-only' }));
 }
 
+export async function resumeAgentSession(projectPath: string, sessionId: string, prompt: string): Promise<AgentSessionRecord> {
+  if (!isTauriRuntime) throw new Error('Sessões de agentes exigem a janela Tauri.');
+  return agentSessionRecordSchema.parse(await invoke<unknown>('resume_agent_session', { projectPath, sessionId, prompt, sandbox: 'read-only' }));
+}
+
 export async function listAgentSessions(projectPath: string): Promise<AgentSessionRecord[]> {
   if (!isTauriRuntime) return [];
   return agentSessionRecordSchema.array().parse(await invoke<unknown[]>('list_agent_sessions', { projectPath }));

@@ -47,7 +47,7 @@ Fase 08 — Agent Runtime: fundação em andamento. As fundações de terminal, 
 - Contratos compartilhados em `@workflow-ide/shared-types` para processos, Git e GitHub, com schemas Zod aplicados às respostas da ponte Tauri.
 - Testes de integração base para o runtime: todas as migrations são aplicadas em SQLite `:memory:` e o file watcher filtra diretórios gerados ou internos (`.git`, `node_modules` e `target`).
 - Agent Runtime inicial: backend detecta `codex`, `claude` e `gemini` via `--version`, expõe versão, fornecedor, protocolo e capacidades; painel Agents mostra o estado de cada CLI sem simular sessões.
-- Primeira sessão real de Codex: `codex exec --json` em modo `read-only`, eventos JSONL persistidos em `agent_messages`, estados em `agent_sessions`, streaming Tauri e cancelamento controlado pelo backend; o painel Agents inicia e acompanha a sessão.
+- Primeira sessão real de Codex: `codex exec --json` em modo `read-only`, eventos JSONL persistidos em `agent_messages`, estados em `agent_sessions`, streaming Tauri, retomada por `external_session_id` e cancelamento controlado pelo backend; o painel Agents inicia, retoma e acompanha a sessão.
 - Ícone customizado e bundle `.app` macOS gerado com sucesso.
 - CI inicial para frontend e Rust.
 - Documentação inicial de arquitetura, decisões e continuidade.
@@ -61,9 +61,9 @@ Fase 08 — Agent Runtime: fundação em andamento. As fundações de terminal, 
 - Restauração de processos vivos ainda não implementada; sessões ativas são marcadas `interrupted` ao iniciar a IDE.
 - Fluxo de pull request ainda depende de um projeto com remote GitHub configurado; o repositório local atual não possui remote.
 - Reinício seguro reutiliza o comando persistido; processos são iniciados em grupo próprio no Unix e com grupo novo no Windows para permitir encerramento controlado da árvore.
-- PTY persistente, retomada de conversas de agentes, permissões de escrita, Claude/Gemini em sessão, gerenciamento avançado de processos, SSH, browser e workflow engine ainda não implementados.
+- PTY persistente, permissões de escrita, Claude/Gemini em sessão, gerenciamento avançado de processos, SSH, browser e workflow engine ainda não implementados.
 - Fluxo manual do Git no `.app` ainda precisa ser demonstrado com um repositório temporário.
 
 ## Próxima tarefa
 
-Implementar retomada de sessão Codex por `external_session_id` e o Permission Engine que deve autorizar qualquer modo de escrita.
+Implementar o Permission Engine que deve autorizar qualquer modo de escrita e registrar aprovações de ferramentas.

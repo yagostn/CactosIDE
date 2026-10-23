@@ -47,6 +47,7 @@
 .agent-session div { min-width: 0; flex: 1; display: grid; gap: 2px; }
 .agent-session strong { color: var(--text); font-size: 10px; font-weight: 600; }
 .agent-session span:not(.status-dot) { color: #727d88; }
+.agent-resume { height: 24px; padding: 0 7px; font-size: 9px; }
 .agent-event-list { max-height: 170px; overflow: auto; }
 .agent-event { padding: 6px; border: 1px solid rgba(48,52,59,.7); border-radius: 5px; color: var(--muted); font-size: 9px; }
 .agent-event + .agent-event { margin-top: 5px; }
