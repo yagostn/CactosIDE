@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Check, FileDiff, GitCommitHorizontal, Minus, RefreshCw } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, FileDiff, GitCommitHorizontal, Minus, RefreshCw } from 'lucide-react';
 import type { Project } from '@workflow-ide/shared-types';
-import { gitBranches, gitCheckout, gitCommit, gitCreateWorktree, gitDiff, gitHistory, gitShowFile, gitStage, gitStatus, gitUnstage, gitWorktrees, type GitBranch, type GitCommit, type GitStatus, type GitWorktree } from '../lib/runtime';
+import { gitBranches, gitCheckout, gitCommit, gitCreateWorktree, gitDiff, gitFetch, gitHistory, gitPull, gitPush, gitShowFile, gitStage, gitStatus, gitUnstage, gitWorktrees, type GitBranch, type GitCommit, type GitStatus, type GitWorktree } from '../lib/runtime';
 
 function formatCommitDate(value: string): string {
   const date = new Date(value);
@@ -19,6 +19,7 @@ export function GitPanel({ project, onOpenDiff }: { project: Project | null; onO
   const [stagedDiff, setStagedDiff] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [syncMessage, setSyncMessage] = useState('');
   const [loading, setLoading] = useState(false);
 
   const refresh = async () => {
@@ -42,6 +43,12 @@ export function GitPanel({ project, onOpenDiff }: { project: Project | null; onO
   };
 
   useEffect(() => { void refresh(); }, [project?.id]);
+
+  const sync = async (label: string, action: () => Promise<string>) => {
+    if (!project) return;
+    setLoading(true); setError(''); setSyncMessage('');
+    try { await action(); setSyncMessage(`${label} concluído`); await refresh(); } catch (caught: unknown) { setError(caught instanceof Error ? caught.message : `Não foi possível executar ${label.toLowerCase()}.`); } finally { setLoading(false); }
+  };
 
   const toggleStage = async (path: string, staged: boolean) => {
     if (!project) return;
@@ -115,8 +122,9 @@ export function GitPanel({ project, onOpenDiff }: { project: Project | null; onO
 
   if (!project) return <div className="empty-panel">Adicione um projeto para consultar o Git.</div>;
   return <section className="git-panel">
-    <div className="git-toolbar">{branches.length > 0 ? <select className="git-branch-select" value={status?.branch ?? ''} onChange={(event) => void checkout(event.target.value)} disabled={loading} aria-label="Selecionar branch">{branches.map((branch) => <option key={branch.name} value={branch.name}>{branch.name}</option>)}</select> : <span className="branch-chip">{status?.branch ?? 'carregando'}</span>}<button className="icon-button" onClick={() => void refresh()} title="Atualizar"><RefreshCw size={14} className={loading ? 'spin' : ''} /></button></div>
+    <div className="git-toolbar">{branches.length > 0 ? <select className="git-branch-select" value={status?.branch ?? ''} onChange={(event) => void checkout(event.target.value)} disabled={loading} aria-label="Selecionar branch">{branches.map((branch) => <option key={branch.name} value={branch.name}>{branch.name}</option>)}</select> : <span className="branch-chip">{status?.branch ?? 'carregando'}</span>}<div className="git-sync-actions"><span className="git-sync-count" title={status?.upstream ? `Upstream: ${status.upstream}` : 'Sem upstream'}>{status?.upstream ? `${status.ahead}↑ ${status.behind}↓` : 'local'}</span><button className="icon-button" onClick={() => void sync('Fetch', () => gitFetch(project.path))} title="Fetch remoto" disabled={loading}><RefreshCw size={13} className={loading ? 'spin' : ''} /></button><button className="icon-button" onClick={() => void sync('Pull', () => gitPull(project.path))} title="Pull fast-forward only" disabled={loading || !status?.upstream}><ArrowDown size={13} /></button><button className="icon-button" onClick={() => { if (window.confirm('Enviar os commits desta branch para origin?')) void sync('Push', () => gitPush(project.path)); }} title="Push para origin" disabled={loading}><ArrowUp size={13} /></button></div></div>
     {error && <p className="form-error git-error">{error}</p>}
+    {syncMessage && <p className="git-sync-message">{syncMessage}</p>}
     <details className="git-worktrees"><summary>Worktrees · {worktrees.length}</summary><div className="git-worktree-list">{worktrees.map((worktree) => <div className="git-worktree-item" key={worktree.path}><span className="git-worktree-branch">{worktree.branch ?? (worktree.bare ? 'bare' : 'HEAD')}</span><span className="git-worktree-path">{worktree.path}</span></div>)}<form className="git-worktree-form" onSubmit={createWorktree}><input value={worktreeBranch} onChange={(event) => setWorktreeBranch(event.target.value)} placeholder="branch nova ou existente" /><input value={worktreePath} onChange={(event) => setWorktreePath(event.target.value)} placeholder="../worktrees/minha-branch" /><button className="secondary-button" disabled={loading || !worktreePath.trim() || !worktreeBranch.trim()}>Criar worktree</button></form></div></details>
     <details className="git-history"><summary>Histórico · {history.length}</summary><div className="git-history-list">{history.length ? history.map((commit) => <div className="git-history-item" key={commit.hash}><span className="git-history-hash">{commit.shortHash}</span><span className="git-history-subject" title={commit.subject}>{commit.subject}</span><span className="git-history-meta">{commit.author} · {formatCommitDate(commit.date)}</span></div>) : <p className="empty-panel">Nenhum commit encontrado.</p>}</div></details>
     {status?.changes.some((change) => change.conflicted) && <div className="git-conflict-banner">Há arquivos em conflito. Abra o diff de cada arquivo para revisar os marcadores e resolver no editor.</div>}

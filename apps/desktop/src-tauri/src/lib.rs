@@ -237,6 +237,9 @@ pub struct TerminalExit {
 #[serde(rename_all = "camelCase")]
 pub struct GitStatus {
     pub branch: String,
+    pub upstream: Option<String>,
+    pub ahead: u32,
+    pub behind: u32,
     pub changes: Vec<GitChange>,
 }
 
@@ -1167,10 +1170,8 @@ fn run_git(project_path: &str, args: &[&str]) -> Result<String, AppError> {
 
 fn parse_git_status(output: &str) -> GitStatus {
     let mut lines = output.lines();
-    let branch = lines
-        .next()
-        .unwrap_or("## HEAD")
-        .trim_start_matches("## ")
+    let header = lines.next().unwrap_or("## HEAD").trim_start_matches("## ");
+    let branch = header
         .split("...")
         .next()
         .unwrap_or("HEAD")
@@ -1178,6 +1179,23 @@ fn parse_git_status(output: &str) -> GitStatus {
         .next()
         .unwrap_or("HEAD")
         .to_string();
+    let tracking = header.split_once("...").map(|(_, value)| value);
+    let upstream = tracking
+        .and_then(|value| value.split(" [").next())
+        .filter(|value| !value.is_empty())
+        .map(ToString::to_string);
+    let ahead = header
+        .split("ahead ")
+        .nth(1)
+        .and_then(|value| value.split([',', ']']).next())
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(0);
+    let behind = header
+        .split("behind ")
+        .nth(1)
+        .and_then(|value| value.split([',', ']']).next())
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(0);
     let changes = lines
         .filter(|line| line.len() >= 3)
         .map(|line| {
@@ -1195,7 +1213,13 @@ fn parse_git_status(output: &str) -> GitStatus {
             }
         })
         .collect();
-    GitStatus { branch, changes }
+    GitStatus {
+        branch,
+        upstream,
+        ahead,
+        behind,
+        changes,
+    }
 }
 
 #[tauri::command]
@@ -1227,6 +1251,53 @@ async fn git_branches(project_path: String) -> Result<Vec<GitBranch>, AppError> 
 async fn git_checkout(project_path: String, branch: String) -> Result<String, AppError> {
     let branch = validate_git_branch(&branch)?;
     run_git(&project_path, &["switch", branch])
+}
+
+fn ensure_git_branch_for_sync(status: &GitStatus) -> Result<(), AppError> {
+    if status.branch.is_empty() || status.branch == "HEAD" {
+        return Err(AppError::Git(
+            "a operação remota exige uma branch ativa, não um HEAD destacado".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn ensure_git_remote(project_path: &str) -> Result<(), AppError> {
+    run_git(project_path, &["remote", "get-url", "origin"])
+        .map(|_| ())
+        .map_err(|_| AppError::Git("o repositório não possui o remote origin configurado".into()))
+}
+
+#[tauri::command]
+async fn git_fetch(project_path: String) -> Result<String, AppError> {
+    ensure_git_remote(&project_path)?;
+    run_git(&project_path, &["fetch", "--all", "--prune"])
+}
+
+#[tauri::command]
+async fn git_pull(project_path: String) -> Result<String, AppError> {
+    let status = parse_git_status(&run_git(
+        &project_path,
+        &["status", "--porcelain=v1", "-b"],
+    )?);
+    ensure_git_branch_for_sync(&status)?;
+    if status.upstream.is_none() {
+        return Err(AppError::Git(
+            "a branch atual não possui upstream configurado".into(),
+        ));
+    }
+    run_git(&project_path, &["pull", "--ff-only"])
+}
+
+#[tauri::command]
+async fn git_push(project_path: String) -> Result<String, AppError> {
+    let status = parse_git_status(&run_git(
+        &project_path,
+        &["status", "--porcelain=v1", "-b"],
+    )?);
+    ensure_git_branch_for_sync(&status)?;
+    ensure_git_remote(&project_path)?;
+    run_git(&project_path, &["push", "origin", status.branch.as_str()])
 }
 
 fn validate_git_branch(branch: &str) -> Result<&str, AppError> {
@@ -1637,6 +1708,9 @@ pub fn run() {
             git_status,
             git_branches,
             git_checkout,
+            git_fetch,
+            git_pull,
+            git_push,
             git_worktrees,
             git_create_worktree,
             git_history,
@@ -1696,9 +1770,12 @@ mod tests {
     #[test]
     fn interpreta_status_porcelain_do_git() {
         let status = parse_git_status(
-            "## feature/git\n M src/lib.rs\nA  src/new.rs\n?? notas.md\nUU conflito.rs\n",
+            "## feature/git...origin/feature/git [ahead 2, behind 1]\n M src/lib.rs\nA  src/new.rs\n?? notas.md\nUU conflito.rs\n",
         );
         assert_eq!(status.branch, "feature/git");
+        assert_eq!(status.upstream.as_deref(), Some("origin/feature/git"));
+        assert_eq!(status.ahead, 2);
+        assert_eq!(status.behind, 1);
         assert_eq!(status.changes.len(), 4);
         assert_eq!(status.changes[0].path, "src/lib.rs");
         assert_eq!(status.changes[0].worktree_status, "M");

@@ -13,7 +13,7 @@ export type TerminalInfo = { id: string; cwd: string; shell: string };
 export type TerminalRecord = { id: string; projectPath: string; cwd: string; shell: string; status: string; createdAt: string; endedAt: string | null };
 export type ProcessRecord = { id: string; projectPath: string; cwd: string; command: string; status: string; pid: number | null; detectedPort: number | null; createdAt: string; endedAt: string | null };
 export type GitChange = { path: string; indexStatus: string; worktreeStatus: string; conflicted: boolean };
-export type GitStatus = { branch: string; changes: GitChange[] };
+export type GitStatus = { branch: string; upstream: string | null; ahead: number; behind: number; changes: GitChange[] };
 export type GitBranch = { name: string; current: boolean };
 export type GitWorktree = { path: string; head: string; branch: string | null; bare: boolean };
 export type GitCommit = { hash: string; shortHash: string; subject: string; author: string; date: string };
@@ -127,7 +127,7 @@ export async function checkProcessHealth(projectPath: string, port: number): Pro
 }
 
 export async function gitStatus(projectPath: string): Promise<GitStatus> {
-  if (!isTauriRuntime) return { branch: 'browser', changes: [] };
+  if (!isTauriRuntime) return { branch: 'browser', upstream: null, ahead: 0, behind: 0, changes: [] };
   return invoke<GitStatus>('git_status', { projectPath });
 }
 
@@ -139,6 +139,21 @@ export async function gitBranches(projectPath: string): Promise<GitBranch[]> {
 export async function gitCheckout(projectPath: string, branch: string): Promise<string> {
   if (!isTauriRuntime) return '';
   return invoke<string>('git_checkout', { projectPath, branch });
+}
+
+export async function gitFetch(projectPath: string): Promise<string> {
+  if (!isTauriRuntime) return '';
+  return invoke<string>('git_fetch', { projectPath });
+}
+
+export async function gitPull(projectPath: string): Promise<string> {
+  if (!isTauriRuntime) return '';
+  return invoke<string>('git_pull', { projectPath });
+}
+
+export async function gitPush(projectPath: string): Promise<string> {
+  if (!isTauriRuntime) return '';
+  return invoke<string>('git_push', { projectPath });
 }
 
 export async function gitWorktrees(projectPath: string): Promise<GitWorktree[]> {
