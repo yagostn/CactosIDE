@@ -50,6 +50,7 @@ Fase 08 — Agent Runtime e segurança: em andamento. As fundações de terminal
 - Primeira sessão real de Codex: `codex exec --json` em modo `read-only`, eventos JSONL persistidos em `agent_messages`, estados em `agent_sessions`, streaming Tauri, retomada por `external_session_id` e cancelamento controlado pelo backend; o painel Agents inicia, retoma e acompanha a sessão.
 - Permission Engine inicial: perfis `supervised`, `balanced` e `controlled`, escopo `workspace-write`, aprovações persistidas, auditoria e checagem Rust antes de iniciar ou retomar agentes; `danger-full-access` é rejeitado.
 - Fluxo visual de aprovação integrado ao painel Agents: o usuário pode solicitar escrita, decidir uma aprovação pendente e reutilizar o ID aprovado na próxima inicialização Codex.
+- Auditoria das operações da UI integrada ao backend para gravação de arquivos, processos, Git, worktrees e criação de pull requests, sem persistir conteúdo de arquivos, mensagens de commit ou comandos completos.
 - Ícone customizado e bundle `.app` macOS gerado com sucesso.
 - CI inicial para frontend e Rust.
 - Documentação inicial de arquitetura, decisões e continuidade.
@@ -68,4 +69,4 @@ Fase 08 — Agent Runtime e segurança: em andamento. As fundações de terminal
 
 ## Próxima tarefa
 
-Aplicar o Permission Engine às operações de arquivos, processos e Git, e validar o ciclo de aprovação com uma sessão Codex real.
+Criar as ferramentas de agentes sobre uma identidade de sessão, aplicando o Permission Engine antes de cada operação sensível, e validar o ciclo de aprovação com uma sessão Codex real.

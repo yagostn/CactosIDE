@@ -27,3 +27,4 @@
 - Retomada de sessões Codex por identificador externo, com registro persistente das mensagens do usuário.
 - Permission Engine inicial com perfis por projeto, escopo controlado de escrita, aprovações persistidas e auditoria.
 - Painel Agents com seleção de sandbox e decisão visual de aprovações antes de iniciar escrita.
+- Auditoria das operações explícitas da UI para arquivos, processos, Git, worktrees e pull requests, com detalhes sensíveis omitidos.

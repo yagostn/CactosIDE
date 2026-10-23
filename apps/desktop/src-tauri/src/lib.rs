@@ -1073,6 +1073,29 @@ async fn record_audit_event(
     Ok(())
 }
 
+async fn audit_user_operation(
+    database: &SqlitePool,
+    project_path: &str,
+    action: &str,
+    target: &str,
+    details: serde_json::Value,
+) {
+    if let Err(error) = record_audit_event(
+        database,
+        Some(project_path),
+        "user",
+        None,
+        action,
+        target,
+        "allowed",
+        details,
+    )
+    .await
+    {
+        tracing::warn!(%error, action, target, "falha ao registrar operação do usuário");
+    }
+}
+
 async fn authorize_agent_sandbox(
     database: &SqlitePool,
     project_path: &str,
@@ -1493,12 +1516,23 @@ async fn write_file(
     project_path: String,
     relative_path: String,
     content: String,
+    state: State<'_, AppState>,
 ) -> Result<(), AppError> {
     if content.len() > 2 * 1024 * 1024 {
         return Err(AppError::FileTooLarge(relative_path));
     }
+    let content_bytes = content.len();
     let (_, file_path) = safe_project_path(&project_path, &relative_path, true)?;
     fs::write(file_path, content)?;
+    let database = pool(&state)?;
+    audit_user_operation(
+        &database,
+        &project_path,
+        "file.write",
+        &relative_path,
+        serde_json::json!({ "bytes": content_bytes }),
+    )
+    .await;
     Ok(())
 }
 
@@ -2021,14 +2055,23 @@ async fn start_process(
     state: State<'_, AppState>,
 ) -> Result<ProcessRecord, AppError> {
     let database = pool(&state)?;
-    start_process_runtime(
+    let record = start_process_runtime(
         app,
         project_path,
         command,
-        database,
+        database.clone(),
         state.processes.clone(),
     )
-    .await
+    .await?;
+    audit_user_operation(
+        &database,
+        &record.project_path,
+        "process.start",
+        &record.id,
+        serde_json::json!({ "command_length": record.command.len(), "pid": record.pid }),
+    )
+    .await;
+    Ok(record)
 }
 
 #[tauri::command]
@@ -2056,9 +2099,17 @@ async fn stop_process(
     terminate_process_tree(&child)?;
     sqlx::query("UPDATE processes SET status = 'terminated', ended_at = ? WHERE id = ? AND status = 'running'")
         .bind(Utc::now().to_rfc3339())
-        .bind(process_id)
+        .bind(&process_id)
         .execute(&database)
         .await?;
+    audit_user_operation(
+        &database,
+        &project_path,
+        "process.stop",
+        &process_id,
+        serde_json::json!({}),
+    )
+    .await;
     Ok(())
 }
 
@@ -2095,14 +2146,26 @@ async fn restart_process(
                 .await?;
         }
     }
-    start_process_runtime(
+    let restarted = start_process_runtime(
         app,
         project_path,
         record.command,
-        database,
+        database.clone(),
         state.processes.clone(),
     )
-    .await
+    .await?;
+    audit_user_operation(
+        &database,
+        &restarted.project_path,
+        "process.restart",
+        &process_id,
+        serde_json::json!({
+            "new_process_id": &restarted.id,
+            "command_length": restarted.command.len()
+        }),
+    )
+    .await;
+    Ok(restarted)
 }
 
 #[tauri::command]
@@ -2224,6 +2287,7 @@ async fn github_create_pull_request(
     body: String,
     base: String,
     head: String,
+    state: State<'_, AppState>,
 ) -> Result<GitHubPullRequest, AppError> {
     let title = title.trim();
     if title.is_empty() {
@@ -2250,7 +2314,21 @@ async fn github_create_pull_request(
             "number,title,state,url,headRefName,baseRefName,author",
         ],
     )?;
-    parse_gh_json(&output)
+    let pull_request: GitHubPullRequest = parse_gh_json(&output)?;
+    let database = pool(&state)?;
+    audit_user_operation(
+        &database,
+        &project_path,
+        "github.pull_request.create",
+        &pull_request.url,
+        serde_json::json!({
+            "number": pull_request.number,
+            "base": &pull_request.base_ref_name,
+            "head": &pull_request.head_ref_name,
+        }),
+    )
+    .await;
+    Ok(pull_request)
 }
 
 fn parse_git_status(output: &str) -> GitStatus {
@@ -2333,9 +2411,23 @@ async fn git_branches(project_path: String) -> Result<Vec<GitBranch>, AppError> 
 }
 
 #[tauri::command]
-async fn git_checkout(project_path: String, branch: String) -> Result<String, AppError> {
+async fn git_checkout(
+    project_path: String,
+    branch: String,
+    state: State<'_, AppState>,
+) -> Result<String, AppError> {
     let branch = validate_git_branch(&branch)?;
-    run_git(&project_path, &["switch", branch])
+    let output = run_git(&project_path, &["switch", branch])?;
+    let database = pool(&state)?;
+    audit_user_operation(
+        &database,
+        &project_path,
+        "git.checkout",
+        branch,
+        serde_json::json!({}),
+    )
+    .await;
+    Ok(output)
 }
 
 fn ensure_git_branch_for_sync(status: &GitStatus) -> Result<(), AppError> {
@@ -2354,13 +2446,23 @@ fn ensure_git_remote(project_path: &str) -> Result<(), AppError> {
 }
 
 #[tauri::command]
-async fn git_fetch(project_path: String) -> Result<String, AppError> {
+async fn git_fetch(project_path: String, state: State<'_, AppState>) -> Result<String, AppError> {
     ensure_git_remote(&project_path)?;
-    run_git(&project_path, &["fetch", "--all", "--prune"])
+    let output = run_git(&project_path, &["fetch", "--all", "--prune"])?;
+    let database = pool(&state)?;
+    audit_user_operation(
+        &database,
+        &project_path,
+        "git.fetch",
+        "origin",
+        serde_json::json!({ "prune": true }),
+    )
+    .await;
+    Ok(output)
 }
 
 #[tauri::command]
-async fn git_pull(project_path: String) -> Result<String, AppError> {
+async fn git_pull(project_path: String, state: State<'_, AppState>) -> Result<String, AppError> {
     let status = parse_git_status(&run_git(
         &project_path,
         &["status", "--porcelain=v1", "-b"],
@@ -2371,18 +2473,38 @@ async fn git_pull(project_path: String) -> Result<String, AppError> {
             "a branch atual não possui upstream configurado".into(),
         ));
     }
-    run_git(&project_path, &["pull", "--ff-only"])
+    let output = run_git(&project_path, &["pull", "--ff-only"])?;
+    let database = pool(&state)?;
+    audit_user_operation(
+        &database,
+        &project_path,
+        "git.pull",
+        &status.branch,
+        serde_json::json!({ "fast_forward_only": true }),
+    )
+    .await;
+    Ok(output)
 }
 
 #[tauri::command]
-async fn git_push(project_path: String) -> Result<String, AppError> {
+async fn git_push(project_path: String, state: State<'_, AppState>) -> Result<String, AppError> {
     let status = parse_git_status(&run_git(
         &project_path,
         &["status", "--porcelain=v1", "-b"],
     )?);
     ensure_git_branch_for_sync(&status)?;
     ensure_git_remote(&project_path)?;
-    run_git(&project_path, &["push", "origin", status.branch.as_str()])
+    let output = run_git(&project_path, &["push", "origin", status.branch.as_str()])?;
+    let database = pool(&state)?;
+    audit_user_operation(
+        &database,
+        &project_path,
+        "git.push",
+        &status.branch,
+        serde_json::json!({ "remote": "origin" }),
+    )
+    .await;
+    Ok(output)
 }
 
 fn validate_git_branch(branch: &str) -> Result<&str, AppError> {
@@ -2538,6 +2660,14 @@ async fn git_create_worktree(
         .bind(Utc::now().to_rfc3339())
         .execute(&database)
         .await?;
+    audit_user_operation(
+        &database,
+        &project_path,
+        "git.worktree.create",
+        &target_string,
+        serde_json::json!({ "branch": branch }),
+    )
+    .await;
     Ok(GitWorktree {
         path: target_string,
         head: String::new(),
@@ -2580,36 +2710,78 @@ async fn git_show_file(project_path: String, path: String) -> Result<String, App
 }
 
 #[tauri::command]
-async fn git_stage(project_path: String, path: String) -> Result<(), AppError> {
+async fn git_stage(
+    project_path: String,
+    path: String,
+    state: State<'_, AppState>,
+) -> Result<(), AppError> {
     let path = path.trim();
     if path.is_empty() {
         return Err(AppError::Git(
             "o caminho do arquivo não pode ser vazio".into(),
         ));
     }
-    run_git(&project_path, &["add", "--", path]).map(|_| ())
+    run_git(&project_path, &["add", "--", path])?;
+    let database = pool(&state)?;
+    audit_user_operation(
+        &database,
+        &project_path,
+        "git.stage",
+        path,
+        serde_json::json!({}),
+    )
+    .await;
+    Ok(())
 }
 
 #[tauri::command]
-async fn git_unstage(project_path: String, path: String) -> Result<(), AppError> {
+async fn git_unstage(
+    project_path: String,
+    path: String,
+    state: State<'_, AppState>,
+) -> Result<(), AppError> {
     let path = path.trim();
     if path.is_empty() {
         return Err(AppError::Git(
             "o caminho do arquivo não pode ser vazio".into(),
         ));
     }
-    run_git(&project_path, &["restore", "--staged", "--", path]).map(|_| ())
+    run_git(&project_path, &["restore", "--staged", "--", path])?;
+    let database = pool(&state)?;
+    audit_user_operation(
+        &database,
+        &project_path,
+        "git.unstage",
+        path,
+        serde_json::json!({}),
+    )
+    .await;
+    Ok(())
 }
 
 #[tauri::command]
-async fn git_commit(project_path: String, message: String) -> Result<String, AppError> {
+async fn git_commit(
+    project_path: String,
+    message: String,
+    state: State<'_, AppState>,
+) -> Result<String, AppError> {
     let message = message.trim();
     if message.is_empty() {
         return Err(AppError::Git(
             "a mensagem do commit não pode ser vazia".into(),
         ));
     }
-    run_git(&project_path, &["commit", "-m", message])
+    let output = run_git(&project_path, &["commit", "-m", message])?;
+    let database = pool(&state)?;
+    audit_user_operation(
+        &database,
+        &project_path,
+        "git.commit",
+        "repository",
+        serde_json::json!({ "message_length": message.len() }),
+    )
+    .await;
+    Ok(output)
 }
 
 fn should_skip_search_path(path: &Path) -> bool {
@@ -2996,6 +3168,43 @@ mod tests {
                 "terminals"
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn registra_operacao_do_usuario_sem_conteudo_sensivel() {
+        let database = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(
+                SqliteConnectOptions::new()
+                    .filename(":memory:")
+                    .foreign_keys(true),
+            )
+            .await
+            .expect("abrir SQLite de teste");
+        sqlx::migrate!()
+            .run(&database)
+            .await
+            .expect("aplicar migrations");
+
+        audit_user_operation(
+            &database,
+            "/tmp/workflow-project",
+            "file.write",
+            "src/main.rs",
+            serde_json::json!({ "bytes": 42 }),
+        )
+        .await;
+
+        let row: (String, String, String, String, String) =
+            sqlx::query_as("SELECT actor_type, action, target, outcome, details FROM audit_events")
+                .fetch_one(&database)
+                .await
+                .expect("consultar auditoria");
+        assert_eq!(row.0, "user");
+        assert_eq!(row.1, "file.write");
+        assert_eq!(row.2, "src/main.rs");
+        assert_eq!(row.3, "allowed");
+        assert_eq!(row.4, r#"{"bytes":42}"#);
     }
 
     #[test]
