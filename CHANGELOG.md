@@ -26,3 +26,4 @@
 - Primeira sessão Codex em modo `read-only`, com streaming JSONL, eventos persistidos, estado de sessão e cancelamento pelo backend.
 - Retomada de sessões Codex por identificador externo, com registro persistente das mensagens do usuário.
 - Permission Engine inicial com perfis por projeto, escopo controlado de escrita, aprovações persistidas e auditoria.
+- Painel Agents com seleção de sandbox e decisão visual de aprovações antes de iniciar escrita.

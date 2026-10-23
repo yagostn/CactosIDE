@@ -49,6 +49,7 @@ Fase 08 — Agent Runtime e segurança: em andamento. As fundações de terminal
 - Agent Runtime inicial: backend detecta `codex`, `claude` e `gemini` via `--version`, expõe versão, fornecedor, protocolo e capacidades; painel Agents mostra o estado de cada CLI sem simular sessões.
 - Primeira sessão real de Codex: `codex exec --json` em modo `read-only`, eventos JSONL persistidos em `agent_messages`, estados em `agent_sessions`, streaming Tauri, retomada por `external_session_id` e cancelamento controlado pelo backend; o painel Agents inicia, retoma e acompanha a sessão.
 - Permission Engine inicial: perfis `supervised`, `balanced` e `controlled`, escopo `workspace-write`, aprovações persistidas, auditoria e checagem Rust antes de iniciar ou retomar agentes; `danger-full-access` é rejeitado.
+- Fluxo visual de aprovação integrado ao painel Agents: o usuário pode solicitar escrita, decidir uma aprovação pendente e reutilizar o ID aprovado na próxima inicialização Codex.
 - Ícone customizado e bundle `.app` macOS gerado com sucesso.
 - CI inicial para frontend e Rust.
 - Documentação inicial de arquitetura, decisões e continuidade.

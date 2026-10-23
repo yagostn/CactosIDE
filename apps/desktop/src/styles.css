@@ -52,6 +52,7 @@
 .agent-prompt-form textarea:focus { border-color: var(--accent-green); }
 .agent-prompt-form > div { display: flex; align-items: center; justify-content: space-between; gap: 7px; }
 .agent-sandbox-note { color: #727d88; font: 9px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.agent-sandbox-select { min-width: 0; height: 27px; padding: 0 6px; color: var(--muted); background: var(--surface); border: 1px solid var(--border); border-radius: 4px; outline: 0; font-size: 9px; }
 .agent-sessions, .agent-events { padding: 0 9px 9px; border-bottom: 1px solid var(--border); }
 .agent-session { display: flex; align-items: center; gap: 7px; min-height: 31px; padding: 0 5px; color: var(--muted); font-size: 10px; }
 .agent-session div { min-width: 0; flex: 1; display: grid; gap: 2px; }
