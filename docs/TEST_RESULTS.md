@@ -3,8 +3,6 @@
 ## 2026-10-22
 
 - Inspeção de ambiente: Node.js `v24.21.0`, pnpm `10.28.0`, Git `2.54.0`, macOS arm64.
-- Rust/Cargo: ausentes.
-- Tauri CLI: ausente.
 - Rust stable instalado: `rustc 1.99.1`.
 - Dependências JavaScript instaladas com pnpm `10.28.0`; lockfile gerado.
 - `pnpm --filter @workflow-ide/desktop test`: passou, 2 testes.
