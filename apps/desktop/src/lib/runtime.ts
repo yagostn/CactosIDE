@@ -13,6 +13,7 @@ export type TerminalInfo = { id: string; cwd: string; shell: string };
 export type TerminalRecord = { id: string; projectPath: string; cwd: string; shell: string; status: string; createdAt: string; endedAt: string | null };
 export type GitChange = { path: string; indexStatus: string; worktreeStatus: string };
 export type GitStatus = { branch: string; changes: GitChange[] };
+export type GitBranch = { name: string; current: boolean };
 export type SearchResult = { path: string; line: number; column: number; preview: string };
 
 export async function initializeRuntime(): Promise<RuntimeInfo> {
@@ -100,6 +101,16 @@ export async function listTerminals(projectPath: string): Promise<TerminalRecord
 export async function gitStatus(projectPath: string): Promise<GitStatus> {
   if (!isTauriRuntime) return { branch: 'browser', changes: [] };
   return invoke<GitStatus>('git_status', { projectPath });
+}
+
+export async function gitBranches(projectPath: string): Promise<GitBranch[]> {
+  if (!isTauriRuntime) return [];
+  return invoke<GitBranch[]>('git_branches', { projectPath });
+}
+
+export async function gitCheckout(projectPath: string, branch: string): Promise<string> {
+  if (!isTauriRuntime) return '';
+  return invoke<string>('git_checkout', { projectPath, branch });
 }
 
 export async function gitDiff(projectPath: string, staged = false): Promise<string> {

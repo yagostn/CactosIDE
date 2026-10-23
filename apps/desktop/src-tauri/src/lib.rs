@@ -205,6 +205,13 @@ pub struct GitStatus {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct GitBranch {
+    pub name: String,
+    pub current: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GitChange {
     pub path: String,
     pub index_status: String,
@@ -758,6 +765,12 @@ fn parse_git_status(output: &str) -> GitStatus {
         .next()
         .unwrap_or("## HEAD")
         .trim_start_matches("## ")
+        .split("...")
+        .next()
+        .unwrap_or("HEAD")
+        .split(" [")
+        .next()
+        .unwrap_or("HEAD")
         .to_string();
     let changes = lines
         .filter(|line| line.len() >= 3)
@@ -774,6 +787,44 @@ fn parse_git_status(output: &str) -> GitStatus {
 async fn git_status(project_path: String) -> Result<GitStatus, AppError> {
     let output = run_git(&project_path, &["status", "--porcelain=v1", "-b"])?;
     Ok(parse_git_status(&output))
+}
+
+#[tauri::command]
+async fn git_branches(project_path: String) -> Result<Vec<GitBranch>, AppError> {
+    let current = run_git(&project_path, &["branch", "--show-current"])?
+        .trim()
+        .to_string();
+    let branches = run_git(
+        &project_path,
+        &["for-each-ref", "--format=%(refname:short)", "refs/heads/"],
+    )?;
+    Ok(branches
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|name| GitBranch {
+            name: name.trim().to_string(),
+            current: name.trim() == current,
+        })
+        .collect())
+}
+
+#[tauri::command]
+async fn git_checkout(project_path: String, branch: String) -> Result<String, AppError> {
+    let branch = validate_git_branch(&branch)?;
+    run_git(&project_path, &["switch", branch])
+}
+
+fn validate_git_branch(branch: &str) -> Result<&str, AppError> {
+    let branch = branch.trim();
+    if branch.is_empty()
+        || branch.starts_with('-')
+        || branch
+            .chars()
+            .any(|character| character.is_control() || character.is_whitespace())
+    {
+        return Err(AppError::Git("nome de branch inválido".into()));
+    }
+    Ok(branch)
 }
 
 #[tauri::command]
@@ -1016,6 +1067,8 @@ pub fn run() {
             terminate_terminal,
             list_terminals,
             git_status,
+            git_branches,
+            git_checkout,
             git_diff,
             git_show_file,
             git_stage,
@@ -1107,6 +1160,16 @@ mod tests {
             run_git(project_path, &["show", "HEAD:README.md"]).unwrap(),
             "# teste\n"
         );
+        assert_eq!(
+            run_git(
+                project_path,
+                &["for-each-ref", "--format=%(refname:short)", "refs/heads/"]
+            )
+            .unwrap()
+            .lines()
+            .count(),
+            1
+        );
         let clean = parse_git_status(
             &run_git(project_path, &["status", "--porcelain=v1", "-b"])
                 .expect("consultar status final"),
@@ -1139,5 +1202,10 @@ mod tests {
         assert!(validate_git_path("../segredo").is_err());
         assert!(validate_git_path("/tmp/segredo").is_err());
         assert_eq!(validate_git_path("src/main.rs").unwrap(), "src/main.rs");
+        assert!(validate_git_branch("feature branch").is_err());
+        assert_eq!(
+            validate_git_branch("feature/backend").unwrap(),
+            "feature/backend"
+        );
     }
 }

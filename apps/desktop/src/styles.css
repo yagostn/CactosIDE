@@ -50,6 +50,7 @@
 .terminal-record-status.running { color: var(--accent-green); }
 .git-panel { min-height: 0; display: flex; flex: 1; flex-direction: column; background: #0f1216; }
 .git-toolbar { display: flex; align-items: center; justify-content: space-between; min-height: 38px; padding: 4px 10px; border-bottom: 1px solid var(--border); }
+.git-branch-select { max-width: 260px; height: 26px; padding: 0 8px; color: var(--accent-purple); background: var(--surface); border: 1px solid var(--border); border-radius: 5px; outline: 0; font-size: 10px; }
 .git-changes { min-height: 0; flex: 0 0 190px; overflow: auto; padding: 6px; border-bottom: 1px solid var(--border); }
 .git-change { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 7px; color: var(--muted); font-size: 11px; }
 .git-change:hover { color: var(--text); background: var(--elevated); border-radius: 4px; }

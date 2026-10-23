@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Check, FileDiff, GitCommitHorizontal, Minus, RefreshCw } from 'lucide-react';
 import type { Project } from '@workflow-ide/shared-types';
-import { gitCommit, gitDiff, gitShowFile, gitStage, gitStatus, gitUnstage, type GitStatus } from '../lib/runtime';
+import { gitBranches, gitCheckout, gitCommit, gitDiff, gitShowFile, gitStage, gitStatus, gitUnstage, type GitBranch, type GitStatus } from '../lib/runtime';
 
 export function GitPanel({ project, onOpenDiff }: { project: Project | null; onOpenDiff: (path: string, original: string) => void }) {
   const [status, setStatus] = useState<GitStatus | null>(null);
+  const [branches, setBranches] = useState<GitBranch[]>([]);
   const [diff, setDiff] = useState('');
   const [stagedDiff, setStagedDiff] = useState('');
   const [message, setMessage] = useState('');
@@ -18,9 +19,10 @@ export function GitPanel({ project, onOpenDiff }: { project: Project | null; onO
     try {
       const nextStatus = await gitStatus(project.path);
       setStatus(nextStatus);
-      const [nextDiff, nextStagedDiff] = await Promise.all([gitDiff(project.path), gitDiff(project.path, true)]);
+      const [nextDiff, nextStagedDiff, nextBranches] = await Promise.all([gitDiff(project.path), gitDiff(project.path, true), gitBranches(project.path)]);
       setDiff(nextDiff);
       setStagedDiff(nextStagedDiff);
+      setBranches(nextBranches);
     } catch (caught: unknown) {
       setError(caught instanceof Error ? caught.message : 'Não foi possível consultar o Git.');
     } finally {
@@ -57,6 +59,19 @@ export function GitPanel({ project, onOpenDiff }: { project: Project | null; onO
     }
   };
 
+  const checkout = async (branch: string) => {
+    if (!project || !branch || branch === status?.branch) return;
+    setLoading(true);
+    setError('');
+    try {
+      await gitCheckout(project.path, branch);
+      await refresh();
+    } catch (caught: unknown) {
+      setError(caught instanceof Error ? caught.message : 'Não foi possível trocar de branch.');
+      setLoading(false);
+    }
+  };
+
   const commit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!project || !message.trim()) return;
@@ -73,7 +88,7 @@ export function GitPanel({ project, onOpenDiff }: { project: Project | null; onO
 
   if (!project) return <div className="empty-panel">Adicione um projeto para consultar o Git.</div>;
   return <section className="git-panel">
-    <div className="git-toolbar"><span className="branch-chip">{status?.branch ?? 'carregando'}</span><button className="icon-button" onClick={() => void refresh()} title="Atualizar"><RefreshCw size={14} className={loading ? 'spin' : ''} /></button></div>
+    <div className="git-toolbar">{branches.length > 0 ? <select className="git-branch-select" value={status?.branch ?? ''} onChange={(event) => void checkout(event.target.value)} disabled={loading} aria-label="Selecionar branch">{branches.map((branch) => <option key={branch.name} value={branch.name}>{branch.name}</option>)}</select> : <span className="branch-chip">{status?.branch ?? 'carregando'}</span>}<button className="icon-button" onClick={() => void refresh()} title="Atualizar"><RefreshCw size={14} className={loading ? 'spin' : ''} /></button></div>
     {error && <p className="form-error git-error">{error}</p>}
     <div className="git-changes">{status?.changes.length ? status.changes.map((change) => {
       const staged = change.indexStatus !== ' ' && change.indexStatus !== '?';

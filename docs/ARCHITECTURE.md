@@ -26,6 +26,7 @@ Rust/Tauri
 - Sessões PTY vivem no `AppState` e são identificadas por UUID; saída é emitida como evento Tauri e entrada, resize e encerramento passam por comandos Rust.
 - O registro persistente de terminal fica em `terminals`; o processo PTY continua vivo apenas no `AppState`. Ao reiniciar, registros `running` são marcados `interrupted` para não sugerir restauração automática.
 - Operações Git começam no backend Rust, validam a raiz do projeto, usam `std::process::Command` com argumentos estruturados e não passam por shell; o frontend recebe status, diffs e resultado de commit através da ponte Tauri.
+- A troca de branch valida nomes no backend e usa `git switch`; operações destrutivas como `reset --hard` e `clean` não fazem parte do contrato.
 - Persistência usa IDs estáveis, timestamps UTC e foreign keys.
 - O estado do editor é persistido por workspace em `editor_states`, com a lista JSON de arquivos abertos e o arquivo ativo; restauração acontece somente depois da migration e da carga do workspace.
 - O diff visual carrega a versão `HEAD` com Git e mantém a versão atual como editor modificável; arquivos sem versão em `HEAD` retornam erro explícito.

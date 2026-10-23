@@ -13,3 +13,4 @@
 - Persistência SQLite das abas abertas e do arquivo ativo por workspace.
 - Diff visual Monaco baseado no `HEAD` e busca global textual pela command palette.
 - Metadados de terminais persistidos em SQLite com histórico e estados de encerramento explícitos.
+- Branches locais listadas e troca via `git switch` no painel Git.

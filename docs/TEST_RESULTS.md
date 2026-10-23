@@ -34,3 +34,4 @@
 - Fase 07: bundle Tauri `.app` macOS passou após integrar diff e busca; artefato gerado com 17,20 MiB.
 - Fase 07: migration `0003_terminals.sql` aplicada em SQLite `:memory:` e tabela `terminals` encontrada; histórico de sessões e estados do PTY passaram em TypeScript, ESLint e Rust.
 - Fase 07: `cargo test` passou com 6 testes e bundle Tauri `.app` passou após integrar metadados de terminal; artefato gerado com 17,31 MiB.
+- Fase 07: branches locais e `git switch` passaram em TypeScript, ESLint, 2 testes Vitest e Rust; bundle `.app` macOS gerado com 17,34 MiB.
