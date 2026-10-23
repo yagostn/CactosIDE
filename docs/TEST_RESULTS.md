@@ -11,5 +11,6 @@
 - `cargo fmt --check`: passou após aplicar formatação.
 - `cargo check`: passou.
 - `cargo clippy -- -D warnings`: passou.
+- Validação após restauração de workspace: TypeScript, 2 testes Vitest, `cargo fmt --check` e `cargo check` passaram.
 - `pnpm --filter @workflow-ide/desktop tauri build --bundles app`: passou; `.app` macOS gerado.
 - `pnpm --filter @workflow-ide/desktop tauri build`: compilou o binário e o `.app`, mas falhou ao gerar `.dmg` porque `hdiutil` retornou `Dispositivo não configurado`.

@@ -17,6 +17,7 @@ Fase 01 — fundação: em andamento.
 - Shell Tauri 2 configurada.
 - Backend Rust com `sqlx`, SQLite, migration inicial e modo WAL.
 - Comandos Tauri para inicializar runtime, listar/criar projetos e persistir painéis.
+- Carregamento do workspace inicial e restauração de painéis persistidos no canvas.
 - Ícone customizado e bundle `.app` macOS gerado com sucesso.
 - CI inicial para frontend e Rust.
 - Documentação inicial de arquitetura, decisões e continuidade.
@@ -29,4 +30,4 @@ Fase 01 — fundação: em andamento.
 
 ## Próxima tarefa
 
-Ligar a restauração de painéis persistidos ao carregamento do canvas e iniciar a Fase 02 com diretórios reais, projetos recentes e seleção de workspace.
+Iniciar a Fase 02 com seleção nativa de diretório, projetos recentes e troca explícita de workspace.
