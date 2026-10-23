@@ -5,9 +5,9 @@ import { listen } from '@tauri-apps/api/event';
 import type { Project } from '@workflow-ide/shared-types';
 import { isTauriRuntime, readProjectFile, type FileChangeEvent, writeProjectFile } from '../lib/runtime';
 
-type EditorPaneProps = { project: Project | null; filePath: string | null };
+type EditorPaneProps = { project: Project | null; filePath: string | null; openFiles: string[]; onSelectFile: (filePath: string) => void; onCloseFile: (filePath: string) => void };
 
-export function EditorPane({ project, filePath }: EditorPaneProps) {
+export function EditorPane({ project, filePath, openFiles, onSelectFile, onCloseFile }: EditorPaneProps) {
   const [content, setContent] = useState('');
   const [savedContent, setSavedContent] = useState('');
   const [error, setError] = useState('');
@@ -85,6 +85,7 @@ export function EditorPane({ project, filePath }: EditorPaneProps) {
   };
 
   return <section className="editor-panel">
+    <div className="editor-tabs">{openFiles.map((openFile) => <button className={`editor-tab ${openFile === filePath ? 'active' : ''}`} key={openFile} onClick={() => onSelectFile(openFile)}><span>{openFile.split('/').pop()}</span><span className="editor-tab-close" onClick={(event) => { event.stopPropagation(); onCloseFile(openFile); }}>×</span></button>)}</div>
     <header className="editor-toolbar"><span className="editor-file-name">{filePath}</span><span className="editor-dirty">{dirty ? 'Alterado' : <><Check size={12} />Salvo</>}</span><button className="icon-button" onClick={() => void save()} disabled={!dirty || loading} title="Salvar arquivo"><Save size={14} /></button></header>
     {error && <p className="form-error editor-error">{error}</p>}
     {externalContent !== null && <div className="editor-conflict"><span>O arquivo mudou fora da IDE.</span><button className="secondary-button" onClick={reloadExternal}><RefreshCw size={13} />Recarregar</button><button className="secondary-button" onClick={() => setExternalContent(null)}>Manter edição</button></div>}

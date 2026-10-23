@@ -29,6 +29,12 @@
 .explorer-footer { display: flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 12px; color: #727a84; border-top: 1px solid var(--border); font-size: 10px; }
 .empty-panel { display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 100px; padding: 20px; color: #727a84; font-size: 11px; text-align: center; }
 .editor-toolbar { gap: 8px; } .editor-dirty { display: inline-flex; align-items: center; gap: 4px; color: #78818b; font-size: 10px; } .monaco-frame { min-height: 0; flex: 1; } .editor-error { margin: 6px 10px; } .spin { animation: spin .8s linear infinite; } @keyframes spin { to { transform: rotate(360deg); } }
+.editor-tabs { display: flex; min-height: 31px; overflow-x: auto; border-bottom: 1px solid var(--border); background: #12151a; }
+.editor-tab { display: inline-flex; align-items: center; gap: 8px; max-width: 170px; padding: 0 9px; color: #78818b; background: transparent; border: 0; border-right: 1px solid rgba(48,52,59,.7); font-size: 10px; white-space: nowrap; }
+.editor-tab:hover, .editor-tab.active { color: var(--text); background: var(--surface); }
+.editor-tab span:first-child { overflow: hidden; text-overflow: ellipsis; }
+.editor-tab-close { color: #68727e; font-size: 14px; line-height: 1; }
+.editor-tab-close:hover { color: var(--text); }
 .editor-conflict { display: flex; align-items: center; gap: 7px; padding: 7px 10px; color: #e5c77b; background: rgba(221,177,92,.09); border-bottom: 1px solid rgba(221,177,92,.3); font-size: 10px; }
 .editor-conflict span { min-width: 0; flex: 1; }
 .editor-conflict .secondary-button { height: 25px; padding: 0 7px; font-size: 10px; }

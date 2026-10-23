@@ -28,3 +28,4 @@
 - Fase 07: crate `notify` `8.2.0` resolvido pelo Cargo; TypeScript, ESLint, `cargo check` e Clippy passaram após integrar watcher e resolução de conflito externo.
 - Fase 07: `cargo test` passou com 4 testes Rust; o evento de watcher foi compilado, mas a demonstração visual da janela Tauri ainda está pendente.
 - Fase 07: bundle Tauri `.app` macOS passou após integrar o watcher; artefato gerado com 17,04 MiB.
+- Fase 07: abas do editor passaram em TypeScript, ESLint, 2 testes Vitest e Vite build; o aviso de chunk acima de 500 kB permanece.
