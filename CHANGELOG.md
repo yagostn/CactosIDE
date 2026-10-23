@@ -38,3 +38,4 @@
 - Validação visual do bundle `.app` macOS: janela Tauri abriu, canvas e inspector foram restaurados, e Agents detectou Codex CLI e Claude Code reais; Gemini CLI foi reportado como ausente.
 - Validação end-to-end do adaptador Codex pela UI: sessão `read-only` e retomada por `external_session_id` concluíram com eventos JSONL e respostas controladas.
 - Painel Agents atualiza automaticamente o histórico do Message Bus quando uma sessão termina.
+- Correção da persistência de mensagens com deduplicação no SQLite e teste de regressão para o índice parcial.

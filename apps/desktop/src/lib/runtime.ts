@@ -6,6 +6,24 @@ import { open } from '@tauri-apps/plugin-dialog';
 
 export const isTauriRuntime = '__TAURI_INTERNALS__' in window;
 
+export function runtimeErrorMessage(caught: unknown, fallback: string): string {
+  if (caught instanceof Error && caught.message.trim()) return caught.message;
+  if (typeof caught === 'string' && caught.trim()) return caught;
+  if (caught && typeof caught === 'object') {
+    const record = caught as Record<string, unknown>;
+    for (const key of ['message', 'error', 'reason']) {
+      if (typeof record[key] === 'string' && record[key].trim()) return record[key];
+    }
+    try {
+      const serialized = JSON.stringify(caught);
+      if (serialized && serialized !== '{}') return serialized;
+    } catch {
+      // Mantém a mensagem de fallback quando o erro não pode ser serializado.
+    }
+  }
+  return fallback;
+}
+
 export type RuntimeInfo = { databasePath: string; platform: string };
 export type FileEntry = { name: string; relativePath: string; kind: 'file' | 'directory'; size: number };
 export type FileContent = { relativePath: string; content: string };

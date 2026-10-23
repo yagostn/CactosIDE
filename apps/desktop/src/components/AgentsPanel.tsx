@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { Bot, CheckCircle2, CircleOff, MessageSquare, RefreshCw, Send, Square } from 'lucide-react';
 import type { Project } from '@workflow-ide/shared-types';
-import { detectAgents, dispatchAgentMessage, getPermissionPolicy, isTauriRuntime, listAgentMessages, listAgentSessions, listApprovals, parseAgentEvent, resolveApproval, resumeAgentSession, sendAgentMessage, setPermissionProfile, setPermissionScope, startAgentSession, stopAgentSession, type AgentAdapterInfo, type AgentEvent, type AgentSessionRecord, type ApprovalRecord, type MessageBusRecord, type PermissionPolicy } from '../lib/runtime';
+import { detectAgents, dispatchAgentMessage, getPermissionPolicy, isTauriRuntime, listAgentMessages, listAgentSessions, listApprovals, parseAgentEvent, resolveApproval, resumeAgentSession, runtimeErrorMessage, sendAgentMessage, setPermissionProfile, setPermissionScope, startAgentSession, stopAgentSession, type AgentAdapterInfo, type AgentEvent, type AgentSessionRecord, type ApprovalRecord, type MessageBusRecord, type PermissionPolicy } from '../lib/runtime';
 
 export function AgentsPanel({ project }: { project: Project | null }) {
   const [agents, setAgents] = useState<AgentAdapterInfo[]>([]);
@@ -102,7 +102,7 @@ export function AgentsPanel({ project }: { project: Project | null }) {
       setMessageText('');
       await refreshMessages();
     } catch (caught: unknown) {
-      setError(caught instanceof Error ? caught.message : 'Não foi possível enfileirar a mensagem.');
+      setError(runtimeErrorMessage(caught, 'Não foi possível enfileirar a mensagem.'));
     }
   };
   const dispatchMessage = async (message: MessageBusRecord) => {

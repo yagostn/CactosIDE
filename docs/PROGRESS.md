@@ -57,6 +57,7 @@ Fase 08 — Agent Runtime e segurança: em andamento. As fundações de terminal
 - Painel Agents conectado ao Message Bus para selecionar sessões ativas, enfileirar mensagens `MESSAGE` e consultar o histórico persistido.
 - Transporte Codex: despacho manual ou automático retoma uma sessão encerrada por `external_session_id`, confirma a mensagem como `delivered` somente após o spawn aceito, usa claim atômico e devolve falhas à fila até `max_attempts`.
 - O painel Agents atualiza sessões e mensagens ao receber `agent-session-exit`, refletindo a transição da fila sem exigir uma ação manual.
+- A inserção do Message Bus usa `ON CONFLICT DO NOTHING`, compatível com o índice parcial de `dedupe_key`; o caso foi reproduzido e coberto por teste Rust.
 - Ícone customizado e bundle `.app` macOS gerado com sucesso.
 - CI inicial para frontend e Rust.
 - Documentação inicial de arquitetura, decisões e continuidade.

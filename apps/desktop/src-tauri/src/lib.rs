@@ -1197,7 +1197,7 @@ async fn send_agent_message(
             ("workspace", None)
         };
     let id = Uuid::new_v4().to_string();
-    sqlx::query("INSERT INTO message_bus_messages (id, project_path, sender_type, sender_id, recipient_type, recipient_id, message_type, correlation_id, dedupe_key, payload, status, attempts, max_attempts, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 0, 3, ?) ON CONFLICT(dedupe_key) DO NOTHING")
+    sqlx::query("INSERT INTO message_bus_messages (id, project_path, sender_type, sender_id, recipient_type, recipient_id, message_type, correlation_id, dedupe_key, payload, status, attempts, max_attempts, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 0, 3, ?) ON CONFLICT DO NOTHING")
         .bind(&id)
         .bind(&project_path)
         .bind(sender_type)
@@ -4021,6 +4021,38 @@ mod tests {
         assert!(process_columns
             .iter()
             .any(|column| column == "agent_session_id"));
+    }
+
+    #[tokio::test]
+    async fn insere_mensagem_com_indice_de_dedupe_parcial() {
+        let database = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(
+                SqliteConnectOptions::new()
+                    .filename(":memory:")
+                    .foreign_keys(true),
+            )
+            .await
+            .expect("abrir SQLite de teste");
+        sqlx::migrate!()
+            .run(&database)
+            .await
+            .expect("aplicar migrations");
+
+        sqlx::query("INSERT INTO message_bus_messages (id, project_path, sender_type, recipient_type, message_type, payload, status, attempts, max_attempts, created_at) VALUES (?, ?, 'user', 'agent', 'MESSAGE', ?, 'queued', 0, 3, ?) ON CONFLICT DO NOTHING")
+            .bind("message-regression")
+            .bind("/tmp/workflow-project")
+            .bind(r#"{"text":"teste"}"#)
+            .bind(Utc::now().to_rfc3339())
+            .execute(&database)
+            .await
+            .expect("inserir mensagem sem dedupe");
+
+        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM message_bus_messages")
+            .fetch_one(&database)
+            .await
+            .expect("contar mensagens");
+        assert_eq!(count, 1);
     }
 
     #[tokio::test]
