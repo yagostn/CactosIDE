@@ -18,14 +18,17 @@ type RightPanelProps = { open: boolean; onClose: () => void; project: Project | 
 export function RightPanel({ open, onClose, project, workspace, activeTool, onToolChange }: RightPanelProps) {
   const [activeFile, setActiveFile] = useState<string | null>(null);
   const [openFiles, setOpenFiles] = useState<string[]>([]);
+  const [diffOriginal, setDiffOriginal] = useState<{ path: string; content: string } | null>(null);
   const [editorStateLoaded, setEditorStateLoaded] = useState(false);
-  useEffect(() => { setActiveFile(null); setOpenFiles([]); }, [project?.id]);
+  useEffect(() => { setActiveFile(null); setOpenFiles([]); setDiffOriginal(null); }, [project?.id]);
   useEffect(() => {
     let cancelled = false;
     setEditorStateLoaded(false);
+    setDiffOriginal(null);
     if (!workspace) {
       setActiveFile(null);
       setOpenFiles([]);
+      setDiffOriginal(null);
       setEditorStateLoaded(true);
       return () => { cancelled = true; };
     }
@@ -42,16 +45,36 @@ export function RightPanel({ open, onClose, project, workspace, activeTool, onTo
     if (!workspace || !editorStateLoaded) return;
     void saveEditorState(workspace.id, { openFiles, activeFile });
   }, [activeFile, editorStateLoaded, openFiles, workspace?.id]);
+  useEffect(() => {
+    const listener = (event: Event) => {
+      const path = (event as CustomEvent<{ path?: string }>).detail?.path;
+      if (!path) return;
+      setOpenFiles((files) => files.includes(path) ? files : [...files, path]);
+      setActiveFile(path);
+      setDiffOriginal(null);
+      onToolChange('editor');
+    };
+    window.addEventListener('workflow-ide:open-file', listener);
+    return () => window.removeEventListener('workflow-ide:open-file', listener);
+  }, [onToolChange]);
   if (!open) return null;
   const openFile = (filePath: string) => {
     setOpenFiles((files) => files.includes(filePath) ? files : [...files, filePath]);
     setActiveFile(filePath);
+    setDiffOriginal(null);
     onToolChange('editor');
   };
+  const openDiff = (filePath: string, original: string) => {
+    setOpenFiles((files) => files.includes(filePath) ? files : [...files, filePath]);
+    setActiveFile(filePath);
+    setDiffOriginal({ path: filePath, content: original });
+    onToolChange('editor');
+  };
+  const selectFile = (filePath: string) => { setActiveFile(filePath); setDiffOriginal(null); };
   const closeFile = (filePath: string) => {
     setOpenFiles((files) => {
       const next = files.filter((file) => file !== filePath);
-      if (activeFile === filePath) setActiveFile(next[next.length - 1] ?? null);
+      if (activeFile === filePath) { setActiveFile(next[next.length - 1] ?? null); setDiffOriginal(null); }
       return next;
     });
   };
@@ -59,9 +82,9 @@ export function RightPanel({ open, onClose, project, workspace, activeTool, onTo
     <header className="panel-titlebar"><div><span className="eyebrow">INSPECTOR</span><h2>{activeTool === 'editor' ? 'Editor' : activeTool === 'explorer' ? 'Explorer' : activeTool === 'terminal' ? 'Terminal' : activeTool === 'git' ? 'Git' : 'Workspace'}</h2></div><button className="icon-button" onClick={onClose} aria-label="Fechar painel"><X size={16} /></button></header>
     <section className="inspector-section"><div className="section-label"><span>ACESSO RÁPIDO</span></div>{tools.map(([label, Icon]) => <button className={`quick-tool ${((label === 'Explorer' && activeTool === 'explorer') || (label === 'Editor' && activeTool === 'editor') || (label === 'Terminal' && activeTool === 'terminal') || (label === 'Git' && activeTool === 'git')) ? 'selected' : ''}`} key={label} onClick={() => { if (label === 'Explorer') onToolChange('explorer'); else if (label === 'Editor') onToolChange('editor'); else if (label === 'Terminal') onToolChange('terminal'); else if (label === 'Git') onToolChange('git'); }}><Icon size={15} /><span>{label}</span><ChevronRight size={14} /></button>)}</section>
     {activeTool === 'explorer' && <FileExplorer project={project} onOpenFile={openFile} />}
-    {activeTool === 'editor' && <EditorPane project={project} filePath={activeFile} openFiles={openFiles} onSelectFile={setActiveFile} onCloseFile={closeFile} />}
+    {activeTool === 'editor' && <EditorPane project={project} filePath={activeFile} openFiles={openFiles} diffOriginal={diffOriginal?.path === activeFile ? diffOriginal.content : null} onSelectFile={selectFile} onCloseFile={closeFile} onExitDiff={() => setDiffOriginal(null)} />}
     {activeTool === 'terminal' && <TerminalPane project={project} />}
-    {activeTool === 'git' && <GitPanel project={project} />}
+    {activeTool === 'git' && <GitPanel project={project} onOpenDiff={openDiff} />}
     {activeTool === 'overview' && <section className="inspector-section"><div className="section-label"><span>ESTADO</span></div><div className="state-card"><span className="status-dot green" />Canvas sincronizado<div className="muted-text">Layout salvo há poucos segundos</div></div></section>}
   </aside>;
 }

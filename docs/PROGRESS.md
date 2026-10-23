@@ -27,6 +27,8 @@ Fase 07 — Git e edição reativa: em andamento. As fundações de terminal e e
 - Monaco Editor com syntax highlighting inicial, edição e salvamento.
 - Abas de arquivos no editor com seleção, fechamento e preservação ao alternar ferramentas do painel.
 - Persistência de abas e arquivo ativo por workspace via migration SQLite `0002_editor_state`.
+- Diff visual no Monaco comparando o arquivo atual com `HEAD` a partir do Git Manager.
+- Busca textual recursiva no backend com linha, coluna, preview e limite de 500 resultados; command palette abre o arquivo encontrado.
 - File watcher nativo multiplataforma com `notify`, eventos Tauri e filtragem de `.git`, `node_modules` e `target`.
 - Detecção de alterações externas no editor com escolha explícita entre recarregar e manter a edição local.
 - Testes Rust para caminho interno e rejeição de traversal.
@@ -43,7 +45,7 @@ Fase 07 — Git e edição reativa: em andamento. As fundações de terminal e e
 - Teste de execução visual da janela Tauri ainda não realizado nesta sessão.
 - Fluxo manual do seletor nativo com diretório real ainda não demonstrado nesta sessão.
 - Empacotamento `.dmg` falha no ambiente atual porque `hdiutil` retorna `Dispositivo não configurado`.
-- Diff visual no Monaco, busca global e LSP ainda não implementados.
+- LSP ainda não implementado.
 - Restauração de metadados de terminais e gerenciamento avançado de processos ainda não implementados.
 - Branches avançadas, worktrees, push, pull, GitHub e revisão de conflitos ainda não implementados.
 - PTY persistente, gerenciamento avançado de processos, agentes, SSH, browser e workflow engine ainda não implementados.
@@ -51,4 +53,4 @@ Fase 07 — Git e edição reativa: em andamento. As fundações de terminal e e
 
 ## Próxima tarefa
 
-Adicionar abas persistentes, diff visual e busca global; depois persistir metadados de terminais e avançar o Git Manager para branches e worktrees.
+Persistir metadados de terminais e sessões; depois avançar o Git Manager para branches e worktrees.

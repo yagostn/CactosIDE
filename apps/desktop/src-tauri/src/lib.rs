@@ -199,6 +199,15 @@ pub struct GitChange {
     pub worktree_status: String,
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchResult {
+    pub path: String,
+    pub line: usize,
+    pub column: usize,
+    pub preview: String,
+}
+
 fn project_root(project_path: &str) -> Result<PathBuf, AppError> {
     let root = fs::canonicalize(project_path)?;
     if !root.is_dir() {
@@ -720,6 +729,30 @@ async fn git_diff(project_path: String, staged: bool) -> Result<String, AppError
     }
 }
 
+fn validate_git_path(path: &str) -> Result<&str, AppError> {
+    let trimmed = path.trim();
+    let requested = Path::new(trimmed);
+    if trimmed.is_empty()
+        || requested.is_absolute()
+        || requested.components().any(|component| {
+            matches!(
+                component,
+                Component::ParentDir | Component::RootDir | Component::Prefix(_)
+            )
+        })
+    {
+        return Err(AppError::Git("caminho Git inválido".into()));
+    }
+    Ok(trimmed)
+}
+
+#[tauri::command]
+async fn git_show_file(project_path: String, path: String) -> Result<String, AppError> {
+    let path = validate_git_path(&path)?;
+    let revision_path = format!("HEAD:{path}");
+    run_git(&project_path, &["show", revision_path.as_str()])
+}
+
 #[tauri::command]
 async fn git_stage(project_path: String, path: String) -> Result<(), AppError> {
     let path = path.trim();
@@ -751,6 +784,88 @@ async fn git_commit(project_path: String, message: String) -> Result<String, App
         ));
     }
     run_git(&project_path, &["commit", "-m", message])
+}
+
+fn should_skip_search_path(path: &Path) -> bool {
+    path.components().any(|component| match component {
+        Component::Normal(name) => {
+            matches!(name.to_str(), Some(".git" | "node_modules" | "target"))
+        }
+        _ => false,
+    })
+}
+
+fn search_directory(
+    root: &Path,
+    directory: &Path,
+    query: &str,
+    results: &mut Vec<SearchResult>,
+) -> Result<(), AppError> {
+    let relative_directory = directory.strip_prefix(root).unwrap_or(directory);
+    if results.len() >= 500 || should_skip_search_path(relative_directory) {
+        return Ok(());
+    }
+    for entry in fs::read_dir(directory)? {
+        if results.len() >= 500 {
+            break;
+        }
+        let entry = entry?;
+        let path = entry.path();
+        let file_type = entry.file_type()?;
+        let relative = path.strip_prefix(root).unwrap_or(&path);
+        if file_type.is_symlink() || should_skip_search_path(relative) {
+            continue;
+        }
+        if file_type.is_dir() {
+            search_directory(root, &path, query, results)?;
+            continue;
+        }
+        if !file_type.is_file() {
+            continue;
+        }
+        let metadata = entry.metadata()?;
+        if metadata.len() > 2 * 1024 * 1024 {
+            continue;
+        }
+        let Ok(content) = fs::read_to_string(&path) else {
+            continue;
+        };
+        let relative = relative.to_string_lossy().replace('\\', "/");
+        for (line_index, line) in content.lines().enumerate() {
+            let mut offset = 0;
+            while let Some(found) = line[offset..].find(query) {
+                results.push(SearchResult {
+                    path: relative.clone(),
+                    line: line_index + 1,
+                    column: offset + found + 1,
+                    preview: line.trim().chars().take(240).collect(),
+                });
+                if results.len() >= 500 {
+                    return Ok(());
+                }
+                offset += found + query.len();
+                if offset >= line.len() {
+                    break;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn search_project(
+    project_path: String,
+    query: String,
+) -> Result<Vec<SearchResult>, AppError> {
+    let root = project_root(&project_path)?;
+    let query = query.trim();
+    if query.is_empty() || query.len() > 200 {
+        return Ok(Vec::new());
+    }
+    let mut results = Vec::new();
+    search_directory(&root, &root, query, &mut results)?;
+    Ok(results)
 }
 
 #[tauri::command]
@@ -845,9 +960,11 @@ pub fn run() {
             terminate_terminal,
             git_status,
             git_diff,
+            git_show_file,
             git_stage,
             git_unstage,
             git_commit,
+            search_project,
             save_workspace_panel,
             list_workspace_panels,
             load_editor_state,
@@ -929,11 +1046,41 @@ mod tests {
         assert_eq!(initial.changes[0].path, "README.md");
         run_git(project_path, &["add", "--", "README.md"]).expect("adicionar arquivo");
         run_git(project_path, &["commit", "-m", "teste inicial"]).expect("criar commit");
+        assert_eq!(
+            run_git(project_path, &["show", "HEAD:README.md"]).unwrap(),
+            "# teste\n"
+        );
         let clean = parse_git_status(
             &run_git(project_path, &["status", "--porcelain=v1", "-b"])
                 .expect("consultar status final"),
         );
         assert!(clean.changes.is_empty());
         fs::remove_dir_all(root).expect("limpar projeto temporário");
+    }
+
+    #[test]
+    fn busca_texto_em_arquivos_e_ignora_dependencias() {
+        let root = test_root("search");
+        let source = root.join("src");
+        let dependencies = root.join("node_modules");
+        fs::create_dir_all(&source).expect("criar source");
+        fs::create_dir_all(&dependencies).expect("criar dependências");
+        fs::write(source.join("main.ts"), "const needle = true;\nneedle();\n")
+            .expect("criar fonte");
+        fs::write(dependencies.join("ignored.ts"), "needle\n").expect("criar dependência");
+        let mut results = Vec::new();
+        search_directory(&root, &root, "needle", &mut results).expect("buscar arquivos");
+        assert_eq!(results.len(), 2);
+        assert!(results.iter().all(|result| result.path == "src/main.ts"));
+        assert_eq!(results[0].line, 1);
+        assert_eq!(results[1].column, 1);
+        fs::remove_dir_all(root).expect("limpar projeto de busca");
+    }
+
+    #[test]
+    fn rejeita_caminho_git_fora_do_projeto() {
+        assert!(validate_git_path("../segredo").is_err());
+        assert!(validate_git_path("/tmp/segredo").is_err());
+        assert_eq!(validate_git_path("src/main.rs").unwrap(), "src/main.rs");
     }
 }

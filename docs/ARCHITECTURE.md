@@ -27,6 +27,8 @@ Rust/Tauri
 - Operações Git começam no backend Rust, validam a raiz do projeto, usam `std::process::Command` com argumentos estruturados e não passam por shell; o frontend recebe status, diffs e resultado de commit através da ponte Tauri.
 - Persistência usa IDs estáveis, timestamps UTC e foreign keys.
 - O estado do editor é persistido por workspace em `editor_states`, com a lista JSON de arquivos abertos e o arquivo ativo; restauração acontece somente depois da migration e da carga do workspace.
+- O diff visual carrega a versão `HEAD` com Git e mantém a versão atual como editor modificável; arquivos sem versão em `HEAD` retornam erro explícito.
+- A busca global percorre arquivos de texto no backend, ignora `.git`, `node_modules`, `target`, symlinks e arquivos acima de 2 MiB, e limita a resposta a 500 ocorrências.
 - `Workspace` representa um ambiente visual; `Workflow` representa um plano executável; `Session` representa uma execução viva.
 
 ## Persistência

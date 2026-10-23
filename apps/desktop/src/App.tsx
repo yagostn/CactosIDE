@@ -5,7 +5,7 @@ import type { Project, Workspace, WorkspacePanel } from '@workflow-ide/shared-ty
 import { CanvasNode } from './components/CanvasNode';
 import { RightPanel, type RightTool } from './components/RightPanel';
 import { Sidebar } from './components/Sidebar';
-import { createProject, createWorkspace, initializeRuntime, listProjects, listWorkspaces, loadWorkspacePanels, saveWorkspacePanel, selectDirectory, touchProject, unwatchProjectFiles, watchProjectFiles } from './lib/runtime';
+import { createProject, createWorkspace, initializeRuntime, listProjects, listWorkspaces, loadWorkspacePanels, saveWorkspacePanel, searchProject, selectDirectory, touchProject, unwatchProjectFiles, watchProjectFiles, type SearchResult } from './lib/runtime';
 import { useIdeStore } from './stores/ide-store';
 
 const initialNodes: Node[] = [
@@ -24,6 +24,9 @@ export function App() {
   const [edges, setEdges, onEdgesChange] = useEdgesState(initialEdges);
   const [ready, setReady] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
+  const [commandQuery, setCommandQuery] = useState('');
+  const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
+  const [searching, setSearching] = useState(false);
   const [newProjectOpen, setNewProjectOpen] = useState(false);
   const [workspaceOptions, setWorkspaceOptions] = useState<Workspace[]>([]);
   const [activeTool, setActiveTool] = useState<RightTool>('overview');
@@ -74,6 +77,27 @@ export function App() {
   }, [activeProject?.id, activeProject?.path]);
 
   useEffect(() => {
+    const query = commandQuery.trim();
+    if (!commandOpen || !activeProject || query.length < 2) {
+      setSearchResults([]);
+      setSearching(false);
+      return;
+    }
+    let cancelled = false;
+    setSearching(true);
+    const timer = window.setTimeout(() => {
+      void searchProject(activeProject.path, query).then((results) => {
+        if (!cancelled) setSearchResults(results);
+      }).catch(() => {
+        if (!cancelled) setSearchResults([]);
+      }).finally(() => {
+        if (!cancelled) setSearching(false);
+      });
+    }, 180);
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [activeProject?.path, commandOpen, commandQuery]);
+
+  useEffect(() => {
     const listener = (event: KeyboardEvent) => { if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); setCommandOpen((open) => !open); } };
     window.addEventListener('keydown', listener); return () => window.removeEventListener('keydown', listener);
   }, []);
@@ -91,6 +115,14 @@ export function App() {
     setNodes((current) => [...current, { id, type: 'canvas', position: { x: 240 + current.length * 24, y: 180 + current.length * 20 }, style: { width: 330, height: 210 }, data: { kind, title: `${kind} · novo painel`, description: 'Painel adicionado ao workspace.', meta: 'Local' } }]);
   };
 
+  const openSearchResult = (result: SearchResult) => {
+    window.dispatchEvent(new CustomEvent('workflow-ide:open-file', { detail: { path: result.path } }));
+    setActiveTool('editor');
+    setRightPanelOpen(true);
+    setCommandOpen(false);
+    setCommandQuery('');
+  };
+
   return <div className="app-shell">
     <Sidebar collapsed={sidebarCollapsed} onToggle={() => setSidebarCollapsed((value) => !value)} onProjectSelect={(project) => void activateProject(project)} />
     <main className="main-area">
@@ -100,7 +132,7 @@ export function App() {
       <footer className="statusbar"><span><span className={`status-dot ${ready ? 'green' : 'amber'}`} />{ready ? 'Pronto' : 'Inicializando runtime'}</span><span className="status-separator" /><span>Projeto local</span><span className="status-separator" /><span><TerminalSquare size={13} /> 3 terminais</span><span className="status-separator" /><span><Sparkles size={13} /> 2 agentes</span><span className="status-spacer" /><span>UTF-8</span><span>Ln 1, Col 1</span></footer>
     </main>
     <RightPanel open={rightPanelOpen} onClose={() => setRightPanelOpen(false)} project={activeProject} workspace={activeWorkspace} activeTool={activeTool} onToolChange={(tool) => { setActiveTool(tool); setRightPanelOpen(true); }} />
-    {commandOpen && <div className="modal-backdrop" onMouseDown={() => setCommandOpen(false)}><div className="command-dialog" onMouseDown={(event) => event.stopPropagation()}><div className="command-input"><Command size={16} /><input autoFocus placeholder="Buscar comandos, arquivos e projetos" onKeyDown={(event) => { if (event.key === 'Escape') setCommandOpen(false); }} /><kbd>ESC</kbd></div><div className="command-list"><button onClick={() => { addPanel('agent'); setCommandOpen(false); }}><Sparkles size={15} />Adicionar agente<span>↵</span></button><button onClick={() => { addPanel('terminal'); setCommandOpen(false); }}><TerminalSquare size={15} />Abrir terminal<span>↵</span></button><button onClick={() => { setNewProjectOpen(true); setCommandOpen(false); }}><Plus size={15} />Criar projeto<span>↵</span></button></div></div></div>}
+    {commandOpen && <div className="modal-backdrop" onMouseDown={() => setCommandOpen(false)}><div className="command-dialog" onMouseDown={(event) => event.stopPropagation()}><div className="command-input"><Command size={16} /><input autoFocus value={commandQuery} onChange={(event) => setCommandQuery(event.target.value)} placeholder="Buscar comandos, arquivos e projetos" onKeyDown={(event) => { if (event.key === 'Escape') { setCommandOpen(false); setCommandQuery(''); } }} /><kbd>ESC</kbd></div><div className="command-list"><button onClick={() => { addPanel('agent'); setCommandOpen(false); }}><Sparkles size={15} />Adicionar agente<span>↵</span></button><button onClick={() => { addPanel('terminal'); setCommandOpen(false); }}><TerminalSquare size={15} />Abrir terminal<span>↵</span></button><button onClick={() => { setNewProjectOpen(true); setCommandOpen(false); }}><Plus size={15} />Criar projeto<span>↵</span></button>{commandQuery.trim().length >= 2 && <div className="command-search-results"><div className="section-label"><span>{searching ? 'BUSCANDO…' : `${searchResults.length} RESULTADOS`}</span></div>{searchResults.map((result) => <button key={`${result.path}:${result.line}:${result.column}`} onClick={() => openSearchResult(result)}><Search size={14} /><span className="command-result-location">{result.path}:{result.line}:{result.column}</span><span className="command-result-preview">{result.preview}</span></button>)}{!searching && searchResults.length === 0 && <p className="empty-panel">Nenhum resultado encontrado.</p>}</div>}</div></div></div>}
     {newProjectOpen && <NewProjectDialog onClose={() => setNewProjectOpen(false)} onCreated={async (project) => { setProjects([...projects, project]); await activateProject(project); setNewProjectOpen(false); }} />}
   </div>;
 }

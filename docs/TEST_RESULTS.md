@@ -30,3 +30,5 @@
 - Fase 07: bundle Tauri `.app` macOS passou após integrar o watcher; artefato gerado com 17,04 MiB.
 - Fase 07: abas do editor passaram em TypeScript, ESLint, 2 testes Vitest e Vite build; o aviso de chunk acima de 500 kB permanece.
 - Fase 07: migration `0002_editor_state.sql` aplicada em SQLite `:memory:` e tabela `editor_states` encontrada; bundle `.app` macOS passou com 17,16 MiB.
+- Fase 07: diff visual Monaco e busca global passaram em TypeScript, ESLint, 2 testes Vitest e Vite build; Rust passou com 6 testes, incluindo busca em projeto temporário e validação de caminhos Git.
+- Fase 07: bundle Tauri `.app` macOS passou após integrar diff e busca; artefato gerado com 17,20 MiB.

@@ -12,6 +12,7 @@ export type EditorState = { openFiles: string[]; activeFile: string | null };
 export type TerminalInfo = { id: string; cwd: string; shell: string };
 export type GitChange = { path: string; indexStatus: string; worktreeStatus: string };
 export type GitStatus = { branch: string; changes: GitChange[] };
+export type SearchResult = { path: string; line: number; column: number; preview: string };
 
 export async function initializeRuntime(): Promise<RuntimeInfo> {
   if (!isTauriRuntime) return { databasePath: 'browser-development', platform: navigator.platform };
@@ -100,6 +101,11 @@ export async function gitDiff(projectPath: string, staged = false): Promise<stri
   return invoke<string>('git_diff', { projectPath, staged });
 }
 
+export async function gitShowFile(projectPath: string, path: string): Promise<string> {
+  if (!isTauriRuntime) return '';
+  return invoke<string>('git_show_file', { projectPath, path });
+}
+
 export async function gitStage(projectPath: string, path: string): Promise<void> {
   if (!isTauriRuntime) return;
   await invoke('git_stage', { projectPath, path });
@@ -113,6 +119,11 @@ export async function gitUnstage(projectPath: string, path: string): Promise<voi
 export async function gitCommit(projectPath: string, message: string): Promise<string> {
   if (!isTauriRuntime) return '';
   return invoke<string>('git_commit', { projectPath, message });
+}
+
+export async function searchProject(projectPath: string, query: string): Promise<SearchResult[]> {
+  if (!isTauriRuntime) return [];
+  return invoke<SearchResult[]>('search_project', { projectPath, query });
 }
 
 export async function listWorkspacePanels(workspaceId: string): Promise<WorkspacePanel[]> {

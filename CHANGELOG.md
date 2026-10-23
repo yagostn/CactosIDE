@@ -11,3 +11,4 @@
 - File watcher nativo com `notify` e proteção contra sobrescrita silenciosa de edições externas no Monaco.
 - Abas de arquivos no editor com troca e fechamento sem perder o estado do workspace.
 - Persistência SQLite das abas abertas e do arquivo ativo por workspace.
+- Diff visual Monaco baseado no `HEAD` e busca global textual pela command palette.
