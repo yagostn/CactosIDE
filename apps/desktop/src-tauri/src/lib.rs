@@ -1,0 +1,246 @@
+use std::{path::PathBuf, sync::Mutex};
+
+use chrono::Utc;
+use serde::{Deserialize, Serialize};
+use sqlx::{
+    sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions},
+    FromRow, SqlitePool,
+};
+use tauri::{AppHandle, Manager, State};
+use thiserror::Error;
+use tracing::info;
+use uuid::Uuid;
+
+#[derive(Default)]
+pub struct AppState {
+    pub db: Mutex<Option<SqlitePool>>,
+}
+
+#[derive(Debug, Error)]
+pub enum AppError {
+    #[error("erro de banco de dados: {0}")]
+    Database(#[from] sqlx::Error),
+    #[error("erro de migration: {0}")]
+    Migration(#[from] sqlx::migrate::MigrateError),
+    #[error("erro de sistema de arquivos: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("diretório de projeto inválido: {0}")]
+    InvalidProjectPath(String),
+    #[error("runtime ainda não inicializado")]
+    RuntimeNotInitialized,
+    #[error("erro de serialização: {0}")]
+    Serialization(#[from] serde_json::Error),
+}
+
+impl Serialize for AppError {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str(&self.to_string())
+    }
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RuntimeInfo {
+    pub database_path: String,
+    pub platform: String,
+}
+
+#[derive(Debug, Clone, Serialize, FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct Project {
+    pub id: String,
+    pub name: String,
+    pub path: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct Workspace {
+    pub id: String,
+    pub project_id: String,
+    pub name: String,
+    pub layout: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspacePanelInput {
+    pub id: String,
+    pub workspace_id: String,
+    pub kind: String,
+    pub title: String,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub data: serde_json::Value,
+}
+
+#[derive(Debug, Clone, Serialize, FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspacePanel {
+    pub id: String,
+    pub workspace_id: String,
+    pub kind: String,
+    pub title: String,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub data: String,
+    pub updated_at: String,
+}
+
+fn pool(state: &State<'_, AppState>) -> Result<SqlitePool, AppError> {
+    state
+        .db
+        .lock()
+        .map_err(|_| AppError::RuntimeNotInitialized)?
+        .clone()
+        .ok_or(AppError::RuntimeNotInitialized)
+}
+
+#[tauri::command]
+async fn initialize_runtime(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<RuntimeInfo, AppError> {
+    let data_dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| AppError::InvalidProjectPath(error.to_string()))?;
+    std::fs::create_dir_all(&data_dir)?;
+    let database_path = data_dir.join("workflow-ide.sqlite3");
+    let options = SqliteConnectOptions::new()
+        .filename(&database_path)
+        .create_if_missing(true)
+        .journal_mode(SqliteJournalMode::Wal);
+    let database = SqlitePoolOptions::new()
+        .max_connections(5)
+        .connect_with(options)
+        .await?;
+    sqlx::migrate!().run(&database).await?;
+    *state
+        .db
+        .lock()
+        .map_err(|_| AppError::RuntimeNotInitialized)? = Some(database);
+    info!(path = %database_path.display(), "runtime inicializado");
+    Ok(RuntimeInfo {
+        database_path: database_path.to_string_lossy().into_owned(),
+        platform: std::env::consts::OS.to_string(),
+    })
+}
+
+#[tauri::command]
+async fn list_projects(state: State<'_, AppState>) -> Result<Vec<Project>, AppError> {
+    let database = pool(&state)?;
+    Ok(sqlx::query_as::<_, Project>(
+        "SELECT id, name, path, created_at, updated_at FROM projects ORDER BY updated_at DESC",
+    )
+    .fetch_all(&database)
+    .await?)
+}
+
+#[tauri::command]
+async fn create_project(
+    name: String,
+    path: String,
+    state: State<'_, AppState>,
+) -> Result<Project, AppError> {
+    let project_path = PathBuf::from(&path);
+    if !project_path.exists() || !project_path.is_dir() {
+        return Err(AppError::InvalidProjectPath(path));
+    }
+    let database = pool(&state)?;
+    let now = Utc::now().to_rfc3339();
+    let project = Project {
+        id: Uuid::new_v4().to_string(),
+        name,
+        path: project_path.to_string_lossy().into_owned(),
+        created_at: now.clone(),
+        updated_at: now,
+    };
+    let mut transaction = database.begin().await?;
+    sqlx::query(
+        "INSERT INTO projects (id, name, path, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+    )
+    .bind(&project.id)
+    .bind(&project.name)
+    .bind(&project.path)
+    .bind(&project.created_at)
+    .bind(&project.updated_at)
+    .execute(&mut *transaction)
+    .await?;
+    sqlx::query("INSERT INTO workspaces (id, project_id, name, layout, created_at, updated_at) VALUES (?, ?, 'Principal', '{}', ?, ?)").bind(Uuid::new_v4().to_string()).bind(&project.id).bind(&project.created_at).bind(&project.updated_at).execute(&mut *transaction).await?;
+    transaction.commit().await?;
+    Ok(project)
+}
+
+#[tauri::command]
+async fn create_workspace(
+    project_id: String,
+    name: String,
+    state: State<'_, AppState>,
+) -> Result<Workspace, AppError> {
+    let database = pool(&state)?;
+    let now = Utc::now().to_rfc3339();
+    let workspace = Workspace {
+        id: Uuid::new_v4().to_string(),
+        project_id,
+        name,
+        layout: "{}".into(),
+        created_at: now.clone(),
+        updated_at: now,
+    };
+    sqlx::query("INSERT INTO workspaces (id, project_id, name, layout, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)").bind(&workspace.id).bind(&workspace.project_id).bind(&workspace.name).bind(&workspace.layout).bind(&workspace.created_at).bind(&workspace.updated_at).execute(&database).await?;
+    Ok(workspace)
+}
+
+#[tauri::command]
+async fn save_workspace_panel(
+    panel: WorkspacePanelInput,
+    state: State<'_, AppState>,
+) -> Result<(), AppError> {
+    let database = pool(&state)?;
+    let now = Utc::now().to_rfc3339();
+    let data = serde_json::to_string(&panel.data)?;
+    sqlx::query("INSERT INTO workspace_panels (id, workspace_id, kind, title, x, y, width, height, data, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET x=excluded.x, y=excluded.y, width=excluded.width, height=excluded.height, data=excluded.data, updated_at=excluded.updated_at")
+        .bind(panel.id).bind(panel.workspace_id).bind(panel.kind).bind(panel.title).bind(panel.x).bind(panel.y).bind(panel.width).bind(panel.height).bind(data).bind(now).execute(&database).await?;
+    Ok(())
+}
+
+#[tauri::command]
+async fn list_workspace_panels(
+    workspace_id: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<WorkspacePanel>, AppError> {
+    let database = pool(&state)?;
+    Ok(sqlx::query_as::<_, WorkspacePanel>("SELECT id, workspace_id, kind, title, x, y, width, height, data, updated_at FROM workspace_panels WHERE workspace_id = ? ORDER BY updated_at ASC").bind(workspace_id).fetch_all(&database).await?)
+}
+
+pub fn run() {
+    tracing_subscriber::fmt()
+        .with_env_filter("workflow_ide=info")
+        .with_target(false)
+        .compact()
+        .init();
+    tauri::Builder::default()
+        .manage(AppState::default())
+        .invoke_handler(tauri::generate_handler![
+            initialize_runtime,
+            list_projects,
+            create_project,
+            create_workspace,
+            save_workspace_panel,
+            list_workspace_panels
+        ])
+        .run(tauri::generate_context!())
+        .expect("erro ao executar Workflow IDE");
+}

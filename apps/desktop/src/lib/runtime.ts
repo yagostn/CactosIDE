@@ -1,0 +1,40 @@
+import type { Project, Workspace, WorkspacePanel } from '@workflow-ide/shared-types';
+import { invoke } from '@tauri-apps/api/core';
+
+const isTauri = '__TAURI_INTERNALS__' in window;
+
+export type RuntimeInfo = { databasePath: string; platform: string };
+
+export async function initializeRuntime(): Promise<RuntimeInfo> {
+  if (!isTauri) return { databasePath: 'browser-development', platform: navigator.platform };
+  return invoke<RuntimeInfo>('initialize_runtime');
+}
+
+export async function listProjects(): Promise<Project[]> {
+  if (!isTauri) return [];
+  return invoke<Project[]>('list_projects');
+}
+
+export async function createProject(name: string, path: string): Promise<Project> {
+  if (!isTauri) {
+    return { id: crypto.randomUUID(), name, path, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+  }
+  return invoke<Project>('create_project', { name, path });
+}
+
+export async function listWorkspacePanels(workspaceId: string): Promise<WorkspacePanel[]> {
+  if (!isTauri) return [];
+  return invoke<WorkspacePanel[]>('list_workspace_panels', { workspaceId });
+}
+
+export async function saveWorkspacePanel(panel: WorkspacePanel): Promise<void> {
+  if (!isTauri) return;
+  await invoke('save_workspace_panel', { panel });
+}
+
+export async function createWorkspace(projectId: string, name: string): Promise<Workspace> {
+  if (!isTauri) {
+    return { id: crypto.randomUUID(), projectId, name, layout: '{}', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+  }
+  return invoke<Workspace>('create_workspace', { projectId, name });
+}

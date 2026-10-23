@@ -1,0 +1,27 @@
+# Arquitetura inicial
+
+```text
+React UI
+  ├── Zustand: estado efêmero de navegação e seleção
+  ├── TanStack Query: sincronização de dados do backend
+  ├── @xyflow/react: layout espacial e conexões
+  └── Tauri invoke: fronteira tipada com Rust
+
+Rust/Tauri
+  ├── commands: API mínima exposta ao frontend
+  ├── storage: SQLite via SQLx, migrations, WAL e transações
+  ├── projects/workspaces: domínio persistente
+  ├── permissions: validações antes de operações sensíveis
+  └── próximos módulos: processes, terminals, agents, messaging, git, ssh, browser
+```
+
+## Fronteiras
+
+- O frontend não executa comandos do sistema operacional diretamente.
+- Caminhos recebidos pelo backend são validados antes de persistência ou execução.
+- Persistência usa IDs estáveis, timestamps UTC e foreign keys.
+- `Workspace` representa um ambiente visual; `Workflow` representa um plano executável; `Session` representa uma execução viva.
+
+## Persistência
+
+O banco de desenvolvimento fica no diretório de dados da aplicação Tauri. A primeira migration cobre projetos, workspaces, painéis, conexões e configurações. A restauração do canvas usará o mesmo contrato para carregar posições e dimensões.
