@@ -149,6 +149,17 @@ async fn list_projects(state: State<'_, AppState>) -> Result<Vec<Project>, AppEr
 }
 
 #[tauri::command]
+async fn touch_project(project_id: String, state: State<'_, AppState>) -> Result<(), AppError> {
+    let database = pool(&state)?;
+    sqlx::query("UPDATE projects SET updated_at = ? WHERE id = ?")
+        .bind(Utc::now().to_rfc3339())
+        .bind(project_id)
+        .execute(&database)
+        .await?;
+    Ok(())
+}
+
+#[tauri::command]
 async fn create_project(
     name: String,
     path: String,
@@ -246,10 +257,12 @@ pub fn run() {
         .compact()
         .init();
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
             initialize_runtime,
             list_projects,
+            touch_project,
             create_project,
             create_workspace,
             list_workspaces,

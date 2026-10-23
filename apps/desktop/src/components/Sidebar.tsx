@@ -1,9 +1,10 @@
 import { FolderKanban, History, LayoutGrid, PanelLeftClose, Plus, Settings2, TerminalSquare, UsersRound } from 'lucide-react';
+import type { Project } from '@workflow-ide/shared-types';
 import { useIdeStore } from '../stores/ide-store';
 
-type SidebarProps = { collapsed: boolean; onToggle: () => void };
+type SidebarProps = { collapsed: boolean; onToggle: () => void; onProjectSelect: (project: Project) => void };
 
-export function Sidebar({ collapsed, onToggle }: SidebarProps) {
+export function Sidebar({ collapsed, onToggle, onProjectSelect }: SidebarProps) {
   const projects = useIdeStore((state) => state.projects);
   const activeProject = useIdeStore((state) => state.activeProject);
 
@@ -24,7 +25,7 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
       {!collapsed && (
         <div className="project-list">
           <div className="section-label"><span>PROJETOS</span><button className="icon-button" title="Adicionar projeto"><Plus size={14} /></button></div>
-          {projects.length === 0 ? <p className="empty-sidebar">Nenhum projeto registrado.</p> : projects.map((project) => <div className={`project-item ${project.id === activeProject?.id ? 'selected' : ''}`} key={project.id}><span className="project-dot" />{project.name}</div>)}
+          {projects.length === 0 ? <p className="empty-sidebar">Nenhum projeto registrado.</p> : projects.map((project) => <button className={`project-item ${project.id === activeProject?.id ? 'selected' : ''}`} key={project.id} onClick={() => onProjectSelect(project)}><span className="project-dot" />{project.name}</button>)}
         </div>
       )}
       <div className="sidebar-bottom"><a className="nav-item"><Settings2 size={16} /><span>Configurações</span></a></div>

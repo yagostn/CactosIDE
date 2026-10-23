@@ -4,7 +4,7 @@ Atualizado em 2026-10-22.
 
 ## Estado atual
 
-Fase 01 — fundação: em andamento.
+Fase 02 — projetos e workspaces: em andamento.
 
 ## Implementado
 
@@ -18,6 +18,10 @@ Fase 01 — fundação: em andamento.
 - Backend Rust com `sqlx`, SQLite, migration inicial e modo WAL.
 - Comandos Tauri para inicializar runtime, listar/criar projetos e persistir painéis.
 - Carregamento do workspace inicial e restauração de painéis persistidos no canvas.
+- Seletor nativo de diretório com `tauri-plugin-dialog`.
+- Troca de projeto pela sidebar sem encerrar o runtime.
+- Seleção explícita entre workspaces carregados do projeto.
+- Ordenação de projetos recentes por `updated_at` no SQLite.
 - Ícone customizado e bundle `.app` macOS gerado com sucesso.
 - CI inicial para frontend e Rust.
 - Documentação inicial de arquitetura, decisões e continuidade.
@@ -25,9 +29,10 @@ Fase 01 — fundação: em andamento.
 ## Ainda não validado
 
 - Teste de execução visual da janela Tauri ainda não realizado nesta sessão.
+- Fluxo manual do seletor nativo com diretório real ainda não demonstrado nesta sessão.
 - Empacotamento `.dmg` falha no ambiente atual porque `hdiutil` retorna `Dispositivo não configurado`.
 - PTY, Monaco, Git, agentes, SSH, browser e workflow engine ainda não implementados.
 
 ## Próxima tarefa
 
-Iniciar a Fase 02 com seleção nativa de diretório, projetos recentes e troca explícita de workspace.
+Implementar explorer de arquivos real e iniciar a integração do Monaco Editor.

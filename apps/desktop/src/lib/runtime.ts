@@ -1,5 +1,6 @@
 import type { Project, Workspace, WorkspacePanel } from '@workflow-ide/shared-types';
 import { invoke } from '@tauri-apps/api/core';
+import { open } from '@tauri-apps/plugin-dialog';
 
 const isTauri = '__TAURI_INTERNALS__' in window;
 
@@ -20,6 +21,21 @@ export async function createProject(name: string, path: string): Promise<Project
     return { id: crypto.randomUUID(), name, path, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
   }
   return invoke<Project>('create_project', { name, path });
+}
+
+export async function selectDirectory(): Promise<string | null> {
+  if (!isTauri) return null;
+  const selected = await open({
+    directory: true,
+    multiple: false,
+    title: 'Selecionar diretório do projeto',
+  });
+  return typeof selected === 'string' ? selected : null;
+}
+
+export async function touchProject(projectId: string): Promise<void> {
+  if (!isTauri) return;
+  await invoke('touch_project', { projectId });
 }
 
 export async function listWorkspacePanels(workspaceId: string): Promise<WorkspacePanel[]> {

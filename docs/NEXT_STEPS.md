@@ -1,8 +1,8 @@
 # Próximos passos
 
-1. Adicionar leitura do workspace persistido ao inicializar o canvas.
-2. Criar seleção nativa de diretório e projetos recentes.
-3. Extrair contratos de comandos para um pacote compartilhado mais estrito.
-4. Implementar explorer real e Monaco Editor.
-5. Implementar Terminal Manager com PTY nativo.
-6. Criar testes de integração para SQLite e comandos Tauri.
+1. Extrair contratos de comandos para um pacote compartilhado mais estrito.
+2. Implementar explorer real e Monaco Editor.
+3. Criar file watchers e resolução de conflitos de edição.
+4. Implementar Terminal Manager com PTY nativo.
+5. Criar testes de integração para SQLite e comandos Tauri.
+6. Iniciar Git Manager com status, diff e branches.
