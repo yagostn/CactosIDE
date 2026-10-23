@@ -10,6 +10,7 @@ export type FileContent = { relativePath: string; content: string };
 export type FileChangeEvent = { projectPath: string; paths: string[]; kind: string };
 export type EditorState = { openFiles: string[]; activeFile: string | null };
 export type TerminalInfo = { id: string; cwd: string; shell: string };
+export type TerminalRecord = { id: string; projectPath: string; cwd: string; shell: string; status: string; createdAt: string; endedAt: string | null };
 export type GitChange = { path: string; indexStatus: string; worktreeStatus: string };
 export type GitStatus = { branch: string; changes: GitChange[] };
 export type SearchResult = { path: string; line: number; column: number; preview: string };
@@ -89,6 +90,11 @@ export async function resizeTerminal(sessionId: string, rows: number, cols: numb
 export async function terminateTerminal(sessionId: string): Promise<void> {
   if (!isTauriRuntime) return;
   await invoke('terminate_terminal', { sessionId });
+}
+
+export async function listTerminals(projectPath: string): Promise<TerminalRecord[]> {
+  if (!isTauriRuntime) return [];
+  return invoke<TerminalRecord[]>('list_terminals', { projectPath });
 }
 
 export async function gitStatus(projectPath: string): Promise<GitStatus> {

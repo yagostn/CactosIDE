@@ -35,6 +35,7 @@ Fase 07 — Git e edição reativa: em andamento. As fundações de terminal e e
 - Terminal Manager com `portable-pty` para shell nativo por plataforma.
 - Eventos Tauri para streaming de saída, entrada bidirecional, resize e encerramento.
 - Painel xterm.js integrado ao acesso rápido do workspace.
+- Metadados de terminais persistidos em SQLite com histórico por projeto e estados `running`, `exited`, `terminated` e `interrupted`.
 - Git Manager inicial com branch, status porcelain, stage/unstage, diff staged/não staged e commit local.
 - Ícone customizado e bundle `.app` macOS gerado com sucesso.
 - CI inicial para frontend e Rust.
@@ -46,11 +47,11 @@ Fase 07 — Git e edição reativa: em andamento. As fundações de terminal e e
 - Fluxo manual do seletor nativo com diretório real ainda não demonstrado nesta sessão.
 - Empacotamento `.dmg` falha no ambiente atual porque `hdiutil` retorna `Dispositivo não configurado`.
 - LSP ainda não implementado.
-- Restauração de metadados de terminais e gerenciamento avançado de processos ainda não implementados.
+- Restauração de processos vivos ainda não implementada; sessões ativas são marcadas `interrupted` ao iniciar a IDE.
 - Branches avançadas, worktrees, push, pull, GitHub e revisão de conflitos ainda não implementados.
 - PTY persistente, gerenciamento avançado de processos, agentes, SSH, browser e workflow engine ainda não implementados.
 - Fluxo manual do Git no `.app` ainda precisa ser demonstrado com um repositório temporário.
 
 ## Próxima tarefa
 
-Persistir metadados de terminais e sessões; depois avançar o Git Manager para branches e worktrees.
+Avançar o Git Manager para branches e worktrees; depois iniciar o Process Manager.

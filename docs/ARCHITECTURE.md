@@ -24,6 +24,7 @@ Rust/Tauri
 - File watchers são mantidos no `AppState` por projeto e emitem eventos Tauri com caminhos relativos; diretórios de dependências e metadados Git são filtrados no backend.
 - O editor mantém conteúdo salvo e conteúdo em edição separados; uma alteração externa só atualiza automaticamente quando não há edição local pendente. Em conflito, o usuário escolhe recarregar ou manter sua versão.
 - Sessões PTY vivem no `AppState` e são identificadas por UUID; saída é emitida como evento Tauri e entrada, resize e encerramento passam por comandos Rust.
+- O registro persistente de terminal fica em `terminals`; o processo PTY continua vivo apenas no `AppState`. Ao reiniciar, registros `running` são marcados `interrupted` para não sugerir restauração automática.
 - Operações Git começam no backend Rust, validam a raiz do projeto, usam `std::process::Command` com argumentos estruturados e não passam por shell; o frontend recebe status, diffs e resultado de commit através da ponte Tauri.
 - Persistência usa IDs estáveis, timestamps UTC e foreign keys.
 - O estado do editor é persistido por workspace em `editor_states`, com a lista JSON de arquivos abertos e o arquivo ativo; restauração acontece somente depois da migration e da carga do workspace.

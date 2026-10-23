@@ -170,6 +170,18 @@ pub struct TerminalInfo {
     pub shell: String,
 }
 
+#[derive(Debug, Clone, Serialize, FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalRecord {
+    pub id: String,
+    pub project_path: String,
+    pub cwd: String,
+    pub shell: String,
+    pub status: String,
+    pub created_at: String,
+    pub ended_at: Option<String>,
+}
+
 #[derive(Debug, Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalOutput {
@@ -277,6 +289,12 @@ async fn initialize_runtime(
         .connect_with(options)
         .await?;
     sqlx::migrate!().run(&database).await?;
+    sqlx::query(
+        "UPDATE terminals SET status = 'interrupted', ended_at = ? WHERE status = 'running'",
+    )
+    .bind(Utc::now().to_rfc3339())
+    .execute(&database)
+    .await?;
     *state
         .db
         .lock()
@@ -534,6 +552,7 @@ async fn create_terminal(
     state: State<'_, AppState>,
 ) -> Result<TerminalInfo, AppError> {
     let (_, cwd) = safe_project_path(&project_path, "", false)?;
+    let database = pool(&state)?;
     let shell = default_shell();
     let pty_system = native_pty_system();
     let pair = pty_system
@@ -567,11 +586,21 @@ async fn create_terminal(
         master: Arc::new(Mutex::new(pair.master)),
         child: Arc::new(Mutex::new(child)),
     };
+    let now = Utc::now().to_rfc3339();
+    sqlx::query("INSERT INTO terminals (id, project_path, cwd, shell, status, created_at) VALUES (?, ?, ?, ?, 'running', ?)")
+        .bind(&id)
+        .bind(&project_path)
+        .bind(cwd.to_string_lossy().as_ref())
+        .bind(&shell)
+        .bind(now)
+        .execute(&database)
+        .await?;
     state
         .terminals
         .lock()
         .map_err(|_| AppError::Terminal("não foi possível registrar a sessão".into()))?
         .insert(id.clone(), terminal);
+    let database_for_exit = database.clone();
     std::thread::spawn(move || {
         let mut reader = reader;
         let mut buffer = [0_u8; 8192];
@@ -593,10 +622,19 @@ async fn create_terminal(
         let _ = app.emit(
             "terminal-exit",
             TerminalExit {
-                session_id,
+                session_id: session_id.clone(),
                 code: None,
             },
         );
+        let ended_at = Utc::now().to_rfc3339();
+        tauri::async_runtime::spawn(async move {
+            let _ =
+                sqlx::query("UPDATE terminals SET status = 'exited', ended_at = ? WHERE id = ?")
+                    .bind(ended_at)
+                    .bind(session_id)
+                    .execute(&database_for_exit)
+                    .await;
+        });
     });
     Ok(TerminalInfo {
         id,
@@ -665,6 +703,7 @@ async fn terminate_terminal(
     session_id: String,
     state: State<'_, AppState>,
 ) -> Result<(), AppError> {
+    let database = pool(&state)?;
     let terminal = state
         .terminals
         .lock()
@@ -677,8 +716,25 @@ async fn terminate_terminal(
             .map_err(|_| AppError::Terminal("child indisponível".into()))?
             .kill()
             .map_err(|error| AppError::Terminal(error.to_string()))?;
+        sqlx::query("UPDATE terminals SET status = 'terminated', ended_at = ? WHERE id = ?")
+            .bind(Utc::now().to_rfc3339())
+            .bind(session_id)
+            .execute(&database)
+            .await?;
     }
     Ok(())
+}
+
+#[tauri::command]
+async fn list_terminals(
+    project_path: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<TerminalRecord>, AppError> {
+    let database = pool(&state)?;
+    Ok(sqlx::query_as::<_, TerminalRecord>("SELECT id, project_path, cwd, shell, status, created_at, ended_at FROM terminals WHERE project_path = ? ORDER BY created_at DESC LIMIT 20")
+        .bind(project_path)
+        .fetch_all(&database)
+        .await?)
 }
 
 fn run_git(project_path: &str, args: &[&str]) -> Result<String, AppError> {
@@ -958,6 +1014,7 @@ pub fn run() {
             write_terminal,
             resize_terminal,
             terminate_terminal,
+            list_terminals,
             git_status,
             git_diff,
             git_show_file,
