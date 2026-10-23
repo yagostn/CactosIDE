@@ -1,6 +1,6 @@
-import type { AgentAdapterInfo, AgentEvent, AgentSessionRecord, ApprovalRecord, GitBranch, GitCommit, GitHubAuthStatus, GitHubPullRequest, GitHubRepository, GitStatus, GitWorktree, PermissionPolicy, ProcessRecord, Project, TerminalRecord, Workspace, WorkspacePanel } from '@workflow-ide/shared-types';
-export type { AgentAdapterInfo, AgentEvent, AgentSessionRecord, ApprovalRecord, GitBranch, GitChange, GitCommit, GitHubAuthStatus, GitHubPullRequest, GitHubRepository, GitStatus, GitWorktree, PermissionPolicy, ProcessRecord, TerminalRecord } from '@workflow-ide/shared-types';
-import { agentAdapterInfoSchema, agentEventSchema, agentSessionRecordSchema, approvalRecordSchema, gitBranchSchema, gitCommitSchema, githubAuthStatusSchema, githubPullRequestSchema, githubRepositorySchema, gitStatusSchema, gitWorktreeSchema, permissionPolicySchema, processRecordSchema, terminalRecordSchema } from '@workflow-ide/shared-types';
+import type { AgentAdapterInfo, AgentEvent, AgentSessionRecord, ApprovalRecord, GitBranch, GitCommit, GitHubAuthStatus, GitHubPullRequest, GitHubRepository, GitStatus, GitWorktree, MessageBusRecord, MessageType, PermissionPolicy, ProcessRecord, Project, SharedContextInput, SharedContextRecord, TerminalRecord, Workspace, WorkspacePanel } from '@workflow-ide/shared-types';
+export type { AgentAdapterInfo, AgentEvent, AgentSessionRecord, ApprovalRecord, GitBranch, GitChange, GitCommit, GitHubAuthStatus, GitHubPullRequest, GitHubRepository, GitStatus, GitWorktree, MessageBusRecord, MessageType, PermissionPolicy, ProcessRecord, SharedContextInput, SharedContextRecord, TerminalRecord } from '@workflow-ide/shared-types';
+import { agentAdapterInfoSchema, agentEventSchema, agentSessionRecordSchema, approvalRecordSchema, gitBranchSchema, gitCommitSchema, githubAuthStatusSchema, githubPullRequestSchema, githubRepositorySchema, gitStatusSchema, gitWorktreeSchema, messageBusRecordSchema, permissionPolicySchema, processRecordSchema, sharedContextRecordSchema, terminalRecordSchema } from '@workflow-ide/shared-types';
 import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
 
@@ -249,6 +249,36 @@ export async function listAgentSessions(projectPath: string): Promise<AgentSessi
 export async function stopAgentSession(projectPath: string, sessionId: string): Promise<void> {
   if (!isTauriRuntime) return;
   await invoke('stop_agent_session', { projectPath, sessionId });
+}
+
+export async function sendAgentMessage(projectPath: string, senderSessionId: string | null, recipientSessionId: string | null, messageType: MessageType, payload: unknown, correlationId?: string | null, dedupeKey?: string | null): Promise<MessageBusRecord> {
+  if (!isTauriRuntime) throw new Error('Mensagens entre agentes exigem a janela Tauri.');
+  return messageBusRecordSchema.parse(await invoke<unknown>('send_agent_message', { projectPath, input: { senderSessionId, recipientSessionId, messageType, correlationId, dedupeKey, payload: JSON.stringify(payload) } }));
+}
+
+export async function listAgentMessages(projectPath: string, sessionId?: string | null): Promise<MessageBusRecord[]> {
+  if (!isTauriRuntime) return [];
+  return messageBusRecordSchema.array().parse(await invoke<unknown[]>('list_agent_messages', { projectPath, sessionId }));
+}
+
+export async function updateAgentMessage(projectPath: string, messageId: string, status: 'delivered' | 'failed' | 'cancelled', error?: string | null): Promise<MessageBusRecord> {
+  if (!isTauriRuntime) throw new Error('Mensagens entre agentes exigem a janela Tauri.');
+  return messageBusRecordSchema.parse(await invoke<unknown>('update_agent_message', { projectPath, messageId, status, error }));
+}
+
+export async function saveSharedContext(projectPath: string, input: SharedContextInput): Promise<SharedContextRecord> {
+  if (!isTauriRuntime) throw new Error('Contexto compartilhado exige a janela Tauri.');
+  return sharedContextRecordSchema.parse(await invoke<unknown>('save_shared_context', { projectPath, input }));
+}
+
+export async function listSharedContext(projectPath: string, scopeType?: SharedContextInput['scopeType'], scopeId?: string | null): Promise<SharedContextRecord[]> {
+  if (!isTauriRuntime) return [];
+  return sharedContextRecordSchema.array().parse(await invoke<unknown[]>('list_shared_context', { projectPath, scopeType, scopeId }));
+}
+
+export async function deleteSharedContext(projectPath: string, contextId: string): Promise<void> {
+  if (!isTauriRuntime) return;
+  await invoke('delete_shared_context', { projectPath, contextId });
 }
 
 export function parseAgentEvent(value: unknown): AgentEvent {

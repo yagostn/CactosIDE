@@ -358,6 +358,43 @@ pub struct AgentEvent {
 
 #[derive(Debug, Clone, Serialize, FromRow)]
 #[serde(rename_all = "camelCase")]
+pub struct MessageBusRecord {
+    pub id: String,
+    pub project_path: String,
+    pub sender_type: String,
+    pub sender_id: Option<String>,
+    pub recipient_type: String,
+    pub recipient_id: Option<String>,
+    pub message_type: String,
+    pub correlation_id: Option<String>,
+    pub dedupe_key: Option<String>,
+    pub payload: String,
+    pub status: String,
+    pub attempts: i64,
+    pub max_attempts: i64,
+    pub created_at: String,
+    pub delivered_at: Option<String>,
+    pub cancelled_at: Option<String>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct SharedContextRecord {
+    pub id: String,
+    pub project_path: String,
+    pub scope_type: String,
+    pub scope_id: Option<String>,
+    pub kind: String,
+    pub title: String,
+    pub content: String,
+    pub source_refs: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, FromRow)]
+#[serde(rename_all = "camelCase")]
 pub struct PermissionPolicy {
     pub project_path: String,
     pub profile: String,
@@ -381,6 +418,56 @@ pub struct ApprovalRecord {
 }
 
 const PERMISSION_PROFILES: [&str; 3] = ["supervised", "balanced", "controlled"];
+const MESSAGE_TYPES: [&str; 11] = [
+    "MESSAGE",
+    "TASK_ASSIGN",
+    "TASK_RESULT",
+    "REVIEW_REQUEST",
+    "REVIEW_RESULT",
+    "CONTEXT_REQUEST",
+    "CONTEXT_RESPONSE",
+    "APPROVAL_REQUEST",
+    "APPROVAL_RESULT",
+    "BLOCKED",
+    "COMPLETE",
+];
+const CONTEXT_SCOPES: [&str; 4] = ["project", "team", "task", "agent"];
+const CONTEXT_KINDS: [&str; 7] = [
+    "architecture",
+    "business-rule",
+    "documentation",
+    "file-reference",
+    "decision",
+    "test-result",
+    "artifact",
+];
+
+fn validate_message_type(message_type: &str) -> Result<&str, AppError> {
+    let message_type = message_type.trim();
+    if MESSAGE_TYPES.contains(&message_type) {
+        Ok(message_type)
+    } else {
+        Err(AppError::Terminal("tipo de mensagem inválido".into()))
+    }
+}
+
+fn validate_context_scope(scope_type: &str) -> Result<&str, AppError> {
+    let scope_type = scope_type.trim();
+    if CONTEXT_SCOPES.contains(&scope_type) {
+        Ok(scope_type)
+    } else {
+        Err(AppError::Terminal("escopo de contexto inválido".into()))
+    }
+}
+
+fn validate_context_kind(kind: &str) -> Result<&str, AppError> {
+    let kind = kind.trim();
+    if CONTEXT_KINDS.contains(&kind) {
+        Ok(kind)
+    } else {
+        Err(AppError::Terminal("tipo de contexto inválido".into()))
+    }
+}
 
 fn validate_permission_profile(profile: &str) -> Result<&str, AppError> {
     let profile = profile.trim();
@@ -978,6 +1065,317 @@ async fn stop_agent_session(
         .bind(project_path)
         .execute(&database)
         .await?;
+    Ok(())
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SharedContextInput {
+    pub id: Option<String>,
+    pub scope_type: String,
+    pub scope_id: Option<String>,
+    pub kind: String,
+    pub title: String,
+    pub content: String,
+    pub source_refs: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentMessageInput {
+    pub sender_session_id: Option<String>,
+    pub recipient_session_id: Option<String>,
+    pub message_type: String,
+    pub correlation_id: Option<String>,
+    pub dedupe_key: Option<String>,
+    pub payload: String,
+}
+
+async fn ensure_running_agent_session(
+    database: &SqlitePool,
+    project_path: &str,
+    session_id: &str,
+) -> Result<(), AppError> {
+    let status = sqlx::query_scalar::<_, String>(
+        "SELECT status FROM agent_sessions WHERE id = ? AND project_path = ?",
+    )
+    .bind(session_id)
+    .bind(project_path)
+    .fetch_optional(database)
+    .await?
+    .ok_or_else(|| AppError::Terminal("sessão de agente não encontrada no projeto".into()))?;
+    if status != "running" {
+        return Err(AppError::Terminal(
+            "a sessão de agente não está em execução".into(),
+        ));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn send_agent_message(
+    project_path: String,
+    input: AgentMessageInput,
+    state: State<'_, AppState>,
+) -> Result<MessageBusRecord, AppError> {
+    let project_path = project_root(&project_path)?.to_string_lossy().into_owned();
+    let message_type = validate_message_type(&input.message_type)?;
+    if input.payload.len() > 256 * 1024 {
+        return Err(AppError::FileTooLarge("payload da mensagem".into()));
+    }
+    serde_json::from_str::<serde_json::Value>(&input.payload)
+        .map_err(|_| AppError::Terminal("payload da mensagem precisa ser JSON válido".into()))?;
+    if let Some(correlation_id) = input.correlation_id.as_deref() {
+        if correlation_id.trim().is_empty() || correlation_id.len() > 200 {
+            return Err(AppError::Terminal("correlation_id inválido".into()));
+        }
+    }
+    let dedupe_key = input
+        .dedupe_key
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty());
+    if dedupe_key.as_ref().is_some_and(|value| value.len() > 200) {
+        return Err(AppError::Terminal("dedupe_key inválido".into()));
+    }
+    let database = pool(&state)?;
+    let (sender_type, sender_id) = if let Some(session_id) = input.sender_session_id.as_deref() {
+        ensure_running_agent_session(&database, &project_path, session_id).await?;
+        ("agent", Some(session_id))
+    } else {
+        ("user", None)
+    };
+    let (recipient_type, recipient_id) =
+        if let Some(session_id) = input.recipient_session_id.as_deref() {
+            ensure_running_agent_session(&database, &project_path, session_id).await?;
+            ("agent", Some(session_id))
+        } else {
+            ("workspace", None)
+        };
+    let id = Uuid::new_v4().to_string();
+    sqlx::query("INSERT INTO message_bus_messages (id, project_path, sender_type, sender_id, recipient_type, recipient_id, message_type, correlation_id, dedupe_key, payload, status, attempts, max_attempts, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 0, 3, ?) ON CONFLICT(dedupe_key) DO NOTHING")
+        .bind(&id)
+        .bind(&project_path)
+        .bind(sender_type)
+        .bind(sender_id)
+        .bind(recipient_type)
+        .bind(recipient_id)
+        .bind(message_type)
+        .bind(input.correlation_id.as_deref())
+        .bind(dedupe_key.as_deref())
+        .bind(&input.payload)
+        .bind(Utc::now().to_rfc3339())
+        .execute(&database)
+        .await?;
+    let record = if let Some(dedupe_key) = dedupe_key.as_deref() {
+        sqlx::query_as::<_, MessageBusRecord>(
+            "SELECT id, project_path, sender_type, sender_id, recipient_type, recipient_id, message_type, correlation_id, dedupe_key, payload, status, attempts, max_attempts, created_at, delivered_at, cancelled_at, error FROM message_bus_messages WHERE project_path = ? AND dedupe_key = ?",
+        )
+        .bind(&project_path)
+        .bind(dedupe_key)
+        .fetch_one(&database)
+        .await?
+    } else {
+        sqlx::query_as::<_, MessageBusRecord>(
+            "SELECT id, project_path, sender_type, sender_id, recipient_type, recipient_id, message_type, correlation_id, dedupe_key, payload, status, attempts, max_attempts, created_at, delivered_at, cancelled_at, error FROM message_bus_messages WHERE id = ?",
+        )
+        .bind(&id)
+        .fetch_one(&database)
+        .await?
+    };
+    record_audit_event(
+        &database,
+        Some(&project_path),
+        sender_type,
+        sender_id,
+        "message.send",
+        record.recipient_id.as_deref().unwrap_or("workspace"),
+        "queued",
+        serde_json::json!({ "messageType": record.message_type, "correlationId": record.correlation_id }),
+    )
+    .await?;
+    Ok(record)
+}
+
+#[tauri::command]
+async fn list_agent_messages(
+    project_path: String,
+    session_id: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<Vec<MessageBusRecord>, AppError> {
+    let project_path = project_root(&project_path)?.to_string_lossy().into_owned();
+    let database = pool(&state)?;
+    if let Some(session_id) = session_id {
+        ensure_running_agent_session(&database, &project_path, &session_id).await?;
+        return Ok(sqlx::query_as::<_, MessageBusRecord>("SELECT id, project_path, sender_type, sender_id, recipient_type, recipient_id, message_type, correlation_id, dedupe_key, payload, status, attempts, max_attempts, created_at, delivered_at, cancelled_at, error FROM message_bus_messages WHERE project_path = ? AND (sender_id = ? OR recipient_id = ?) ORDER BY created_at ASC LIMIT 200")
+            .bind(&project_path)
+            .bind(&session_id)
+            .bind(&session_id)
+            .fetch_all(&database)
+            .await?);
+    }
+    Ok(sqlx::query_as::<_, MessageBusRecord>("SELECT id, project_path, sender_type, sender_id, recipient_type, recipient_id, message_type, correlation_id, dedupe_key, payload, status, attempts, max_attempts, created_at, delivered_at, cancelled_at, error FROM message_bus_messages WHERE project_path = ? ORDER BY created_at ASC LIMIT 200")
+        .bind(&project_path)
+        .fetch_all(&database)
+        .await?)
+}
+
+#[tauri::command]
+async fn update_agent_message(
+    project_path: String,
+    message_id: String,
+    status: String,
+    error: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<MessageBusRecord, AppError> {
+    let project_path = project_root(&project_path)?.to_string_lossy().into_owned();
+    let status = match status.trim() {
+        "delivered" => "delivered",
+        "failed" => "failed",
+        "cancelled" => "cancelled",
+        _ => return Err(AppError::Terminal("estado de mensagem inválido".into())),
+    };
+    if error.as_ref().is_some_and(|value| value.len() > 2_000) {
+        return Err(AppError::Terminal(
+            "erro de mensagem excede o limite".into(),
+        ));
+    }
+    let database = pool(&state)?;
+    let timestamp = Utc::now().to_rfc3339();
+    let result = if status == "cancelled" {
+        sqlx::query("UPDATE message_bus_messages SET status = ?, cancelled_at = ?, error = ? WHERE id = ? AND project_path = ? AND status IN ('queued', 'failed')")
+            .bind(status)
+            .bind(&timestamp)
+            .bind(error.as_deref())
+            .bind(&message_id)
+            .bind(&project_path)
+            .execute(&database)
+            .await?
+    } else {
+        sqlx::query("UPDATE message_bus_messages SET status = ?, attempts = attempts + 1, delivered_at = CASE WHEN ? = 'delivered' THEN ? ELSE delivered_at END, error = ? WHERE id = ? AND project_path = ? AND status IN ('queued', 'failed') AND attempts < max_attempts")
+            .bind(status)
+            .bind(status)
+            .bind(&timestamp)
+            .bind(error.as_deref())
+            .bind(&message_id)
+            .bind(&project_path)
+            .execute(&database)
+            .await?
+    };
+    if result.rows_affected() != 1 {
+        return Err(AppError::Terminal(
+            "mensagem não está disponível para atualização".into(),
+        ));
+    }
+    Ok(sqlx::query_as::<_, MessageBusRecord>("SELECT id, project_path, sender_type, sender_id, recipient_type, recipient_id, message_type, correlation_id, dedupe_key, payload, status, attempts, max_attempts, created_at, delivered_at, cancelled_at, error FROM message_bus_messages WHERE id = ? AND project_path = ?")
+        .bind(message_id)
+        .bind(project_path)
+        .fetch_one(&database)
+        .await?)
+}
+
+#[tauri::command]
+async fn save_shared_context(
+    project_path: String,
+    input: SharedContextInput,
+    state: State<'_, AppState>,
+) -> Result<SharedContextRecord, AppError> {
+    let project_path = project_root(&project_path)?.to_string_lossy().into_owned();
+    let scope_type = validate_context_scope(&input.scope_type)?;
+    let kind = validate_context_kind(&input.kind)?;
+    let title = input.title.trim();
+    if title.is_empty() || title.len() > 200 || input.content.len() > 512 * 1024 {
+        return Err(AppError::Terminal(
+            "contexto excede os limites permitidos".into(),
+        ));
+    }
+    if scope_type != "project" && input.scope_id.as_deref().unwrap_or_default().is_empty() {
+        return Err(AppError::Terminal(
+            "escopo de contexto exige scope_id".into(),
+        ));
+    }
+    let source_refs = serde_json::from_str::<serde_json::Value>(&input.source_refs)
+        .map_err(|_| AppError::Terminal("source_refs precisa ser JSON válido".into()))?;
+    if !source_refs.is_array() {
+        return Err(AppError::Terminal(
+            "source_refs precisa ser uma lista JSON".into(),
+        ));
+    }
+    let database = pool(&state)?;
+    let id = input.id.unwrap_or_else(|| Uuid::new_v4().to_string());
+    let existing_project =
+        sqlx::query_scalar::<_, String>("SELECT project_path FROM shared_context WHERE id = ?")
+            .bind(&id)
+            .fetch_optional(&database)
+            .await?;
+    if existing_project
+        .as_deref()
+        .is_some_and(|value| value != project_path)
+    {
+        return Err(AppError::Permission(
+            "contexto pertence a outro projeto".into(),
+        ));
+    }
+    let now = Utc::now().to_rfc3339();
+    sqlx::query("INSERT INTO shared_context (id, project_path, scope_type, scope_id, kind, title, content, source_refs, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET scope_type=excluded.scope_type, scope_id=excluded.scope_id, kind=excluded.kind, title=excluded.title, content=excluded.content, source_refs=excluded.source_refs, updated_at=excluded.updated_at")
+        .bind(&id)
+        .bind(&project_path)
+        .bind(scope_type)
+        .bind(input.scope_id)
+        .bind(kind)
+        .bind(title)
+        .bind(input.content)
+        .bind(input.source_refs)
+        .bind(&now)
+        .bind(&now)
+        .execute(&database)
+        .await?;
+    Ok(sqlx::query_as::<_, SharedContextRecord>("SELECT id, project_path, scope_type, scope_id, kind, title, content, source_refs, created_at, updated_at FROM shared_context WHERE id = ?")
+        .bind(id)
+        .fetch_one(&database)
+        .await?)
+}
+
+#[tauri::command]
+async fn list_shared_context(
+    project_path: String,
+    scope_type: Option<String>,
+    scope_id: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<Vec<SharedContextRecord>, AppError> {
+    let project_path = project_root(&project_path)?.to_string_lossy().into_owned();
+    let database = pool(&state)?;
+    if let Some(scope_type) = scope_type {
+        let scope_type = validate_context_scope(&scope_type)?;
+        return Ok(sqlx::query_as::<_, SharedContextRecord>("SELECT id, project_path, scope_type, scope_id, kind, title, content, source_refs, created_at, updated_at FROM shared_context WHERE project_path = ? AND scope_type = ? AND (? IS NULL OR scope_id = ?) ORDER BY updated_at DESC LIMIT 200")
+            .bind(&project_path)
+            .bind(scope_type)
+            .bind(scope_id.as_deref())
+            .bind(scope_id.as_deref())
+            .fetch_all(&database)
+            .await?);
+    }
+    Ok(sqlx::query_as::<_, SharedContextRecord>("SELECT id, project_path, scope_type, scope_id, kind, title, content, source_refs, created_at, updated_at FROM shared_context WHERE project_path = ? ORDER BY updated_at DESC LIMIT 200")
+        .bind(&project_path)
+        .fetch_all(&database)
+        .await?)
+}
+
+#[tauri::command]
+async fn delete_shared_context(
+    project_path: String,
+    context_id: String,
+    state: State<'_, AppState>,
+) -> Result<(), AppError> {
+    let project_path = project_root(&project_path)?.to_string_lossy().into_owned();
+    let database = pool(&state)?;
+    let result = sqlx::query("DELETE FROM shared_context WHERE id = ? AND project_path = ?")
+        .bind(context_id)
+        .bind(project_path)
+        .execute(&database)
+        .await?;
+    if result.rows_affected() != 1 {
+        return Err(AppError::Terminal("contexto não encontrado".into()));
+    }
     Ok(())
 }
 
@@ -3205,6 +3603,12 @@ pub fn run() {
             resume_agent_session,
             list_agent_sessions,
             stop_agent_session,
+            send_agent_message,
+            list_agent_messages,
+            update_agent_message,
+            save_shared_context,
+            list_shared_context,
+            delete_shared_context,
             save_workspace_panel,
             list_workspace_panels,
             load_editor_state,
@@ -3343,6 +3747,10 @@ mod tests {
             "workspace-write"
         );
         assert!(validate_agent_sandbox("danger-full-access").is_err());
+        assert_eq!(validate_message_type("TASK_ASSIGN").unwrap(), "TASK_ASSIGN");
+        assert!(validate_message_type("UNKNOWN").is_err());
+        assert_eq!(validate_context_scope("agent").unwrap(), "agent");
+        assert!(validate_context_kind("secret").is_err());
     }
 
     #[tokio::test]
@@ -3361,7 +3769,7 @@ mod tests {
             .await
             .expect("aplicar migrations");
         let tables: Vec<String> = sqlx::query_scalar(
-            "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('agents', 'agent_messages', 'agent_sessions', 'projects', 'editor_states', 'terminals', 'git_worktrees', 'processes', 'permissions', 'approvals', 'audit_events') ORDER BY name",
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('agents', 'agent_messages', 'agent_sessions', 'projects', 'editor_states', 'terminals', 'git_worktrees', 'processes', 'permissions', 'approvals', 'audit_events', 'message_bus_messages', 'shared_context') ORDER BY name",
         )
         .fetch_all(&database)
         .await
@@ -3376,9 +3784,11 @@ mod tests {
                 "audit_events",
                 "editor_states",
                 "git_worktrees",
+                "message_bus_messages",
                 "permissions",
                 "processes",
                 "projects",
+                "shared_context",
                 "terminals"
             ]
         );

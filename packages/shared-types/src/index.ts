@@ -84,6 +84,41 @@ export const agentEventSchema = z.object({
 });
 export type AgentEvent = z.infer<typeof agentEventSchema>;
 
+export const messageTypeSchema = z.enum([
+  'MESSAGE',
+  'TASK_ASSIGN',
+  'TASK_RESULT',
+  'REVIEW_REQUEST',
+  'REVIEW_RESULT',
+  'CONTEXT_REQUEST',
+  'CONTEXT_RESPONSE',
+  'APPROVAL_REQUEST',
+  'APPROVAL_RESULT',
+  'BLOCKED',
+  'COMPLETE',
+]);
+export type MessageType = z.infer<typeof messageTypeSchema>;
+
+export const messageBusRecordSchema = z.object({
+  id: z.string(), projectPath: z.string(), senderType: z.string(), senderId: z.string().nullable(), recipientType: z.string(), recipientId: z.string().nullable(), messageType: messageTypeSchema, correlationId: z.string().nullable(), dedupeKey: z.string().nullable(), payload: z.string(), status: z.string(), attempts: z.number(), maxAttempts: z.number(), createdAt: z.string(), deliveredAt: z.string().nullable(), cancelledAt: z.string().nullable(), error: z.string().nullable(),
+});
+export type MessageBusRecord = z.infer<typeof messageBusRecordSchema>;
+
+export const sharedContextRecordSchema = z.object({
+  id: z.string(), projectPath: z.string(), scopeType: z.enum(['project', 'team', 'task', 'agent']), scopeId: z.string().nullable(), kind: z.string(), title: z.string(), content: z.string(), sourceRefs: z.string(), createdAt: z.string(), updatedAt: z.string(),
+});
+export type SharedContextRecord = z.infer<typeof sharedContextRecordSchema>;
+
+export type SharedContextInput = {
+  id?: string | null;
+  scopeType: 'project' | 'team' | 'task' | 'agent';
+  scopeId?: string | null;
+  kind: string;
+  title: string;
+  content: string;
+  sourceRefs: string;
+};
+
 export const permissionPolicySchema = z.object({
   projectPath: z.string(),
   profile: z.enum(['supervised', 'balanced', 'controlled']),

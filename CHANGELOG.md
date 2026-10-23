@@ -30,3 +30,4 @@
 - Auditoria das operações explícitas da UI para arquivos, processos, Git, worktrees e pull requests, com detalhes sensíveis omitidos.
 - Ferramentas de agente para escrita de arquivos e execução de processos com autorização por sessão, escopo e aprovação persistida.
 - Processos iniciados por agentes vinculados à sessão de origem no histórico persistente.
+- Fundação persistente de Message Bus e Context Manager com mensagens tipadas, deduplicação, entrega controlada e contexto com proveniência.

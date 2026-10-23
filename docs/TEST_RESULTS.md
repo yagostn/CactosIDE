@@ -59,3 +59,4 @@
 - Fase 08: operações da UI passaram a registrar auditoria de arquivo, processo, Git, worktree e pull request sem gravar conteúdo potencialmente sensível; `cargo fmt --check`, `cargo check` e o teste assíncrono de persistência de auditoria passaram.
 - Fase 08: ferramentas de agente para escrita de arquivo e execução de processo exigem sessão ativa, sandbox `workspace-write`, escopo ou aprovação vinculada; `cargo fmt --check`, `cargo check`, Clippy e 15 testes Rust passaram.
 - Fase 08: migration `0008_process_agent.sql` e o campo `agentSessionId` passaram nas migrations SQLite, Rust, ESLint, 7 testes Vitest e build TypeScript/Vite.
+- Fase 10: migration `0009_messaging_context.sql`, validação de tipos de mensagem/escopo e contratos de Message Bus/Context Manager passaram em `cargo check`, Clippy, 15 testes Rust, ESLint, 7 testes Vitest e build TypeScript/Vite.
