@@ -566,6 +566,37 @@ fn claude_adapter() -> AgentAdapterInfo {
     )
 }
 
+fn gemini_adapter() -> AgentAdapterInfo {
+    detect_agent_adapter(
+        "gemini",
+        "google",
+        "Gemini CLI",
+        "gemini",
+        &[
+            "headless",
+            "streaming-events",
+            "session-resume",
+            "process-cancellation",
+        ],
+        "gemini -p --output-format stream-json",
+    )
+}
+
+fn gemini_args(sandbox: &str, external_session_id: Option<&str>) -> Vec<String> {
+    let mut args = vec![
+        "-p".to_string(),
+        "--output-format".to_string(),
+        "stream-json".to_string(),
+    ];
+    if sandbox == "read-only" {
+        args.extend(["--approval-mode".to_string(), "plan".to_string()]);
+    }
+    if let Some(external_session_id) = external_session_id {
+        args.extend(["-r".to_string(), external_session_id.to_string()]);
+    }
+    args
+}
+
 fn claude_args(sandbox: &str, external_session_id: Option<&str>) -> Vec<String> {
     let mut args = vec![
         "-p".to_string(),
@@ -869,23 +900,7 @@ fn detect_agent_adapter(
 
 #[tauri::command]
 async fn detect_agents() -> Result<Vec<AgentAdapterInfo>, AppError> {
-    Ok(vec![
-        codex_adapter(),
-        claude_adapter(),
-        detect_agent_adapter(
-            "gemini",
-            "google",
-            "Gemini CLI",
-            "gemini",
-            &[
-                "headless",
-                "streaming-events",
-                "session-resume",
-                "process-cancellation",
-            ],
-            "gemini -p --output-format stream-json",
-        ),
-    ])
+    Ok(vec![codex_adapter(), claude_adapter(), gemini_adapter()])
 }
 
 async fn persist_agent_event(
@@ -1133,17 +1148,24 @@ async fn start_agent_session(
             sandbox,
             "--skip-git-repo-check",
         ]);
+        command.arg(prompt);
+    } else if adapter.id == "gemini" {
+        command.args(gemini_args(sandbox, None));
+        command.arg(prompt);
     } else {
         command.args(claude_args(sandbox, None));
-    }
-    if adapter.id == "claude" && sandbox == "workspace-write" {
-        command.stdin(Stdio::piped());
-    } else {
-        command.arg(prompt);
+        if sandbox == "workspace-write" {
+            command.stdin(Stdio::piped());
+        } else {
+            command.arg(prompt);
+        }
     }
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = command.spawn().map_err(|error| {
-        AppError::Terminal(format!("não foi possível iniciar o Codex: {error}"))
+        AppError::Terminal(format!(
+            "não foi possível iniciar o {}: {error}",
+            adapter.display_name
+        ))
     })?;
     let stdout = child
         .stdout
@@ -1280,17 +1302,24 @@ async fn resume_agent_runtime(
             "--skip-git-repo-check",
             external_session_id.as_str(),
         ]);
+        command.arg(prompt);
+    } else if adapter.id == "gemini" {
+        command.args(gemini_args(sandbox, Some(external_session_id.as_str())));
+        command.arg(prompt);
     } else {
         command.args(claude_args(sandbox, Some(external_session_id.as_str())));
-    }
-    if adapter.id == "claude" && sandbox == "workspace-write" {
-        command.stdin(Stdio::piped());
-    } else {
-        command.arg(prompt);
+        if sandbox == "workspace-write" {
+            command.stdin(Stdio::piped());
+        } else {
+            command.arg(prompt);
+        }
     }
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = command.spawn().map_err(|error| {
-        AppError::Terminal(format!("não foi possível retomar o Codex: {error}"))
+        AppError::Terminal(format!(
+            "não foi possível retomar o {}: {error}",
+            adapter.display_name
+        ))
     })?;
     let stdout = child
         .stdout
@@ -4322,6 +4351,24 @@ mod tests {
             agent_event_content(&result).as_deref(),
             Some("CLAUDE_RESULT_OK")
         );
+    }
+
+    #[test]
+    fn restringe_parametros_das_sessoes_gemini_read_only() {
+        let start = gemini_args("read-only", None);
+        let resume = gemini_args("read-only", Some("session-1"));
+
+        assert!(start
+            .windows(2)
+            .any(|pair| pair[0] == "--approval-mode" && pair[1] == "plan"));
+        assert!(start.iter().any(|argument| argument == "--output-format"));
+        assert!(!start.iter().any(|argument| argument == "-r"));
+        assert!(resume
+            .windows(2)
+            .any(|pair| pair[0] == "-r" && pair[1] == "session-1"));
+        assert!(resume
+            .windows(2)
+            .any(|pair| pair[0] == "--approval-mode" && pair[1] == "plan"));
     }
 
     #[test]
