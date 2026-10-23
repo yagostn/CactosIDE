@@ -19,3 +19,4 @@
 - Process Manager local inicial com execução sem shell intermediário, logs em streaming, PID, estado, interrupção controlada, detecção de portas e health check TCP local.
 - Reinício de processos e encerramento controlado do grupo de subprocessos em Unix e Windows.
 - Sincronização Git remota explícita com fetch, pull fast-forward only, push para origin e indicadores upstream/ahead/behind.
+- Integração GitHub via `gh` oficial com autenticação detectada, repositórios, pull requests e criação confirmada.

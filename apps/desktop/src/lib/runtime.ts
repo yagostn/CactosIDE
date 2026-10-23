@@ -17,6 +17,9 @@ export type GitStatus = { branch: string; upstream: string | null; ahead: number
 export type GitBranch = { name: string; current: boolean };
 export type GitWorktree = { path: string; head: string; branch: string | null; bare: boolean };
 export type GitCommit = { hash: string; shortHash: string; subject: string; author: string; date: string };
+export type GitHubAuthStatus = { installed: boolean; authenticated: boolean; user: string | null };
+export type GitHubRepository = { name: string; nameWithOwner: string; description: string | null; isPrivate: boolean; url: string };
+export type GitHubPullRequest = { number: number; title: string; state: string; url: string; headRefName: string; baseRefName: string; author: { login: string } | null };
 export type SearchResult = { path: string; line: number; column: number; preview: string };
 
 export async function initializeRuntime(): Promise<RuntimeInfo> {
@@ -164,6 +167,26 @@ export async function gitWorktrees(projectPath: string): Promise<GitWorktree[]> 
 export async function gitHistory(projectPath: string, limit = 30): Promise<GitCommit[]> {
   if (!isTauriRuntime) return [];
   return invoke<GitCommit[]>('git_history', { projectPath, limit });
+}
+
+export async function githubAuthStatus(projectPath: string): Promise<GitHubAuthStatus> {
+  if (!isTauriRuntime) return { installed: false, authenticated: false, user: null };
+  return invoke<GitHubAuthStatus>('github_auth_status', { projectPath });
+}
+
+export async function githubRepositories(projectPath: string): Promise<GitHubRepository[]> {
+  if (!isTauriRuntime) return [];
+  return invoke<GitHubRepository[]>('github_repositories', { projectPath });
+}
+
+export async function githubPullRequests(projectPath: string): Promise<GitHubPullRequest[]> {
+  if (!isTauriRuntime) return [];
+  return invoke<GitHubPullRequest[]>('github_pull_requests', { projectPath });
+}
+
+export async function githubCreatePullRequest(projectPath: string, title: string, body: string, base: string, head: string): Promise<GitHubPullRequest> {
+  if (!isTauriRuntime) return { number: 0, title, state: 'DRAFT', url: '', headRefName: head, baseRefName: base, author: null };
+  return invoke<GitHubPullRequest>('github_create_pull_request', { projectPath, title, body, base, head });
 }
 
 export async function gitCreateWorktree(projectPath: string, path: string, branch: string): Promise<GitWorktree> {

@@ -12,7 +12,7 @@ use std::{
 use chrono::Utc;
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use portable_pty::{native_pty_system, CommandBuilder, MasterPty, PtySize};
-use serde::{Deserialize, Serialize};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions},
     FromRow, SqlitePool,
@@ -276,6 +276,42 @@ pub struct GitChange {
     pub index_status: String,
     pub worktree_status: String,
     pub conflicted: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitHubAuthStatus {
+    pub installed: bool,
+    pub authenticated: bool,
+    pub user: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitHubRepository {
+    pub name: String,
+    pub name_with_owner: String,
+    pub description: Option<String>,
+    pub is_private: bool,
+    pub url: String,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitHubUser {
+    pub login: String,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitHubPullRequest {
+    pub number: u64,
+    pub title: String,
+    pub state: String,
+    pub url: String,
+    pub head_ref_name: String,
+    pub base_ref_name: String,
+    pub author: Option<GitHubUser>,
 }
 
 #[derive(Debug, Serialize)]
@@ -1168,6 +1204,120 @@ fn run_git(project_path: &str, args: &[&str]) -> Result<String, AppError> {
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
+fn run_gh(project_path: &str, args: &[&str]) -> Result<String, AppError> {
+    let root = project_root(project_path)?;
+    let output = Command::new("gh")
+        .args(args)
+        .current_dir(root)
+        .output()
+        .map_err(|error| AppError::Git(format!("GitHub CLI indisponível: {error}")))?;
+    if !output.status.success() {
+        return Err(AppError::Git(
+            String::from_utf8_lossy(&output.stderr).trim().to_string(),
+        ));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+fn parse_gh_json<T: DeserializeOwned>(output: &str) -> Result<T, AppError> {
+    serde_json::from_str(output).map_err(AppError::from)
+}
+
+#[tauri::command]
+async fn github_auth_status(project_path: String) -> Result<GitHubAuthStatus, AppError> {
+    let installed = Command::new("gh")
+        .arg("--version")
+        .output()
+        .map(|output| output.status.success())
+        .unwrap_or(false);
+    if !installed {
+        return Ok(GitHubAuthStatus {
+            installed: false,
+            authenticated: false,
+            user: None,
+        });
+    }
+    let user = run_gh(&project_path, &["api", "user", "--jq", ".login"])
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty());
+    Ok(GitHubAuthStatus {
+        installed,
+        authenticated: user.is_some(),
+        user,
+    })
+}
+
+#[tauri::command]
+async fn github_repositories(project_path: String) -> Result<Vec<GitHubRepository>, AppError> {
+    let output = run_gh(
+        &project_path,
+        &[
+            "repo",
+            "list",
+            "--limit",
+            "30",
+            "--json",
+            "name,nameWithOwner,description,isPrivate,url",
+        ],
+    )?;
+    parse_gh_json(&output)
+}
+
+#[tauri::command]
+async fn github_pull_requests(project_path: String) -> Result<Vec<GitHubPullRequest>, AppError> {
+    let output = run_gh(
+        &project_path,
+        &[
+            "pr",
+            "list",
+            "--state",
+            "all",
+            "--limit",
+            "20",
+            "--json",
+            "number,title,state,url,headRefName,baseRefName,author",
+        ],
+    )?;
+    parse_gh_json(&output)
+}
+
+#[tauri::command]
+async fn github_create_pull_request(
+    project_path: String,
+    title: String,
+    body: String,
+    base: String,
+    head: String,
+) -> Result<GitHubPullRequest, AppError> {
+    let title = title.trim();
+    if title.is_empty() {
+        return Err(AppError::Git(
+            "o título do pull request não pode ser vazio".into(),
+        ));
+    }
+    let base = validate_git_branch(&base)?;
+    let head = validate_git_branch(&head)?;
+    let output = run_gh(
+        &project_path,
+        &[
+            "pr",
+            "create",
+            "--title",
+            title,
+            "--body",
+            body.trim(),
+            "--base",
+            base,
+            "--head",
+            head,
+            "--json",
+            "number,title,state,url,headRefName,baseRefName,author",
+        ],
+    )?;
+    parse_gh_json(&output)
+}
+
 fn parse_git_status(output: &str) -> GitStatus {
     let mut lines = output.lines();
     let header = lines.next().unwrap_or("## HEAD").trim_start_matches("## ");
@@ -1714,6 +1864,10 @@ pub fn run() {
             git_worktrees,
             git_create_worktree,
             git_history,
+            github_auth_status,
+            github_repositories,
+            github_pull_requests,
+            github_create_pull_request,
             git_diff,
             git_show_file,
             git_stage,
@@ -1794,6 +1948,22 @@ mod tests {
         assert_eq!(history[0].short_hash, "0123456");
         assert_eq!(history[0].subject, "feat: histórico");
         assert_eq!(history[0].author, "Workflow IDE");
+    }
+
+    #[test]
+    fn interpreta_respostas_tipadas_do_github() {
+        let repositories: Vec<GitHubRepository> = parse_gh_json(
+            r#"[{"name":"ide","nameWithOwner":"acme/ide","description":"IDE","isPrivate":true,"url":"https://github.com/acme/ide"}]"#,
+        )
+        .expect("interpretar repositórios");
+        assert_eq!(repositories[0].name_with_owner, "acme/ide");
+        assert!(repositories[0].is_private);
+        let pull_requests: Vec<GitHubPullRequest> = parse_gh_json(
+            r#"[{"number":7,"title":"feat","state":"OPEN","url":"https://github.com/acme/ide/pull/7","headRefName":"feature","baseRefName":"main","author":{"login":"yago"}}]"#,
+        )
+        .expect("interpretar pull requests");
+        assert_eq!(pull_requests[0].number, 7);
+        assert_eq!(pull_requests[0].author.as_ref().unwrap().login, "yago");
     }
 
     #[test]

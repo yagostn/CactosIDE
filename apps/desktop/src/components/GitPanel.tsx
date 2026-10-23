@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowDown, ArrowUp, Check, FileDiff, GitCommitHorizontal, Minus, RefreshCw } from 'lucide-react';
 import type { Project } from '@workflow-ide/shared-types';
-import { gitBranches, gitCheckout, gitCommit, gitCreateWorktree, gitDiff, gitFetch, gitHistory, gitPull, gitPush, gitShowFile, gitStage, gitStatus, gitUnstage, gitWorktrees, type GitBranch, type GitCommit, type GitStatus, type GitWorktree } from '../lib/runtime';
+import { gitBranches, gitCheckout, gitCommit, gitCreateWorktree, gitDiff, gitFetch, gitHistory, gitPull, gitPush, gitShowFile, gitStage, gitStatus, gitUnstage, gitWorktrees, githubAuthStatus, githubCreatePullRequest, githubPullRequests, githubRepositories, type GitBranch, type GitCommit, type GitHubAuthStatus, type GitHubPullRequest, type GitHubRepository, type GitStatus, type GitWorktree } from '../lib/runtime';
 
 function formatCommitDate(value: string): string {
   const date = new Date(value);
@@ -20,6 +20,13 @@ export function GitPanel({ project, onOpenDiff }: { project: Project | null; onO
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [syncMessage, setSyncMessage] = useState('');
+  const [github, setGithub] = useState<GitHubAuthStatus | null>(null);
+  const [repositories, setRepositories] = useState<GitHubRepository[]>([]);
+  const [pullRequests, setPullRequests] = useState<GitHubPullRequest[]>([]);
+  const [prTitle, setPrTitle] = useState('');
+  const [prBody, setPrBody] = useState('');
+  const [prBase, setPrBase] = useState('main');
+  const [prHead, setPrHead] = useState('');
   const [loading, setLoading] = useState(false);
 
   const refresh = async () => {
@@ -43,6 +50,21 @@ export function GitPanel({ project, onOpenDiff }: { project: Project | null; onO
   };
 
   useEffect(() => { void refresh(); }, [project?.id]);
+  useEffect(() => {
+    if (!project) return;
+    let cancelled = false;
+    void githubAuthStatus(project.path).then(async (auth) => {
+      if (cancelled) return;
+      setGithub(auth);
+      if (!auth.authenticated) { setRepositories([]); setPullRequests([]); return; }
+      const [nextRepositories, nextPullRequests] = await Promise.allSettled([githubRepositories(project.path), githubPullRequests(project.path)]);
+      if (cancelled) return;
+      setRepositories(nextRepositories.status === 'fulfilled' ? nextRepositories.value : []);
+      setPullRequests(nextPullRequests.status === 'fulfilled' ? nextPullRequests.value : []);
+    }).catch(() => { if (!cancelled) setGithub({ installed: true, authenticated: false, user: null }); });
+    return () => { cancelled = true; };
+  }, [project?.id]);
+  useEffect(() => { if (status?.branch && !prHead) setPrHead(status.branch); }, [prHead, status?.branch]);
 
   const sync = async (label: string, action: () => Promise<string>) => {
     if (!project) return;
@@ -120,6 +142,14 @@ export function GitPanel({ project, onOpenDiff }: { project: Project | null; onO
     }
   };
 
+  const createPullRequest = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!project || !prTitle.trim() || !prHead.trim() || !prBase.trim()) return;
+    if (!window.confirm('Criar este pull request no GitHub?')) return;
+    setLoading(true); setError('');
+    try { await githubCreatePullRequest(project.path, prTitle, prBody, prBase, prHead); setPrTitle(''); setPrBody(''); setSyncMessage('Pull request criado'); setPullRequests(await githubPullRequests(project.path)); } catch (caught: unknown) { setError(caught instanceof Error ? caught.message : 'Não foi possível criar o pull request.'); } finally { setLoading(false); }
+  };
+
   if (!project) return <div className="empty-panel">Adicione um projeto para consultar o Git.</div>;
   return <section className="git-panel">
     <div className="git-toolbar">{branches.length > 0 ? <select className="git-branch-select" value={status?.branch ?? ''} onChange={(event) => void checkout(event.target.value)} disabled={loading} aria-label="Selecionar branch">{branches.map((branch) => <option key={branch.name} value={branch.name}>{branch.name}</option>)}</select> : <span className="branch-chip">{status?.branch ?? 'carregando'}</span>}<div className="git-sync-actions"><span className="git-sync-count" title={status?.upstream ? `Upstream: ${status.upstream}` : 'Sem upstream'}>{status?.upstream ? `${status.ahead}↑ ${status.behind}↓` : 'local'}</span><button className="icon-button" onClick={() => void sync('Fetch', () => gitFetch(project.path))} title="Fetch remoto" disabled={loading}><RefreshCw size={13} className={loading ? 'spin' : ''} /></button><button className="icon-button" onClick={() => void sync('Pull', () => gitPull(project.path))} title="Pull fast-forward only" disabled={loading || !status?.upstream}><ArrowDown size={13} /></button><button className="icon-button" onClick={() => { if (window.confirm('Enviar os commits desta branch para origin?')) void sync('Push', () => gitPush(project.path)); }} title="Push para origin" disabled={loading}><ArrowUp size={13} /></button></div></div>
@@ -127,6 +157,7 @@ export function GitPanel({ project, onOpenDiff }: { project: Project | null; onO
     {syncMessage && <p className="git-sync-message">{syncMessage}</p>}
     <details className="git-worktrees"><summary>Worktrees · {worktrees.length}</summary><div className="git-worktree-list">{worktrees.map((worktree) => <div className="git-worktree-item" key={worktree.path}><span className="git-worktree-branch">{worktree.branch ?? (worktree.bare ? 'bare' : 'HEAD')}</span><span className="git-worktree-path">{worktree.path}</span></div>)}<form className="git-worktree-form" onSubmit={createWorktree}><input value={worktreeBranch} onChange={(event) => setWorktreeBranch(event.target.value)} placeholder="branch nova ou existente" /><input value={worktreePath} onChange={(event) => setWorktreePath(event.target.value)} placeholder="../worktrees/minha-branch" /><button className="secondary-button" disabled={loading || !worktreePath.trim() || !worktreeBranch.trim()}>Criar worktree</button></form></div></details>
     <details className="git-history"><summary>Histórico · {history.length}</summary><div className="git-history-list">{history.length ? history.map((commit) => <div className="git-history-item" key={commit.hash}><span className="git-history-hash">{commit.shortHash}</span><span className="git-history-subject" title={commit.subject}>{commit.subject}</span><span className="git-history-meta">{commit.author} · {formatCommitDate(commit.date)}</span></div>) : <p className="empty-panel">Nenhum commit encontrado.</p>}</div></details>
+    <details className="git-github"><summary>GitHub · {github?.authenticated ? `@${github.user}` : 'não conectado'}</summary><div className="git-github-content">{!github?.installed ? <p className="muted-text">GitHub CLI não encontrado neste computador.</p> : !github.authenticated ? <p className="muted-text">Execute <code>gh auth login</code> no terminal para conectar a conta.</p> : <><div className="git-github-account">Conectado como <strong>@{github.user}</strong></div><div className="git-github-repositories"><span className="eyebrow">REPOSITÓRIOS RECENTES</span>{repositories.slice(0, 5).map((repository) => <a href={repository.url} target="_blank" rel="noreferrer" key={repository.nameWithOwner}>{repository.nameWithOwner}</a>)}{repositories.length === 0 && <span className="muted-text">Nenhum repositório listado.</span>}</div><div className="git-github-prs"><span className="eyebrow">PULL REQUESTS</span>{pullRequests.slice(0, 5).map((pullRequest) => <a href={pullRequest.url} target="_blank" rel="noreferrer" key={pullRequest.number}>#{pullRequest.number} {pullRequest.title}<span>{pullRequest.state}</span></a>)}{pullRequests.length === 0 && <span className="muted-text">Nenhum pull request listado para este repositório.</span>}</div><form className="git-pr-form" onSubmit={createPullRequest}><span className="eyebrow">CRIAR PULL REQUEST</span><input value={prTitle} onChange={(event) => setPrTitle(event.target.value)} placeholder="Título" required /><textarea value={prBody} onChange={(event) => setPrBody(event.target.value)} placeholder="Descrição (opcional)" rows={3} /><div className="git-pr-branches"><input value={prHead} onChange={(event) => setPrHead(event.target.value)} placeholder="branch origem" required /><input value={prBase} onChange={(event) => setPrBase(event.target.value)} placeholder="branch destino" required /></div><button className="secondary-button" disabled={loading || !prTitle.trim() || !prHead.trim() || !prBase.trim()}>Criar pull request</button></form></>}</div></details>
     {status?.changes.some((change) => change.conflicted) && <div className="git-conflict-banner">Há arquivos em conflito. Abra o diff de cada arquivo para revisar os marcadores e resolver no editor.</div>}
     <div className="git-changes">{status?.changes.length ? status.changes.map((change) => {
       const staged = change.indexStatus !== ' ' && change.indexStatus !== '?';

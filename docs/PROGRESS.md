@@ -43,6 +43,7 @@ Fase 07 — Git e edição reativa: em andamento. As fundações de terminal e e
 - Histórico recente de commits com hash, autor, data e assunto obtidos pelo Git CLI.
 - Identificação de arquivos em conflito pelo status porcelain (`U`, `AA` e `DD`) e revisão direcionada no editor/diff existente.
 - Sincronização Git remota com estado upstream/ahead/behind, `fetch --all --prune`, `pull --ff-only` e `push origin branch` mediante ação explícita.
+- Integração GitHub via `gh` CLI oficial: detecção de instalação/autenticação, listagem de repositórios, listagem de pull requests e formulário de criação com confirmação.
 - Ícone customizado e bundle `.app` macOS gerado com sucesso.
 - CI inicial para frontend e Rust.
 - Documentação inicial de arquitetura, decisões e continuidade.
@@ -54,11 +55,11 @@ Fase 07 — Git e edição reativa: em andamento. As fundações de terminal e e
 - Empacotamento `.dmg` falha no ambiente atual porque `hdiutil` retorna `Dispositivo não configurado`.
 - LSP ainda não implementado.
 - Restauração de processos vivos ainda não implementada; sessões ativas são marcadas `interrupted` ao iniciar a IDE.
-- Autenticação GitHub, listagem de repositórios e criação de pull requests ainda não implementadas.
+- Fluxo de pull request ainda depende de um projeto com remote GitHub configurado; o repositório local atual não possui remote.
 - Reinício seguro reutiliza o comando persistido; processos são iniciados em grupo próprio no Unix e com grupo novo no Windows para permitir encerramento controlado da árvore.
 - PTY persistente, gerenciamento avançado de processos, agentes, SSH, browser e workflow engine ainda não implementados.
 - Fluxo manual do Git no `.app` ainda precisa ser demonstrado com um repositório temporário.
 
 ## Próxima tarefa
 
-Adicionar autenticação GitHub oficial, repositórios e pull requests com autorização explícita.
+Validar criação de pull request em um repositório GitHub de teste e depois extrair contratos de comandos para o pacote compartilhado.

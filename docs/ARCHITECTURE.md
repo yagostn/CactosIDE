@@ -30,6 +30,7 @@ Rust/Tauri
 - Operações Git começam no backend Rust, validam a raiz do projeto, usam `std::process::Command` com argumentos estruturados e não passam por shell; o frontend recebe status, diffs e resultado de commit através da ponte Tauri.
 - A troca de branch valida nomes no backend e usa `git switch`; operações destrutivas como `reset --hard` e `clean` não fazem parte do contrato.
 - Sincronização remota valida a branch ativa e o `origin` no backend; `pull` usa somente `--ff-only`, `fetch` usa `--all --prune` e `push` recebe branch derivada do status Git. O frontend só dispara essas operações após ação explícita do usuário.
+- GitHub usa o `gh` CLI oficial, sem extração de tokens: o backend consulta `gh api user`, `gh repo list` e `gh pr list/create`, e retorna estado de autenticação, repositórios e pull requests tipados.
 - Worktrees são criados e listados no backend com o Git CLI; o caminho pai precisa existir, o destino não pode existir e cada criação é registrada em `git_worktrees`.
 - O histórico de commits usa `git log` com formato delimitado e limita a consulta a 100 itens; repositórios sem commit retornam uma lista vazia.
 - Conflitos são derivados do status Git porcelain (`U`, `AA` e `DD`) no backend; a revisão usa o diff do arquivo e a edição Monaco já existente, mantendo a resolução sob ação explícita do usuário.

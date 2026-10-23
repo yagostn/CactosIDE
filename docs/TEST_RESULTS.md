@@ -45,3 +45,5 @@
 - Fase 07: reinício seguro, grupos de processos e encerramento de subprocessos passaram em `cargo fmt --check`, `cargo check`, Clippy, 8 testes Rust e bundle Tauri `.app` macOS de 17,81 MiB. A validação paralela inicial foi repetida em sequência após uma corrida transitória entre Vite e Rust.
 - Fase 07: parser de upstream/ahead/behind e contratos de fetch, pull fast-forward only e push explícito passaram em `cargo check`, Clippy, 8 testes Rust, ESLint, 2 testes Vitest e build frontend.
 - Fase 07: bundle Tauri `.app` macOS passou após integrar sincronização remota; artefato gerado com 17,88 MiB. O aviso de chunk JavaScript acima de 500 kB permanece.
+- Fase 07: `gh` versão `2.101.0` detectado e autenticado pelo keyring; `gh repo list` real retornou repositório, enquanto `gh pr list` confirmou que o projeto local atual não possui remote. A integração foi compilada, mas criação de PR ainda não foi declarada como teste real.
+- Fase 07: bundle Tauri `.app` macOS passou após integrar GitHub; artefato gerado com 18,00 MiB. O aviso de chunk JavaScript acima de 500 kB permanece.
