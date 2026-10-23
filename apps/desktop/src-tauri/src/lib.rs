@@ -4,7 +4,7 @@ use std::{
     io::{BufRead, BufReader, Read, Write},
     net::{SocketAddr, TcpStream},
     path::{Component, Path, PathBuf},
-    process::{Child, Command, Stdio},
+    process::{Child, ChildStdin, Command, Stdio},
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -35,6 +35,7 @@ pub struct ProcessSession {
 
 pub struct AgentSession {
     pub child: Arc<Mutex<Child>>,
+    pub stdin: Option<Arc<Mutex<Option<ChildStdin>>>>,
     pub project_path: String,
 }
 
@@ -565,23 +566,241 @@ fn claude_adapter() -> AgentAdapterInfo {
     )
 }
 
-fn claude_read_only_args(external_session_id: Option<&str>) -> Vec<String> {
+fn claude_args(sandbox: &str, external_session_id: Option<&str>) -> Vec<String> {
     let mut args = vec![
         "-p".to_string(),
         "--output-format".to_string(),
         "stream-json".to_string(),
         "--verbose".to_string(),
-        "--permission-mode".to_string(),
-        "plan".to_string(),
-        "--permission-prompts".to_string(),
-        "none".to_string(),
-        "--tools".to_string(),
-        "Read,Glob,Grep".to_string(),
     ];
+    if sandbox == "workspace-write" {
+        args.extend([
+            "--input-format".to_string(),
+            "stream-json".to_string(),
+            "--permission-mode".to_string(),
+            "manual".to_string(),
+            "--permission-prompts".to_string(),
+            "host".to_string(),
+            "--permission-prompt-tool".to_string(),
+            "stdio".to_string(),
+            "--restricted".to_string(),
+            "--tools".to_string(),
+            "Read,Glob,Grep,Edit,Write".to_string(),
+            "--allowedTools".to_string(),
+            "Read,Glob,Grep".to_string(),
+        ]);
+    } else {
+        args.extend([
+            "--permission-mode".to_string(),
+            "plan".to_string(),
+            "--permission-prompts".to_string(),
+            "none".to_string(),
+            "--tools".to_string(),
+            "Read,Glob,Grep".to_string(),
+        ]);
+    }
     if let Some(external_session_id) = external_session_id {
         args.extend(["--resume".to_string(), external_session_id.to_string()]);
     }
     args
+}
+
+fn claude_user_message(prompt: &str) -> serde_json::Value {
+    serde_json::json!({
+        "type": "user",
+        "message": {
+            "role": "user",
+            "content": [{ "type": "text", "text": prompt }]
+        },
+        "parent_tool_use_id": null
+    })
+}
+
+fn claude_permission_response(
+    request_id: &str,
+    allowed: bool,
+    message: Option<&str>,
+) -> serde_json::Value {
+    let response = if allowed {
+        serde_json::json!({ "behavior": "allow" })
+    } else {
+        serde_json::json!({
+            "behavior": "deny",
+            "message": message.unwrap_or("Permissão negada pelo usuário.")
+        })
+    };
+    serde_json::json!({
+        "type": "control_response",
+        "response": {
+            "subtype": "success",
+            "request_id": request_id,
+            "response": response
+        }
+    })
+}
+
+fn write_claude_input(
+    stdin: &Arc<Mutex<Option<ChildStdin>>>,
+    message: &serde_json::Value,
+) -> Result<(), AppError> {
+    let mut stdin = stdin
+        .lock()
+        .map_err(|_| AppError::Terminal("stdin do Claude Code indisponível".into()))?;
+    let stdin = stdin
+        .as_mut()
+        .ok_or_else(|| AppError::Terminal("stdin do Claude Code já foi encerrado".into()))?;
+    writeln!(stdin, "{}", serde_json::to_string(message)?)?;
+    stdin.flush()?;
+    Ok(())
+}
+
+fn claude_tool_target(
+    project_path: &str,
+    tool_name: &str,
+    input: &serde_json::Value,
+) -> Result<String, AppError> {
+    if !matches!(tool_name, "Edit" | "Write") {
+        return Err(AppError::Permission(format!(
+            "a ferramenta {tool_name} não está habilitada para o Claude Code"
+        )));
+    }
+    let file_path = input
+        .get("file_path")
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(|| AppError::Permission("pedido de escrita sem file_path válido".into()))?;
+    let root = project_root(project_path)?;
+    let requested = Path::new(file_path);
+    let candidate = if requested.is_absolute() {
+        requested.to_path_buf()
+    } else {
+        root.join(requested)
+    };
+    let resolved = if candidate.exists() {
+        fs::canonicalize(&candidate)?
+    } else {
+        let parent = candidate
+            .parent()
+            .ok_or_else(|| AppError::InvalidProjectPath(file_path.to_string()))?;
+        fs::canonicalize(parent)?.join(
+            candidate
+                .file_name()
+                .ok_or_else(|| AppError::InvalidProjectPath(file_path.to_string()))?,
+        )
+    };
+    if !resolved.starts_with(&root) {
+        return Err(AppError::Permission(
+            "o Claude Code tentou escrever fora do projeto".into(),
+        ));
+    }
+    Ok(resolved
+        .strip_prefix(&root)
+        .unwrap_or(&resolved)
+        .to_string_lossy()
+        .into_owned())
+}
+
+async fn handle_claude_permission_request(
+    app: &AppHandle,
+    database: &SqlitePool,
+    session_id: &str,
+    project_path: &str,
+    stdin: &Arc<Mutex<Option<ChildStdin>>>,
+    event: &serde_json::Value,
+) -> Result<(), AppError> {
+    let request = event.get("request").filter(|request| {
+        request.get("subtype").and_then(serde_json::Value::as_str) == Some("can_use_tool")
+    });
+    let Some(request) = request else {
+        return Ok(());
+    };
+    let request_id = event
+        .get("request_id")
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(|| AppError::Permission("pedido do Claude sem request_id".into()))?;
+    let tool_name = request
+        .get("tool_name")
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(|| AppError::Permission("pedido do Claude sem tool_name".into()))?;
+    let input = request
+        .get("input")
+        .cloned()
+        .unwrap_or_else(|| serde_json::json!({}));
+    let tool_use_id = request
+        .get("tool_use_id")
+        .and_then(serde_json::Value::as_str);
+
+    let target = match claude_tool_target(project_path, tool_name, &input) {
+        Ok(target) => target,
+        Err(error) => {
+            let reason = error.to_string();
+            write_claude_input(
+                stdin,
+                &claude_permission_response(request_id, false, Some(&reason)),
+            )?;
+            audit_agent_operation(
+                database,
+                project_path,
+                session_id,
+                "claude.tool.authorize",
+                tool_name,
+                "denied",
+                serde_json::json!({ "requestId": request_id, "reason": reason }),
+            )
+            .await;
+            return Ok(());
+        }
+    };
+
+    let exists = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM claude_permission_requests WHERE request_id = ?",
+    )
+    .bind(request_id)
+    .fetch_one(database)
+    .await?
+        > 0;
+    if exists {
+        return Ok(());
+    }
+
+    let approval_id = Uuid::new_v4().to_string();
+    let now = Utc::now().to_rfc3339();
+    let mut transaction = database.begin().await?;
+    sqlx::query("INSERT INTO approvals (id, project_path, session_id, action, target, reason, status, requested_at) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)")
+        .bind(&approval_id)
+        .bind(project_path)
+        .bind(session_id)
+        .bind(format!("claude.tool.{tool_name}"))
+        .bind(&target)
+        .bind(format!("Claude Code solicitou {tool_name} em {target}."))
+        .bind(&now)
+        .execute(&mut *transaction)
+        .await?;
+    sqlx::query("INSERT INTO claude_permission_requests (approval_id, session_id, request_id, tool_use_id, tool_name, tool_input, status, created_at) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)")
+        .bind(&approval_id)
+        .bind(session_id)
+        .bind(request_id)
+        .bind(tool_use_id)
+        .bind(tool_name)
+        .bind(serde_json::to_string(&input)?)
+        .bind(&now)
+        .execute(&mut *transaction)
+        .await?;
+    transaction.commit().await?;
+    audit_agent_operation(
+        database,
+        project_path,
+        session_id,
+        "claude.tool.authorize",
+        &target,
+        "approval-required",
+        serde_json::json!({ "approvalId": approval_id, "requestId": request_id, "tool": tool_name }),
+    )
+    .await;
+    let _ = app.emit(
+        "approval-requested",
+        serde_json::json!({ "approvalId": approval_id, "sessionId": session_id }),
+    );
+    Ok(())
 }
 
 fn agent_external_session_id(event: &serde_json::Value) -> Option<String> {
@@ -709,6 +928,8 @@ fn spawn_agent_output_reader(
     app: AppHandle,
     database: SqlitePool,
     session_id: String,
+    project_path: String,
+    stdin: Option<Arc<Mutex<Option<ChildStdin>>>>,
     stdout: impl Read + Send + 'static,
 ) {
     std::thread::spawn(move || {
@@ -716,12 +937,37 @@ fn spawn_agent_output_reader(
             let Ok(line) = line else { break };
             let event = serde_json::from_str::<serde_json::Value>(&line)
                 .unwrap_or_else(|_| serde_json::json!({ "type": "raw", "text": line }));
+            let terminal_event =
+                event.get("type").and_then(serde_json::Value::as_str) == Some("result");
             let database = database.clone();
             let app = app.clone();
             let session_id = session_id.clone();
+            let project_path = project_path.clone();
+            let stdin = stdin.clone();
             tauri::async_runtime::spawn(async move {
+                if let Some(stdin) = &stdin {
+                    if let Err(error) = handle_claude_permission_request(
+                        &app,
+                        &database,
+                        &session_id,
+                        &project_path,
+                        stdin,
+                        &event,
+                    )
+                    .await
+                    {
+                        tracing::warn!(%error, session_id = %session_id, "falha ao mediar permissão do Claude");
+                    }
+                }
                 if let Err(error) = persist_agent_event(&app, &database, &session_id, event).await {
                     tracing::warn!(%error, session_id = %session_id, "falha ao persistir evento do agente");
+                }
+                if terminal_event {
+                    if let Some(stdin) = &stdin {
+                        if let Ok(mut stdin) = stdin.lock() {
+                            stdin.take();
+                        }
+                    }
                 }
             });
         }
@@ -862,11 +1108,6 @@ async fn start_agent_session(
             adapter.display_name
         )));
     }
-    if adapter.id == "claude" && sandbox != "read-only" {
-        return Err(AppError::Permission(
-            "Claude Code está disponível somente em modo read-only até o host de permissões do runtime estar integrado".into(),
-        ));
-    }
     let prompt = prompt.trim();
     if prompt.is_empty() || prompt.len() > 50_000 {
         return Err(AppError::Terminal("o prompt do agente é inválido".into()));
@@ -893,12 +1134,14 @@ async fn start_agent_session(
             "--skip-git-repo-check",
         ]);
     } else {
-        command.args(claude_read_only_args(None));
+        command.args(claude_args(sandbox, None));
     }
-    command
-        .arg(prompt)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+    if adapter.id == "claude" && sandbox == "workspace-write" {
+        command.stdin(Stdio::piped());
+    } else {
+        command.arg(prompt);
+    }
+    command.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = command.spawn().map_err(|error| {
         AppError::Terminal(format!("não foi possível iniciar o Codex: {error}"))
     })?;
@@ -910,6 +1153,13 @@ async fn start_agent_session(
         .stderr
         .take()
         .ok_or_else(|| AppError::Terminal("stderr do agente indisponível".into()))?;
+    let stdin = child
+        .stdin
+        .take()
+        .map(|stdin| Arc::new(Mutex::new(Some(stdin))));
+    if let Some(stdin) = &stdin {
+        write_claude_input(stdin, &claude_user_message(prompt))?;
+    }
     let now = Utc::now().to_rfc3339();
     sqlx::query("INSERT INTO agent_sessions (id, agent_id, project_path, cwd, status, sandbox, created_at, started_at) VALUES (?, ?, ?, ?, 'running', ?, ?, ?)")
         .bind(&session_id)
@@ -930,10 +1180,18 @@ async fn start_agent_session(
             session_id.clone(),
             AgentSession {
                 child: child.clone(),
+                stdin: stdin.clone(),
                 project_path: project_path.clone(),
             },
         );
-    spawn_agent_output_reader(app.clone(), database.clone(), session_id.clone(), stdout);
+    spawn_agent_output_reader(
+        app.clone(),
+        database.clone(),
+        session_id.clone(),
+        project_path,
+        stdin,
+        stdout,
+    );
     spawn_agent_stderr_reader(app.clone(), database.clone(), session_id.clone(), stderr);
     spawn_agent_exit_watcher(
         app,
@@ -989,11 +1247,6 @@ async fn resume_agent_runtime(
             ))
         }
     };
-    if adapter.id == "claude" && sandbox != "read-only" {
-        return Err(AppError::Permission(
-            "Claude Code está disponível somente em modo read-only até o host de permissões do runtime estar integrado".into(),
-        ));
-    }
     authorize_agent_sandbox(
         &database,
         &project_path,
@@ -1028,12 +1281,14 @@ async fn resume_agent_runtime(
             external_session_id.as_str(),
         ]);
     } else {
-        command.args(claude_read_only_args(Some(external_session_id.as_str())));
+        command.args(claude_args(sandbox, Some(external_session_id.as_str())));
     }
-    command
-        .arg(prompt)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+    if adapter.id == "claude" && sandbox == "workspace-write" {
+        command.stdin(Stdio::piped());
+    } else {
+        command.arg(prompt);
+    }
+    command.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = command.spawn().map_err(|error| {
         AppError::Terminal(format!("não foi possível retomar o Codex: {error}"))
     })?;
@@ -1045,6 +1300,13 @@ async fn resume_agent_runtime(
         .stderr
         .take()
         .ok_or_else(|| AppError::Terminal("stderr do agente indisponível".into()))?;
+    let stdin = child
+        .stdin
+        .take()
+        .map(|stdin| Arc::new(Mutex::new(Some(stdin))));
+    if let Some(stdin) = &stdin {
+        write_claude_input(stdin, &claude_user_message(prompt))?;
+    }
     let now = Utc::now().to_rfc3339();
     sqlx::query("UPDATE agent_sessions SET status = 'running', sandbox = ?, started_at = ?, ended_at = NULL WHERE id = ?")
         .bind(sandbox)
@@ -1068,10 +1330,18 @@ async fn resume_agent_runtime(
             session_id.clone(),
             AgentSession {
                 child: child.clone(),
-                project_path,
+                stdin: stdin.clone(),
+                project_path: project_path.clone(),
             },
         );
-    spawn_agent_output_reader(app.clone(), database.clone(), session_id.clone(), stdout);
+    spawn_agent_output_reader(
+        app.clone(),
+        database.clone(),
+        session_id.clone(),
+        project_path,
+        stdin,
+        stdout,
+    );
     spawn_agent_stderr_reader(app.clone(), database.clone(), session_id.clone(), stderr);
     spawn_agent_exit_watcher(app, agents, session_id.clone(), child, database.clone());
     Ok(sqlx::query_as::<_, AgentSessionRecord>("SELECT id, agent_id, project_path, cwd, external_session_id, status, sandbox, created_at, started_at, ended_at FROM agent_sessions WHERE id = ?")
@@ -2085,13 +2355,56 @@ async fn resolve_approval(
     if approval.status != "pending" {
         return Err(AppError::Permission("aprovação já foi decidida".into()));
     }
+    let claude_request = sqlx::query_as::<_, (String, String, String)>(
+        "SELECT session_id, request_id, tool_name FROM claude_permission_requests WHERE approval_id = ? AND status = 'pending'",
+    )
+    .bind(&approval_id)
+    .fetch_optional(&database)
+    .await?;
+    let claude_stdin = if let Some((session_id, _, _)) = &claude_request {
+        let sessions = state.agents.lock().map_err(|_| {
+            AppError::Terminal("não foi possível acessar as sessões de agentes".into())
+        })?;
+        Some(
+            sessions
+                .get(session_id)
+                .and_then(|session| session.stdin.clone())
+                .ok_or_else(|| {
+                    AppError::Permission(
+                        "a sessão Claude encerrou antes da decisão; o pedido não pode mais ser respondido".into(),
+                    )
+                })?,
+        )
+    } else {
+        None
+    };
     let decided_at = Utc::now().to_rfc3339();
+    let mut transaction = database.begin().await?;
     sqlx::query("UPDATE approvals SET status = ?, decided_at = ?, decided_by = 'user' WHERE id = ? AND status = 'pending'")
         .bind(decision)
         .bind(&decided_at)
         .bind(&approval_id)
-        .execute(&database)
+        .execute(&mut *transaction)
         .await?;
+    if claude_request.is_some() {
+        sqlx::query("UPDATE claude_permission_requests SET status = ?, resolved_at = ? WHERE approval_id = ? AND status = 'pending'")
+            .bind(decision)
+            .bind(&decided_at)
+            .bind(&approval_id)
+            .execute(&mut *transaction)
+            .await?;
+    }
+    transaction.commit().await?;
+    if let (Some((_, request_id, _)), Some(stdin)) = (&claude_request, claude_stdin) {
+        write_claude_input(
+            &stdin,
+            &claude_permission_response(
+                request_id,
+                decision == "approved",
+                Some("Ferramenta negada pelo usuário no Workflow IDE."),
+            ),
+        )?;
+    }
     record_audit_event(
         &database,
         Some(&approval.project_path),
@@ -2100,7 +2413,10 @@ async fn resolve_approval(
         "permissions.approval.resolve",
         &approval.target,
         decision,
-        serde_json::json!({ "approvalId": approval_id }),
+        serde_json::json!({
+            "approvalId": approval_id,
+            "claudeTool": claude_request.as_ref().map(|request| request.2.as_str())
+        }),
     )
     .await?;
     Ok(sqlx::query_as::<_, ApprovalRecord>("SELECT id, project_path, session_id, action, target, reason, status, requested_at, decided_at, decided_by FROM approvals WHERE id = ?")
@@ -4010,8 +4326,8 @@ mod tests {
 
     #[test]
     fn restringe_ferramentas_das_sessoes_claude_read_only() {
-        let start = claude_read_only_args(None);
-        let resume = claude_read_only_args(Some("session-1"));
+        let start = claude_args("read-only", None);
+        let resume = claude_args("read-only", Some("session-1"));
 
         assert!(start
             .windows(2)
@@ -4023,6 +4339,50 @@ mod tests {
         assert!(resume
             .windows(2)
             .any(|pair| pair[0] == "--resume" && pair[1] == "session-1"));
+    }
+
+    #[test]
+    fn configura_host_de_permissoes_para_claude_workspace_write() {
+        let args = claude_args("workspace-write", None);
+
+        assert!(args
+            .windows(2)
+            .any(|pair| pair[0] == "--permission-prompts" && pair[1] == "host"));
+        assert!(args
+            .windows(2)
+            .any(|pair| pair[0] == "--permission-prompt-tool" && pair[1] == "stdio"));
+        assert!(args
+            .windows(2)
+            .any(|pair| pair[0] == "--tools" && pair[1] == "Read,Glob,Grep,Edit,Write"));
+        assert!(args.iter().any(|argument| argument == "--restricted"));
+        assert!(!args.iter().any(|argument| argument.contains("Bash")));
+    }
+
+    #[test]
+    fn valida_alvo_de_escrita_do_claude_no_projeto() {
+        let root = test_root("claude-permission-target");
+        fs::create_dir_all(root.join("src")).expect("criar projeto temporário");
+        let project_path = root.to_str().expect("caminho UTF-8");
+
+        let target = claude_tool_target(
+            project_path,
+            "Write",
+            &serde_json::json!({ "file_path": root.join("src/new.ts") }),
+        )
+        .expect("aceitar escrita interna");
+        assert_eq!(target, "src/new.ts");
+        assert!(claude_tool_target(
+            project_path,
+            "Write",
+            &serde_json::json!({ "file_path": root.join("../outside.ts") }),
+        )
+        .is_err());
+        assert!(claude_tool_target(
+            project_path,
+            "Bash",
+            &serde_json::json!({ "command": "touch unsafe" }),
+        )
+        .is_err());
     }
 
     #[test]
@@ -4065,7 +4425,7 @@ mod tests {
             .await
             .expect("aplicar migrations");
         let tables: Vec<String> = sqlx::query_scalar(
-            "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('agents', 'agent_messages', 'agent_sessions', 'projects', 'editor_states', 'terminals', 'git_worktrees', 'processes', 'permissions', 'approvals', 'audit_events', 'message_bus_messages', 'shared_context') ORDER BY name",
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('agents', 'agent_messages', 'agent_sessions', 'projects', 'editor_states', 'terminals', 'git_worktrees', 'processes', 'permissions', 'approvals', 'audit_events', 'message_bus_messages', 'shared_context', 'claude_permission_requests') ORDER BY name",
         )
         .fetch_all(&database)
         .await
@@ -4078,6 +4438,7 @@ mod tests {
                 "agents",
                 "approvals",
                 "audit_events",
+                "claude_permission_requests",
                 "editor_states",
                 "git_worktrees",
                 "message_bus_messages",

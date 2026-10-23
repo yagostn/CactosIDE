@@ -19,3 +19,7 @@ Nós e conexões organizam agentes, terminais, editores, notas, tarefas e contex
 ## ADR-005 — Adaptadores de agentes começam por CLIs oficiais
 
 O runtime detecta CLIs instalados e registra capacidades observáveis antes de criar sessões. O primeiro contrato usa os modos headless documentados por cada fornecedor: JSONL do Codex, `stream-json` do Claude Code e `stream-json` do Gemini CLI. A IDE não faz scraping de login, não extrai tokens de outros aplicativos e não trata detecção como autenticação.
+
+## ADR-006 — Permissões Claude mediadas pelo canal stdio
+
+Sessões Claude com escrita usam o protocolo bidirecional `stream-json` e o permission prompt `stdio`. Cada chamada `Edit` ou `Write` fica suspensa enquanto o backend valida o caminho, persiste a solicitação e aguarda decisão explícita. A aprovação vale somente para o `request_id` recebido; não habilita a ferramenta globalmente. `--restricted` adiciona confinamento no CLI e `Bash` permanece fora da lista de ferramentas.

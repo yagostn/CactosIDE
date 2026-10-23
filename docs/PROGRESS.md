@@ -48,11 +48,12 @@ Fase 09 — Adaptadores adicionais: em andamento. As fundações de terminal, ed
 - Testes de integração base para o runtime: todas as migrations são aplicadas em SQLite `:memory:` e o file watcher filtra diretórios gerados ou internos (`.git`, `node_modules` e `target`).
 - Agent Runtime inicial: backend detecta `codex`, `claude` e `gemini` via `--version`, expõe versão, fornecedor, protocolo e capacidades; painel Agents mostra o estado de cada CLI sem simular sessões.
 - Primeira sessão real de Codex: `codex exec --json` em modo `read-only`, eventos JSONL persistidos em `agent_messages`, estados em `agent_sessions`, streaming Tauri, retomada por `external_session_id` e cancelamento controlado pelo backend; o painel Agents inicia, retoma e acompanha a sessão.
-- Adaptador Claude Code real: `claude -p --output-format stream-json --verbose --permission-mode plan --permission-prompts none --tools Read,Glob,Grep` em `read-only`, com eventos JSONL, resposta final, persistência, cancelamento e retomada pelo mesmo `external_session_id`; a UI exige prompt explícito para retomar e bloqueia `workspace-write` até existir mediação de permissões do host.
+- Adaptador Claude Code real: sessões `read-only` usam `plan`, `--permission-prompts none` e `Read,Glob,Grep`; sessões `workspace-write` usam stream JSON bidirecional, `--permission-prompt-tool stdio`, modo restrito e ferramentas `Read,Glob,Grep,Edit,Write`. Pedidos `can_use_tool` de escrita são mediados pelo backend, persistidos por sessão e respondidos somente após decisão explícita na UI.
 - Permission Engine inicial: perfis `supervised`, `balanced` e `controlled`, escopo `workspace-write`, aprovações persistidas, auditoria e checagem Rust antes de iniciar ou retomar agentes; `danger-full-access` é rejeitado.
 - Fluxo visual de aprovação integrado ao painel Agents: o usuário pode solicitar escrita, decidir uma aprovação pendente e reutilizar o ID aprovado na próxima inicialização Codex.
 - Auditoria das operações da UI integrada ao backend para gravação de arquivos, processos, Git, worktrees e criação de pull requests, sem persistir conteúdo de arquivos, mensagens de commit ou comandos completos.
 - Ferramentas de agente `agent_write_file` e `agent_execute_command` com identidade de sessão, validação de sandbox, escopo do Permission Engine, aprovação vinculada ao alvo e execução real sem shell intermediário.
+- Migration `0010_claude_permissions.sql` vincula cada aprovação Claude ao `request_id`, `tool_use_id`, ferramenta e entrada originais; alvos fora do projeto e ferramentas não habilitadas são negados automaticamente. `Bash` permanece indisponível para o Claude.
 - Processos do Agent Runtime carregam `agent_session_id` no SQLite e nos contratos compartilhados, preservando a proveniência de processos iniciados por ferramentas.
 - Fundação do Message Bus e Context Manager: migration `0009_messaging_context.sql`, mensagens JSON com correlação/deduplicação/limites de entrega e contexto persistido por escopo com proveniência.
 - Painel Agents conectado ao Message Bus para selecionar sessões ativas, enfileirar mensagens `MESSAGE` e consultar o histórico persistido.
@@ -73,9 +74,9 @@ Fase 09 — Adaptadores adicionais: em andamento. As fundações de terminal, ed
 - Restauração de processos vivos ainda não implementada; sessões ativas são marcadas `interrupted` ao iniciar a IDE.
 - Fluxo de pull request ainda depende de um projeto com remote GitHub configurado; o repositório local atual não possui remote.
 - Reinício seguro reutiliza o comando persistido; processos são iniciados em grupo próprio no Unix e com grupo novo no Windows para permitir encerramento controlado da árvore.
-- PTY persistente, execução de escrita após aprovação, Gemini em sessão, gerenciamento avançado de processos, SSH, browser e workflow engine ainda não implementados. O Claude read-only está limitado a leitura e busca; o host de permissões para escrita, execução e prompts interativos ainda será integrado.
+- PTY persistente, Gemini em sessão, gerenciamento avançado de processos, SSH, browser e workflow engine ainda não implementados. A escrita mediada do Claude está implementada para `Edit` e `Write`; execução de shell pelo Claude continua bloqueada.
 - Fluxo manual do Git no `.app` ainda precisa ser demonstrado com um repositório temporário.
 
 ## Próxima tarefa
 
-Integrar o host de permissões e a política de prompt do Claude Code para retomadas seguras, mantendo a execução de escrita bloqueada até que aprovações sejam mediadas pelo backend.
+Validar pela janela Tauri o ciclo completo de escrita Claude em um projeto temporário e, depois, avançar para Gemini CLI e LSP.
