@@ -1,6 +1,6 @@
 # Progresso
 
-Atualizado em 2026-10-22.
+Atualizado em 2026-10-23.
 
 ## Estado atual
 
@@ -39,6 +39,8 @@ Fase 07 — Git e edição reativa: em andamento. As fundações de terminal e e
 - Git Manager inicial com branch, status porcelain, stage/unstage, diff staged/não staged e commit local.
 - Listagem de branches locais e troca segura com `git switch`, sem reset destrutivo.
 - Git Worktrees reais: listagem via `git worktree`, criação com branch própria, validação de caminhos e migration SQLite `0004_git_worktrees`.
+- Histórico recente de commits com hash, autor, data e assunto obtidos pelo Git CLI.
+- Identificação de arquivos em conflito pelo status porcelain (`U`, `AA` e `DD`) e revisão direcionada no editor/diff existente.
 - Ícone customizado e bundle `.app` macOS gerado com sucesso.
 - CI inicial para frontend e Rust.
 - Documentação inicial de arquitetura, decisões e continuidade.
@@ -50,10 +52,10 @@ Fase 07 — Git e edição reativa: em andamento. As fundações de terminal e e
 - Empacotamento `.dmg` falha no ambiente atual porque `hdiutil` retorna `Dispositivo não configurado`.
 - LSP ainda não implementado.
 - Restauração de processos vivos ainda não implementada; sessões ativas são marcadas `interrupted` ao iniciar a IDE.
-- Push, pull, GitHub e revisão visual de conflitos ainda não implementados.
+- Push, pull e GitHub ainda não implementados.
 - PTY persistente, gerenciamento avançado de processos, agentes, SSH, browser e workflow engine ainda não implementados.
 - Fluxo manual do Git no `.app` ainda precisa ser demonstrado com um repositório temporário.
 
 ## Próxima tarefa
 
-Adicionar histórico de commits e revisão visual de conflitos; depois iniciar o Process Manager.
+Iniciar o Process Manager para servidores locais, portas, logs e health checks.

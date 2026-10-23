@@ -28,6 +28,8 @@ Rust/Tauri
 - Operações Git começam no backend Rust, validam a raiz do projeto, usam `std::process::Command` com argumentos estruturados e não passam por shell; o frontend recebe status, diffs e resultado de commit através da ponte Tauri.
 - A troca de branch valida nomes no backend e usa `git switch`; operações destrutivas como `reset --hard` e `clean` não fazem parte do contrato.
 - Worktrees são criados e listados no backend com o Git CLI; o caminho pai precisa existir, o destino não pode existir e cada criação é registrada em `git_worktrees`.
+- O histórico de commits usa `git log` com formato delimitado e limita a consulta a 100 itens; repositórios sem commit retornam uma lista vazia.
+- Conflitos são derivados do status Git porcelain (`U`, `AA` e `DD`) no backend; a revisão usa o diff do arquivo e a edição Monaco já existente, mantendo a resolução sob ação explícita do usuário.
 - Persistência usa IDs estáveis, timestamps UTC e foreign keys.
 - O estado do editor é persistido por workspace em `editor_states`, com a lista JSON de arquivos abertos e o arquivo ativo; restauração acontece somente depois da migration e da carga do workspace.
 - O diff visual carrega a versão `HEAD` com Git e mantém a versão atual como editor modificável; arquivos sem versão em `HEAD` retornam erro explícito.

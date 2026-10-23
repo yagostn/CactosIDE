@@ -11,10 +11,11 @@ export type FileChangeEvent = { projectPath: string; paths: string[]; kind: stri
 export type EditorState = { openFiles: string[]; activeFile: string | null };
 export type TerminalInfo = { id: string; cwd: string; shell: string };
 export type TerminalRecord = { id: string; projectPath: string; cwd: string; shell: string; status: string; createdAt: string; endedAt: string | null };
-export type GitChange = { path: string; indexStatus: string; worktreeStatus: string };
+export type GitChange = { path: string; indexStatus: string; worktreeStatus: string; conflicted: boolean };
 export type GitStatus = { branch: string; changes: GitChange[] };
 export type GitBranch = { name: string; current: boolean };
 export type GitWorktree = { path: string; head: string; branch: string | null; bare: boolean };
+export type GitCommit = { hash: string; shortHash: string; subject: string; author: string; date: string };
 export type SearchResult = { path: string; line: number; column: number; preview: string };
 
 export async function initializeRuntime(): Promise<RuntimeInfo> {
@@ -117,6 +118,11 @@ export async function gitCheckout(projectPath: string, branch: string): Promise<
 export async function gitWorktrees(projectPath: string): Promise<GitWorktree[]> {
   if (!isTauriRuntime) return [];
   return invoke<GitWorktree[]>('git_worktrees', { projectPath });
+}
+
+export async function gitHistory(projectPath: string, limit = 30): Promise<GitCommit[]> {
+  if (!isTauriRuntime) return [];
+  return invoke<GitCommit[]>('git_history', { projectPath, limit });
 }
 
 export async function gitCreateWorktree(projectPath: string, path: string, branch: string): Promise<GitWorktree> {

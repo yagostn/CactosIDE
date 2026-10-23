@@ -15,3 +15,4 @@
 - Metadados de terminais persistidos em SQLite com histórico e estados de encerramento explícitos.
 - Branches locais listadas e troca via `git switch` no painel Git.
 - Git Worktrees reais com criação de branch própria e listagem no painel Git.
+- Histórico recente de commits e indicação de arquivos em conflito com abertura direcionada no editor/diff.

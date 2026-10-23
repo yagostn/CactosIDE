@@ -221,10 +221,21 @@ pub struct GitWorktree {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct GitCommit {
+    pub hash: String,
+    pub short_hash: String,
+    pub subject: String,
+    pub author: String,
+    pub date: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GitChange {
     pub path: String,
     pub index_status: String,
     pub worktree_status: String,
+    pub conflicted: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -783,10 +794,19 @@ fn parse_git_status(output: &str) -> GitStatus {
         .to_string();
     let changes = lines
         .filter(|line| line.len() >= 3)
-        .map(|line| GitChange {
-            path: line[3..].trim().to_string(),
-            index_status: line[0..1].to_string(),
-            worktree_status: line[1..2].to_string(),
+        .map(|line| {
+            let index_status = line[0..1].to_string();
+            let worktree_status = line[1..2].to_string();
+            let conflicted = index_status == "U"
+                || worktree_status == "U"
+                || (index_status == "A" && worktree_status == "A")
+                || (index_status == "D" && worktree_status == "D");
+            GitChange {
+                path: line[3..].trim().to_string(),
+                index_status,
+                worktree_status,
+                conflicted,
+            }
         })
         .collect();
     GitStatus { branch, changes }
@@ -874,6 +894,39 @@ fn parse_git_worktrees(output: &str) -> Vec<GitWorktree> {
 async fn git_worktrees(project_path: String) -> Result<Vec<GitWorktree>, AppError> {
     let output = run_git(&project_path, &["worktree", "list", "--porcelain"])?;
     Ok(parse_git_worktrees(&output))
+}
+
+fn parse_git_history(output: &str) -> Vec<GitCommit> {
+    output
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.splitn(5, '\t');
+            Some(GitCommit {
+                hash: fields.next()?.to_string(),
+                short_hash: fields.next()?.to_string(),
+                author: fields.next()?.to_string(),
+                date: fields.next()?.to_string(),
+                subject: fields.next()?.to_string(),
+            })
+        })
+        .collect()
+}
+
+#[tauri::command]
+async fn git_history(project_path: String, limit: u16) -> Result<Vec<GitCommit>, AppError> {
+    let limit = limit.clamp(1, 100).to_string();
+    let format = "--pretty=format:%H%x09%h%x09%an%x09%aI%x09%s";
+    let output = match run_git(&project_path, &["log", "-n", limit.as_str(), format]) {
+        Ok(output) => output,
+        Err(AppError::Git(message))
+            if message.contains("does not have any commits")
+                || message.contains("no commits yet") =>
+        {
+            return Ok(Vec::new());
+        }
+        Err(error) => return Err(error),
+    };
+    Ok(parse_git_history(&output))
 }
 
 fn worktree_target(project_path: &str, requested_path: &str) -> Result<PathBuf, AppError> {
@@ -1195,6 +1248,7 @@ pub fn run() {
             git_checkout,
             git_worktrees,
             git_create_worktree,
+            git_history,
             git_diff,
             git_show_file,
             git_stage,
@@ -1250,14 +1304,28 @@ mod tests {
 
     #[test]
     fn interpreta_status_porcelain_do_git() {
-        let status =
-            parse_git_status("## feature/git\n M src/lib.rs\nA  src/new.rs\n?? notas.md\n");
+        let status = parse_git_status(
+            "## feature/git\n M src/lib.rs\nA  src/new.rs\n?? notas.md\nUU conflito.rs\n",
+        );
         assert_eq!(status.branch, "feature/git");
-        assert_eq!(status.changes.len(), 3);
+        assert_eq!(status.changes.len(), 4);
         assert_eq!(status.changes[0].path, "src/lib.rs");
         assert_eq!(status.changes[0].worktree_status, "M");
         assert_eq!(status.changes[1].index_status, "A");
         assert_eq!(status.changes[2].path, "notas.md");
+        assert!(status.changes[3].conflicted);
+    }
+
+    #[test]
+    fn interpreta_historico_de_commits() {
+        let history = parse_git_history(
+            "0123456789012345678901234567890123456789\t0123456\tWorkflow IDE\t2026-10-23T12:00:00-03:00\tfeat: histórico\n",
+        );
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0].hash, "0123456789012345678901234567890123456789");
+        assert_eq!(history[0].short_hash, "0123456");
+        assert_eq!(history[0].subject, "feat: histórico");
+        assert_eq!(history[0].author, "Workflow IDE");
     }
 
     #[test]
@@ -1282,6 +1350,20 @@ mod tests {
         assert_eq!(initial.changes[0].path, "README.md");
         run_git(project_path, &["add", "--", "README.md"]).expect("adicionar arquivo");
         run_git(project_path, &["commit", "-m", "teste inicial"]).expect("criar commit");
+        let history = parse_git_history(
+            &run_git(
+                project_path,
+                &[
+                    "log",
+                    "-n",
+                    "10",
+                    "--pretty=format:%H%x09%h%x09%an%x09%aI%x09%s",
+                ],
+            )
+            .expect("consultar histórico"),
+        );
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0].subject, "teste inicial");
         assert_eq!(
             run_git(project_path, &["show", "HEAD:README.md"]).unwrap(),
             "# teste\n"

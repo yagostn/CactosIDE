@@ -36,3 +36,5 @@
 - Fase 07: `cargo test` passou com 6 testes e bundle Tauri `.app` passou após integrar metadados de terminal; artefato gerado com 17,31 MiB.
 - Fase 07: branches locais e `git switch` passaram em TypeScript, ESLint, 2 testes Vitest e Rust; bundle `.app` macOS gerado com 17,34 MiB.
 - Fase 07: migration `0004_git_worktrees.sql` aplicada em SQLite `:memory:`; criação, listagem e remoção de worktree em repositório temporário passaram; bundle `.app` gerado com 17,43 MiB.
+- Fase 07: histórico de commits foi validado por parsing e integração em repositório temporário; estados de conflito `UU` são identificados e encaminhados para revisão no editor/diff; `cargo fmt --check`, `cargo check`, Clippy e 7 testes Rust passaram.
+- Fase 07: TypeScript via build, ESLint, 2 testes Vitest e bundle Tauri `.app` passaram após integrar histórico e revisão de conflitos; artefato gerado com 17,50 MiB. O aviso de chunk JavaScript acima de 500 kB permanece.
