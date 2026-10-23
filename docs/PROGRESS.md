@@ -44,6 +44,7 @@ Fase 07 — Git e edição reativa: em andamento. As fundações de terminal e e
 - Identificação de arquivos em conflito pelo status porcelain (`U`, `AA` e `DD`) e revisão direcionada no editor/diff existente.
 - Sincronização Git remota com estado upstream/ahead/behind, `fetch --all --prune`, `pull --ff-only` e `push origin branch` mediante ação explícita.
 - Integração GitHub via `gh` CLI oficial: detecção de instalação/autenticação, listagem de repositórios, listagem de pull requests e formulário de criação com confirmação.
+- Contratos compartilhados em `@workflow-ide/shared-types` para processos, Git e GitHub, com schemas Zod aplicados às respostas da ponte Tauri.
 - Ícone customizado e bundle `.app` macOS gerado com sucesso.
 - CI inicial para frontend e Rust.
 - Documentação inicial de arquitetura, decisões e continuidade.
@@ -62,4 +63,4 @@ Fase 07 — Git e edição reativa: em andamento. As fundações de terminal e e
 
 ## Próxima tarefa
 
-Validar criação de pull request em um repositório GitHub de teste e depois extrair contratos de comandos para o pacote compartilhado.
+Criar testes de integração para SQLite, file watcher, editor, busca, terminais, processos, worktrees e comandos Tauri.

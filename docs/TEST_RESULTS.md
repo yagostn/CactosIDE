@@ -47,3 +47,5 @@
 - Fase 07: bundle Tauri `.app` macOS passou após integrar sincronização remota; artefato gerado com 17,88 MiB. O aviso de chunk JavaScript acima de 500 kB permanece.
 - Fase 07: `gh` versão `2.101.0` detectado e autenticado pelo keyring; `gh repo list` real retornou repositório, enquanto `gh pr list` confirmou que o projeto local atual não possui remote. A integração foi compilada, mas criação de PR ainda não foi declarada como teste real.
 - Fase 07: bundle Tauri `.app` macOS passou após integrar GitHub; artefato gerado com 18,00 MiB. O aviso de chunk JavaScript acima de 500 kB permanece.
+- Fase 07: `@workflow-ide/shared-types` passou a exportar schemas Zod; frontend passou com ESLint, 5 testes Vitest e build TypeScript. A inclusão dos schemas aumentou o bundle e gerou avisos de comentários PURE removidos pelo Rollup.
+- Fase 07: bundle Tauri `.app` macOS passou após integrar os contratos Zod; artefato gerado com 18,03 MiB.

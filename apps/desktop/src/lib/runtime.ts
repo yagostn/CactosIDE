@@ -1,4 +1,6 @@
-import type { Project, Workspace, WorkspacePanel } from '@workflow-ide/shared-types';
+import type { GitBranch, GitCommit, GitHubAuthStatus, GitHubPullRequest, GitHubRepository, GitStatus, GitWorktree, ProcessRecord, Project, TerminalRecord, Workspace, WorkspacePanel } from '@workflow-ide/shared-types';
+export type { GitBranch, GitChange, GitCommit, GitHubAuthStatus, GitHubPullRequest, GitHubRepository, GitStatus, GitWorktree, ProcessRecord, TerminalRecord } from '@workflow-ide/shared-types';
+import { gitBranchSchema, gitCommitSchema, githubAuthStatusSchema, githubPullRequestSchema, githubRepositorySchema, gitStatusSchema, gitWorktreeSchema, processRecordSchema, terminalRecordSchema } from '@workflow-ide/shared-types';
 import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
 
@@ -10,16 +12,6 @@ export type FileContent = { relativePath: string; content: string };
 export type FileChangeEvent = { projectPath: string; paths: string[]; kind: string };
 export type EditorState = { openFiles: string[]; activeFile: string | null };
 export type TerminalInfo = { id: string; cwd: string; shell: string };
-export type TerminalRecord = { id: string; projectPath: string; cwd: string; shell: string; status: string; createdAt: string; endedAt: string | null };
-export type ProcessRecord = { id: string; projectPath: string; cwd: string; command: string; status: string; pid: number | null; detectedPort: number | null; createdAt: string; endedAt: string | null };
-export type GitChange = { path: string; indexStatus: string; worktreeStatus: string; conflicted: boolean };
-export type GitStatus = { branch: string; upstream: string | null; ahead: number; behind: number; changes: GitChange[] };
-export type GitBranch = { name: string; current: boolean };
-export type GitWorktree = { path: string; head: string; branch: string | null; bare: boolean };
-export type GitCommit = { hash: string; shortHash: string; subject: string; author: string; date: string };
-export type GitHubAuthStatus = { installed: boolean; authenticated: boolean; user: string | null };
-export type GitHubRepository = { name: string; nameWithOwner: string; description: string | null; isPrivate: boolean; url: string };
-export type GitHubPullRequest = { number: number; title: string; state: string; url: string; headRefName: string; baseRefName: string; author: { login: string } | null };
 export type SearchResult = { path: string; line: number; column: number; preview: string };
 
 export async function initializeRuntime(): Promise<RuntimeInfo> {
@@ -101,12 +93,12 @@ export async function terminateTerminal(sessionId: string): Promise<void> {
 
 export async function listTerminals(projectPath: string): Promise<TerminalRecord[]> {
   if (!isTauriRuntime) return [];
-  return invoke<TerminalRecord[]>('list_terminals', { projectPath });
+  return terminalRecordSchema.array().parse(await invoke<unknown[]>('list_terminals', { projectPath }));
 }
 
 export async function startProcess(projectPath: string, command: string): Promise<ProcessRecord> {
   if (!isTauriRuntime) return { id: crypto.randomUUID(), projectPath, cwd: projectPath, command, status: 'running', pid: null, detectedPort: null, createdAt: new Date().toISOString(), endedAt: null };
-  return invoke<ProcessRecord>('start_process', { projectPath, command });
+  return processRecordSchema.parse(await invoke<unknown>('start_process', { projectPath, command }));
 }
 
 export async function stopProcess(projectPath: string, processId: string): Promise<void> {
@@ -116,12 +108,12 @@ export async function stopProcess(projectPath: string, processId: string): Promi
 
 export async function restartProcess(projectPath: string, processId: string): Promise<ProcessRecord> {
   if (!isTauriRuntime) return { id: crypto.randomUUID(), projectPath, cwd: projectPath, command: '', status: 'running', pid: null, detectedPort: null, createdAt: new Date().toISOString(), endedAt: null };
-  return invoke<ProcessRecord>('restart_process', { projectPath, processId });
+  return processRecordSchema.parse(await invoke<unknown>('restart_process', { projectPath, processId }));
 }
 
 export async function listProcesses(projectPath: string): Promise<ProcessRecord[]> {
   if (!isTauriRuntime) return [];
-  return invoke<ProcessRecord[]>('list_processes', { projectPath });
+  return processRecordSchema.array().parse(await invoke<unknown[]>('list_processes', { projectPath }));
 }
 
 export async function checkProcessHealth(projectPath: string, port: number): Promise<boolean> {
@@ -131,12 +123,12 @@ export async function checkProcessHealth(projectPath: string, port: number): Pro
 
 export async function gitStatus(projectPath: string): Promise<GitStatus> {
   if (!isTauriRuntime) return { branch: 'browser', upstream: null, ahead: 0, behind: 0, changes: [] };
-  return invoke<GitStatus>('git_status', { projectPath });
+  return gitStatusSchema.parse(await invoke<unknown>('git_status', { projectPath }));
 }
 
 export async function gitBranches(projectPath: string): Promise<GitBranch[]> {
   if (!isTauriRuntime) return [];
-  return invoke<GitBranch[]>('git_branches', { projectPath });
+  return gitBranchSchema.array().parse(await invoke<unknown[]>('git_branches', { projectPath }));
 }
 
 export async function gitCheckout(projectPath: string, branch: string): Promise<string> {
@@ -161,32 +153,32 @@ export async function gitPush(projectPath: string): Promise<string> {
 
 export async function gitWorktrees(projectPath: string): Promise<GitWorktree[]> {
   if (!isTauriRuntime) return [];
-  return invoke<GitWorktree[]>('git_worktrees', { projectPath });
+  return gitWorktreeSchema.array().parse(await invoke<unknown[]>('git_worktrees', { projectPath }));
 }
 
 export async function gitHistory(projectPath: string, limit = 30): Promise<GitCommit[]> {
   if (!isTauriRuntime) return [];
-  return invoke<GitCommit[]>('git_history', { projectPath, limit });
+  return gitCommitSchema.array().parse(await invoke<unknown[]>('git_history', { projectPath, limit }));
 }
 
 export async function githubAuthStatus(projectPath: string): Promise<GitHubAuthStatus> {
   if (!isTauriRuntime) return { installed: false, authenticated: false, user: null };
-  return invoke<GitHubAuthStatus>('github_auth_status', { projectPath });
+  return githubAuthStatusSchema.parse(await invoke<unknown>('github_auth_status', { projectPath }));
 }
 
 export async function githubRepositories(projectPath: string): Promise<GitHubRepository[]> {
   if (!isTauriRuntime) return [];
-  return invoke<GitHubRepository[]>('github_repositories', { projectPath });
+  return githubRepositorySchema.array().parse(await invoke<unknown[]>('github_repositories', { projectPath }));
 }
 
 export async function githubPullRequests(projectPath: string): Promise<GitHubPullRequest[]> {
   if (!isTauriRuntime) return [];
-  return invoke<GitHubPullRequest[]>('github_pull_requests', { projectPath });
+  return githubPullRequestSchema.array().parse(await invoke<unknown[]>('github_pull_requests', { projectPath }));
 }
 
 export async function githubCreatePullRequest(projectPath: string, title: string, body: string, base: string, head: string): Promise<GitHubPullRequest> {
   if (!isTauriRuntime) return { number: 0, title, state: 'DRAFT', url: '', headRefName: head, baseRefName: base, author: null };
-  return invoke<GitHubPullRequest>('github_create_pull_request', { projectPath, title, body, base, head });
+  return githubPullRequestSchema.parse(await invoke<unknown>('github_create_pull_request', { projectPath, title, body, base, head }));
 }
 
 export async function gitCreateWorktree(projectPath: string, path: string, branch: string): Promise<GitWorktree> {
