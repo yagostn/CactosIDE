@@ -25,3 +25,4 @@
 - Registry inicial de adaptadores de agentes com detecção real de Codex, Claude Code e Gemini CLI, capacidades declaradas e painel Agents.
 - Primeira sessão Codex em modo `read-only`, com streaming JSONL, eventos persistidos, estado de sessão e cancelamento pelo backend.
 - Retomada de sessões Codex por identificador externo, com registro persistente das mensagens do usuário.
+- Permission Engine inicial com perfis por projeto, escopo controlado de escrita, aprovações persistidas e auditoria.

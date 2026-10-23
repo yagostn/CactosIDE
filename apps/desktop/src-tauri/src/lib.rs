@@ -71,6 +71,8 @@ pub enum AppError {
     Git(String),
     #[error("erro de file watcher: {0}")]
     Watcher(String),
+    #[error("permissão negada: {0}")]
+    Permission(String),
 }
 
 impl Serialize for AppError {
@@ -353,13 +355,63 @@ pub struct AgentEvent {
     pub raw_event: serde_json::Value,
 }
 
+#[derive(Debug, Clone, Serialize, FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct PermissionPolicy {
+    pub project_path: String,
+    pub profile: String,
+    pub scopes: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct ApprovalRecord {
+    pub id: String,
+    pub project_path: String,
+    pub session_id: Option<String>,
+    pub action: String,
+    pub target: String,
+    pub reason: String,
+    pub status: String,
+    pub requested_at: String,
+    pub decided_at: Option<String>,
+    pub decided_by: Option<String>,
+}
+
+const PERMISSION_PROFILES: [&str; 3] = ["supervised", "balanced", "controlled"];
+
+fn validate_permission_profile(profile: &str) -> Result<&str, AppError> {
+    let profile = profile.trim();
+    if PERMISSION_PROFILES.contains(&profile) {
+        Ok(profile)
+    } else {
+        Err(AppError::Permission("perfil de permissão inválido".into()))
+    }
+}
+
+fn validate_permission_scope(scope: &str) -> Result<&str, AppError> {
+    match scope.trim() {
+        "workspace-write" | "execute-command" | "install-dependencies" | "git-write" => {
+            Ok(scope.trim())
+        }
+        _ => Err(AppError::Permission("escopo de permissão inválido".into())),
+    }
+}
+
+fn scope_is_authorized(scopes: &str, requested: &str) -> bool {
+    serde_json::from_str::<Vec<String>>(scopes)
+        .map(|values| values.iter().any(|value| value == requested))
+        .unwrap_or(false)
+}
+
 fn validate_agent_sandbox(sandbox: &str) -> Result<&str, AppError> {
     match sandbox.trim() {
-        "read-only" => Ok("read-only"),
-        "workspace-write" | "danger-full-access" => Err(AppError::Terminal(
-            "sessões de agente com escrita ainda exigem o Permission Engine".into(),
+        "read-only" | "workspace-write" => Ok(sandbox.trim()),
+        "danger-full-access" => Err(AppError::Permission(
+            "danger-full-access não é permitido pelo runtime".into(),
         )),
-        _ => Err(AppError::Terminal(
+        _ => Err(AppError::Permission(
             "modo de sandbox de agente inválido".into(),
         )),
     }
@@ -643,6 +695,7 @@ async fn start_agent_session(
     project_path: String,
     prompt: String,
     sandbox: String,
+    approval_id: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<AgentSessionRecord, AppError> {
     let root = project_root(&project_path)?;
@@ -673,6 +726,15 @@ async fn start_agent_session(
         return Err(AppError::Terminal("o prompt do agente é inválido".into()));
     }
     let database = pool(&state)?;
+    let session_id = Uuid::new_v4().to_string();
+    authorize_agent_sandbox(
+        &database,
+        &project_path,
+        &session_id,
+        sandbox,
+        approval_id.as_deref(),
+    )
+    .await?;
     ensure_agent_record(&database, &adapter).await?;
     let mut command = Command::new(&adapter.executable);
     command
@@ -698,7 +760,6 @@ async fn start_agent_session(
         .stderr
         .take()
         .ok_or_else(|| AppError::Terminal("stderr do agente indisponível".into()))?;
-    let session_id = Uuid::new_v4().to_string();
     let now = Utc::now().to_rfc3339();
     sqlx::query("INSERT INTO agent_sessions (id, agent_id, project_path, cwd, status, sandbox, created_at, started_at) VALUES (?, ?, ?, ?, 'running', ?, ?, ?)")
         .bind(&session_id)
@@ -744,6 +805,7 @@ async fn resume_agent_session(
     session_id: String,
     prompt: String,
     sandbox: String,
+    approval_id: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<AgentSessionRecord, AppError> {
     let root = project_root(&project_path)?;
@@ -767,6 +829,14 @@ async fn resume_agent_session(
             "o adaptador desta sessão ainda não possui retomada implementada".into(),
         ));
     }
+    authorize_agent_sandbox(
+        &database,
+        &project_path,
+        &session_id,
+        sandbox,
+        approval_id.as_deref(),
+    )
+    .await?;
     if state
         .agents
         .lock()
@@ -957,6 +1027,278 @@ fn pool(state: &State<'_, AppState>) -> Result<SqlitePool, AppError> {
         .map_err(|_| AppError::RuntimeNotInitialized)?
         .clone()
         .ok_or(AppError::RuntimeNotInitialized)
+}
+
+async fn load_permission_policy(
+    database: &SqlitePool,
+    project_path: &str,
+) -> Result<PermissionPolicy, AppError> {
+    Ok(sqlx::query_as::<_, PermissionPolicy>(
+        "SELECT project_path, profile, scopes, updated_at FROM permissions WHERE project_path = ?",
+    )
+    .bind(project_path)
+    .fetch_optional(database)
+    .await?
+    .unwrap_or(PermissionPolicy {
+        project_path: project_path.to_string(),
+        profile: "balanced".into(),
+        scopes: "[]".into(),
+        updated_at: Utc::now().to_rfc3339(),
+    }))
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn record_audit_event(
+    database: &SqlitePool,
+    project_path: Option<&str>,
+    actor_type: &str,
+    actor_id: Option<&str>,
+    action: &str,
+    target: &str,
+    outcome: &str,
+    details: serde_json::Value,
+) -> Result<(), AppError> {
+    sqlx::query("INSERT INTO audit_events (id, project_path, actor_type, actor_id, action, target, outcome, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        .bind(Uuid::new_v4().to_string())
+        .bind(project_path)
+        .bind(actor_type)
+        .bind(actor_id)
+        .bind(action)
+        .bind(target)
+        .bind(outcome)
+        .bind(serde_json::to_string(&details)?)
+        .bind(Utc::now().to_rfc3339())
+        .execute(database)
+        .await?;
+    Ok(())
+}
+
+async fn authorize_agent_sandbox(
+    database: &SqlitePool,
+    project_path: &str,
+    session_id: &str,
+    sandbox: &str,
+    approval_id: Option<&str>,
+) -> Result<(), AppError> {
+    if sandbox == "read-only" {
+        record_audit_event(
+            database,
+            Some(project_path),
+            "agent",
+            Some(session_id),
+            "agent.session.start",
+            sandbox,
+            "allowed",
+            serde_json::json!({ "profile": "read-only" }),
+        )
+        .await?;
+        return Ok(());
+    }
+    let policy = load_permission_policy(database, project_path).await?;
+    if policy.profile == "controlled" && scope_is_authorized(&policy.scopes, "workspace-write") {
+        record_audit_event(
+            database,
+            Some(project_path),
+            "agent",
+            Some(session_id),
+            "agent.session.start",
+            sandbox,
+            "allowed",
+            serde_json::json!({ "profile": policy.profile, "scope": "workspace-write" }),
+        )
+        .await?;
+        return Ok(());
+    }
+    if let Some(approval_id) = approval_id {
+        let approved = sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*) FROM approvals WHERE id = ? AND project_path = ? AND action = 'agent.workspace-write' AND status = 'approved'",
+        )
+        .bind(approval_id)
+        .bind(project_path)
+        .fetch_one(database)
+        .await?
+            > 0;
+        if approved {
+            record_audit_event(
+                database,
+                Some(project_path),
+                "agent",
+                Some(session_id),
+                "agent.session.start",
+                sandbox,
+                "approved",
+                serde_json::json!({ "approvalId": approval_id }),
+            )
+            .await?;
+            return Ok(());
+        }
+    }
+    let approval_id = Uuid::new_v4().to_string();
+    sqlx::query("INSERT INTO approvals (id, project_path, session_id, action, target, reason, status, requested_at) VALUES (?, ?, ?, 'agent.workspace-write', ?, ?, 'pending', ?)")
+        .bind(&approval_id)
+        .bind(project_path)
+        .bind(session_id)
+        .bind(project_path)
+        .bind("O agente solicitou acesso de escrita no projeto.")
+        .bind(Utc::now().to_rfc3339())
+        .execute(database)
+        .await?;
+    record_audit_event(
+        database,
+        Some(project_path),
+        "agent",
+        Some(session_id),
+        "agent.session.start",
+        sandbox,
+        "approval-required",
+        serde_json::json!({ "approvalId": approval_id, "profile": policy.profile }),
+    )
+    .await?;
+    Err(AppError::Permission(format!(
+        "escrita exige aprovação; solicitação {approval_id} criada"
+    )))
+}
+
+#[tauri::command]
+async fn get_permission_policy(
+    project_path: String,
+    state: State<'_, AppState>,
+) -> Result<PermissionPolicy, AppError> {
+    let root = project_root(&project_path)?;
+    let database = pool(&state)?;
+    load_permission_policy(&database, root.to_string_lossy().as_ref()).await
+}
+
+#[tauri::command]
+async fn set_permission_profile(
+    project_path: String,
+    profile: String,
+    state: State<'_, AppState>,
+) -> Result<PermissionPolicy, AppError> {
+    let root = project_root(&project_path)?;
+    let profile = validate_permission_profile(&profile)?;
+    let project_path = root.to_string_lossy().into_owned();
+    let database = pool(&state)?;
+    let now = Utc::now().to_rfc3339();
+    sqlx::query("INSERT INTO permissions (id, project_path, profile, scopes, created_at, updated_at) VALUES (?, ?, ?, '[]', ?, ?) ON CONFLICT(project_path) DO UPDATE SET profile=excluded.profile, updated_at=excluded.updated_at")
+        .bind(Uuid::new_v4().to_string())
+        .bind(&project_path)
+        .bind(profile)
+        .bind(&now)
+        .bind(&now)
+        .execute(&database)
+        .await?;
+    record_audit_event(
+        &database,
+        Some(&project_path),
+        "user",
+        None,
+        "permissions.profile.set",
+        profile,
+        "allowed",
+        serde_json::json!({}),
+    )
+    .await?;
+    load_permission_policy(&database, &project_path).await
+}
+
+#[tauri::command]
+async fn set_permission_scope(
+    project_path: String,
+    scope: String,
+    enabled: bool,
+    state: State<'_, AppState>,
+) -> Result<PermissionPolicy, AppError> {
+    let root = project_root(&project_path)?;
+    let scope = validate_permission_scope(&scope)?;
+    let project_path = root.to_string_lossy().into_owned();
+    let database = pool(&state)?;
+    let current = load_permission_policy(&database, &project_path).await?;
+    let mut scopes = serde_json::from_str::<Vec<String>>(&current.scopes).unwrap_or_default();
+    if enabled && !scopes.iter().any(|value| value == scope) {
+        scopes.push(scope.to_string());
+    } else if !enabled {
+        scopes.retain(|value| value != scope);
+    }
+    let now = Utc::now().to_rfc3339();
+    sqlx::query("INSERT INTO permissions (id, project_path, profile, scopes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(project_path) DO UPDATE SET scopes=excluded.scopes, updated_at=excluded.updated_at")
+        .bind(Uuid::new_v4().to_string())
+        .bind(&project_path)
+        .bind(&current.profile)
+        .bind(serde_json::to_string(&scopes)?)
+        .bind(&now)
+        .bind(&now)
+        .execute(&database)
+        .await?;
+    record_audit_event(
+        &database,
+        Some(&project_path),
+        "user",
+        None,
+        "permissions.scope.set",
+        scope,
+        "allowed",
+        serde_json::json!({ "enabled": enabled }),
+    )
+    .await?;
+    load_permission_policy(&database, &project_path).await
+}
+
+#[tauri::command]
+async fn list_approvals(
+    project_path: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<ApprovalRecord>, AppError> {
+    let root = project_root(&project_path)?;
+    let database = pool(&state)?;
+    Ok(sqlx::query_as::<_, ApprovalRecord>("SELECT id, project_path, session_id, action, target, reason, status, requested_at, decided_at, decided_by FROM approvals WHERE project_path = ? ORDER BY requested_at DESC LIMIT 50")
+        .bind(root.to_string_lossy().as_ref())
+        .fetch_all(&database)
+        .await?)
+}
+
+#[tauri::command]
+async fn resolve_approval(
+    approval_id: String,
+    decision: String,
+    state: State<'_, AppState>,
+) -> Result<ApprovalRecord, AppError> {
+    let decision = match decision.trim() {
+        "approved" => "approved",
+        "denied" => "denied",
+        _ => return Err(AppError::Permission("decisão de aprovação inválida".into())),
+    };
+    let database = pool(&state)?;
+    let approval = sqlx::query_as::<_, ApprovalRecord>("SELECT id, project_path, session_id, action, target, reason, status, requested_at, decided_at, decided_by FROM approvals WHERE id = ?")
+        .bind(&approval_id)
+        .fetch_optional(&database)
+        .await?
+        .ok_or_else(|| AppError::Permission("aprovação não encontrada".into()))?;
+    if approval.status != "pending" {
+        return Err(AppError::Permission("aprovação já foi decidida".into()));
+    }
+    let decided_at = Utc::now().to_rfc3339();
+    sqlx::query("UPDATE approvals SET status = ?, decided_at = ?, decided_by = 'user' WHERE id = ? AND status = 'pending'")
+        .bind(decision)
+        .bind(&decided_at)
+        .bind(&approval_id)
+        .execute(&database)
+        .await?;
+    record_audit_event(
+        &database,
+        Some(&approval.project_path),
+        "user",
+        None,
+        "permissions.approval.resolve",
+        &approval.target,
+        decision,
+        serde_json::json!({ "approvalId": approval_id }),
+    )
+    .await?;
+    Ok(sqlx::query_as::<_, ApprovalRecord>("SELECT id, project_path, session_id, action, target, reason, status, requested_at, decided_at, decided_by FROM approvals WHERE id = ?")
+        .bind(approval_id)
+        .fetch_one(&database)
+        .await?)
 }
 
 #[tauri::command]
@@ -2468,6 +2810,11 @@ pub fn run() {
             git_commit,
             search_project,
             detect_agents,
+            get_permission_policy,
+            set_permission_profile,
+            set_permission_scope,
+            list_approvals,
+            resolve_approval,
             start_agent_session,
             resume_agent_session,
             list_agent_sessions,
@@ -2592,6 +2939,26 @@ mod tests {
         assert_eq!(adapter.protocol, "test protocol");
     }
 
+    #[test]
+    fn aplica_regras_basicas_do_permission_engine() {
+        assert_eq!(validate_permission_profile("balanced").unwrap(), "balanced");
+        assert!(validate_permission_profile("unknown").is_err());
+        assert_eq!(
+            validate_permission_scope("workspace-write").unwrap(),
+            "workspace-write"
+        );
+        assert!(scope_is_authorized(
+            "[\"workspace-write\"]",
+            "workspace-write"
+        ));
+        assert!(!scope_is_authorized("[]", "workspace-write"));
+        assert_eq!(
+            validate_agent_sandbox("workspace-write").unwrap(),
+            "workspace-write"
+        );
+        assert!(validate_agent_sandbox("danger-full-access").is_err());
+    }
+
     #[tokio::test]
     async fn aplica_todas_as_migrations_em_sqlite_em_memoria() {
         let database = SqlitePoolOptions::new()
@@ -2608,7 +2975,7 @@ mod tests {
             .await
             .expect("aplicar migrations");
         let tables: Vec<String> = sqlx::query_scalar(
-            "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('agents', 'agent_messages', 'agent_sessions', 'projects', 'editor_states', 'terminals', 'git_worktrees', 'processes') ORDER BY name",
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('agents', 'agent_messages', 'agent_sessions', 'projects', 'editor_states', 'terminals', 'git_worktrees', 'processes', 'permissions', 'approvals', 'audit_events') ORDER BY name",
         )
         .fetch_all(&database)
         .await
@@ -2619,8 +2986,11 @@ mod tests {
                 "agent_messages",
                 "agent_sessions",
                 "agents",
+                "approvals",
+                "audit_events",
                 "editor_states",
                 "git_worktrees",
+                "permissions",
                 "processes",
                 "projects",
                 "terminals"

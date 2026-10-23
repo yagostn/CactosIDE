@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { agentAdapterInfoSchema, gitStatusSchema, githubPullRequestSchema, processRecordSchema } from '@workflow-ide/shared-types';
+import { agentAdapterInfoSchema, approvalRecordSchema, gitStatusSchema, githubPullRequestSchema, permissionPolicySchema, processRecordSchema } from '@workflow-ide/shared-types';
 
 describe('contratos compartilhados do runtime', () => {
   it('aceita status Git com upstream e conflito', () => {
@@ -34,5 +34,11 @@ describe('contratos compartilhados do runtime', () => {
       protocol: 'codex exec --json (JSONL)',
     });
     expect(adapter.capabilities).toContain('streaming-events');
+  });
+
+  it('valida política e aprovação do Permission Engine', () => {
+    const policy = permissionPolicySchema.parse({ projectPath: '/tmp/project', profile: 'balanced', scopes: '[]', updatedAt: '2026-10-23T12:00:00Z' });
+    const approval = approvalRecordSchema.parse({ id: 'approval-1', projectPath: policy.projectPath, sessionId: null, action: 'agent.workspace-write', target: policy.projectPath, reason: 'escrita', status: 'pending', requestedAt: policy.updatedAt, decidedAt: null, decidedBy: null });
+    expect(approval.status).toBe('pending');
   });
 });

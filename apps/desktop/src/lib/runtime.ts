@@ -1,6 +1,6 @@
-import type { AgentAdapterInfo, AgentEvent, AgentSessionRecord, GitBranch, GitCommit, GitHubAuthStatus, GitHubPullRequest, GitHubRepository, GitStatus, GitWorktree, ProcessRecord, Project, TerminalRecord, Workspace, WorkspacePanel } from '@workflow-ide/shared-types';
-export type { AgentAdapterInfo, AgentEvent, AgentSessionRecord, GitBranch, GitChange, GitCommit, GitHubAuthStatus, GitHubPullRequest, GitHubRepository, GitStatus, GitWorktree, ProcessRecord, TerminalRecord } from '@workflow-ide/shared-types';
-import { agentAdapterInfoSchema, agentEventSchema, agentSessionRecordSchema, gitBranchSchema, gitCommitSchema, githubAuthStatusSchema, githubPullRequestSchema, githubRepositorySchema, gitStatusSchema, gitWorktreeSchema, processRecordSchema, terminalRecordSchema } from '@workflow-ide/shared-types';
+import type { AgentAdapterInfo, AgentEvent, AgentSessionRecord, ApprovalRecord, GitBranch, GitCommit, GitHubAuthStatus, GitHubPullRequest, GitHubRepository, GitStatus, GitWorktree, PermissionPolicy, ProcessRecord, Project, TerminalRecord, Workspace, WorkspacePanel } from '@workflow-ide/shared-types';
+export type { AgentAdapterInfo, AgentEvent, AgentSessionRecord, ApprovalRecord, GitBranch, GitChange, GitCommit, GitHubAuthStatus, GitHubPullRequest, GitHubRepository, GitStatus, GitWorktree, PermissionPolicy, ProcessRecord, TerminalRecord } from '@workflow-ide/shared-types';
+import { agentAdapterInfoSchema, agentEventSchema, agentSessionRecordSchema, approvalRecordSchema, gitBranchSchema, gitCommitSchema, githubAuthStatusSchema, githubPullRequestSchema, githubRepositorySchema, gitStatusSchema, gitWorktreeSchema, permissionPolicySchema, processRecordSchema, terminalRecordSchema } from '@workflow-ide/shared-types';
 import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
 
@@ -243,6 +243,31 @@ export async function stopAgentSession(projectPath: string, sessionId: string): 
 
 export function parseAgentEvent(value: unknown): AgentEvent {
   return agentEventSchema.parse(value);
+}
+
+export async function getPermissionPolicy(projectPath: string): Promise<PermissionPolicy> {
+  if (!isTauriRuntime) return { projectPath, profile: 'balanced', scopes: '[]', updatedAt: new Date().toISOString() };
+  return permissionPolicySchema.parse(await invoke<unknown>('get_permission_policy', { projectPath }));
+}
+
+export async function setPermissionProfile(projectPath: string, profile: PermissionPolicy['profile']): Promise<PermissionPolicy> {
+  if (!isTauriRuntime) return { projectPath, profile, scopes: '[]', updatedAt: new Date().toISOString() };
+  return permissionPolicySchema.parse(await invoke<unknown>('set_permission_profile', { projectPath, profile }));
+}
+
+export async function setPermissionScope(projectPath: string, scope: string, enabled: boolean): Promise<PermissionPolicy> {
+  if (!isTauriRuntime) return { projectPath, profile: 'balanced', scopes: enabled ? JSON.stringify([scope]) : '[]', updatedAt: new Date().toISOString() };
+  return permissionPolicySchema.parse(await invoke<unknown>('set_permission_scope', { projectPath, scope, enabled }));
+}
+
+export async function listApprovals(projectPath: string): Promise<ApprovalRecord[]> {
+  if (!isTauriRuntime) return [];
+  return approvalRecordSchema.array().parse(await invoke<unknown[]>('list_approvals', { projectPath }));
+}
+
+export async function resolveApproval(approvalId: string, decision: 'approved' | 'denied'): Promise<ApprovalRecord> {
+  if (!isTauriRuntime) throw new Error('Aprovações exigem a janela Tauri.');
+  return approvalRecordSchema.parse(await invoke<unknown>('resolve_approval', { approvalId, decision }));
 }
 
 export async function listWorkspacePanels(workspaceId: string): Promise<WorkspacePanel[]> {

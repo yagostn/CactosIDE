@@ -23,6 +23,16 @@
 .agents-toolbar { display: flex; align-items: center; justify-content: space-between; min-height: 38px; padding: 4px 10px; border-bottom: 1px solid var(--border); }
 .agents-toolbar .muted-text { margin: 0; }
 .agents-error { margin: 8px 10px 0; }
+.permission-panel { padding: 0 9px 9px; border-bottom: 1px solid var(--border); color: var(--muted); font-size: 10px; }
+.permission-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.permission-row select { height: 26px; padding: 0 6px; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 4px; outline: 0; font-size: 10px; }
+.permission-scope { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+.permission-scope input { accent-color: var(--accent-green); }
+.permission-help { margin: 7px 0 0; color: #727d88; font-size: 9px; line-height: 1.4; }
+.approval-card { display: grid; gap: 5px; margin-top: 8px; padding: 7px; border: 1px solid rgba(221,177,92,.35); border-radius: 5px; color: #d9bd7a; background: rgba(221,177,92,.06); }
+.approval-card span { color: var(--muted); line-height: 1.4; }
+.approval-card div { display: flex; justify-content: flex-end; gap: 5px; }
+.approval-card .primary-button, .approval-card .secondary-button { height: 24px; padding: 0 7px; font-size: 9px; }
 .agent-list { min-height: 0; flex: 1; overflow: auto; padding: 8px; }
 .agent-adapter { padding: 10px; border: 1px solid rgba(48,52,59,.8); border-radius: 6px; color: var(--muted); font-size: 10px; }
 .agent-adapter + .agent-adapter { margin-top: 7px; }

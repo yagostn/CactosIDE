@@ -4,7 +4,7 @@ Atualizado em 2026-10-23.
 
 ## Estado atual
 
-Fase 08 — Agent Runtime: fundação em andamento. As fundações de terminal, editor e Git continuam disponíveis; o registry inicial de adaptadores detecta CLIs locais e declara capacidades observáveis.
+Fase 08 — Agent Runtime e segurança: em andamento. As fundações de terminal, editor e Git continuam disponíveis; adaptadores locais, sessões Codex e o primeiro Permission Engine estão integrados.
 
 ## Implementado
 
@@ -48,6 +48,7 @@ Fase 08 — Agent Runtime: fundação em andamento. As fundações de terminal, 
 - Testes de integração base para o runtime: todas as migrations são aplicadas em SQLite `:memory:` e o file watcher filtra diretórios gerados ou internos (`.git`, `node_modules` e `target`).
 - Agent Runtime inicial: backend detecta `codex`, `claude` e `gemini` via `--version`, expõe versão, fornecedor, protocolo e capacidades; painel Agents mostra o estado de cada CLI sem simular sessões.
 - Primeira sessão real de Codex: `codex exec --json` em modo `read-only`, eventos JSONL persistidos em `agent_messages`, estados em `agent_sessions`, streaming Tauri, retomada por `external_session_id` e cancelamento controlado pelo backend; o painel Agents inicia, retoma e acompanha a sessão.
+- Permission Engine inicial: perfis `supervised`, `balanced` e `controlled`, escopo `workspace-write`, aprovações persistidas, auditoria e checagem Rust antes de iniciar ou retomar agentes; `danger-full-access` é rejeitado.
 - Ícone customizado e bundle `.app` macOS gerado com sucesso.
 - CI inicial para frontend e Rust.
 - Documentação inicial de arquitetura, decisões e continuidade.
@@ -61,9 +62,9 @@ Fase 08 — Agent Runtime: fundação em andamento. As fundações de terminal, 
 - Restauração de processos vivos ainda não implementada; sessões ativas são marcadas `interrupted` ao iniciar a IDE.
 - Fluxo de pull request ainda depende de um projeto com remote GitHub configurado; o repositório local atual não possui remote.
 - Reinício seguro reutiliza o comando persistido; processos são iniciados em grupo próprio no Unix e com grupo novo no Windows para permitir encerramento controlado da árvore.
-- PTY persistente, permissões de escrita, Claude/Gemini em sessão, gerenciamento avançado de processos, SSH, browser e workflow engine ainda não implementados.
+- PTY persistente, execução de escrita após aprovação, Claude/Gemini em sessão, gerenciamento avançado de processos, SSH, browser e workflow engine ainda não implementados.
 - Fluxo manual do Git no `.app` ainda precisa ser demonstrado com um repositório temporário.
 
 ## Próxima tarefa
 
-Implementar o Permission Engine que deve autorizar qualquer modo de escrita e registrar aprovações de ferramentas.
+Aplicar o Permission Engine às operações de arquivos, processos e Git, e validar o ciclo de aprovação com uma sessão Codex real.

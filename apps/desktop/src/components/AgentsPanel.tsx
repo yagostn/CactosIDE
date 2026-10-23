@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { Bot, CheckCircle2, CircleOff, RefreshCw, Send, Square } from 'lucide-react';
 import type { Project } from '@workflow-ide/shared-types';
-import { detectAgents, isTauriRuntime, listAgentSessions, parseAgentEvent, resumeAgentSession, startAgentSession, stopAgentSession, type AgentAdapterInfo, type AgentEvent, type AgentSessionRecord } from '../lib/runtime';
+import { detectAgents, getPermissionPolicy, isTauriRuntime, listAgentSessions, listApprovals, parseAgentEvent, resolveApproval, resumeAgentSession, setPermissionProfile, setPermissionScope, startAgentSession, stopAgentSession, type AgentAdapterInfo, type AgentEvent, type AgentSessionRecord, type ApprovalRecord, type PermissionPolicy } from '../lib/runtime';
 
 export function AgentsPanel({ project }: { project: Project | null }) {
   const [agents, setAgents] = useState<AgentAdapterInfo[]>([]);
@@ -12,6 +12,8 @@ export function AgentsPanel({ project }: { project: Project | null }) {
   const [starting, setStarting] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [policy, setPolicy] = useState<PermissionPolicy | null>(null);
+  const [approvals, setApprovals] = useState<ApprovalRecord[]>([]);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -31,6 +33,17 @@ export function AgentsPanel({ project }: { project: Project | null }) {
     try { setSessions(await listAgentSessions(project.path)); } catch { setSessions([]); }
   }, [project]);
   useEffect(() => { void refreshSessions(); }, [refreshSessions]);
+  const refreshPermissions = useCallback(async () => {
+    if (!project) { setPolicy(null); setApprovals([]); return; }
+    try {
+      const [nextPolicy, nextApprovals] = await Promise.all([getPermissionPolicy(project.path), listApprovals(project.path)]);
+      setPolicy(nextPolicy);
+      setApprovals(nextApprovals);
+    } catch (caught: unknown) {
+      setError(caught instanceof Error ? caught.message : 'Não foi possível carregar as permissões.');
+    }
+  }, [project]);
+  useEffect(() => { void refreshPermissions(); }, [refreshPermissions]);
   useEffect(() => {
     if (!isTauriRuntime) return;
     let unlistenEvent: (() => void) | undefined;
@@ -60,11 +73,25 @@ export function AgentsPanel({ project }: { project: Project | null }) {
     setError('');
     try { await resumeAgentSession(project.path, session.id, nextPrompt); await refreshSessions(); } catch (caught: unknown) { setError(caught instanceof Error ? caught.message : 'Não foi possível retomar a sessão.'); } finally { setStarting(false); }
   };
+  const changeProfile = async (profile: PermissionPolicy['profile']) => {
+    if (!project) return;
+    try { setPolicy(await setPermissionProfile(project.path, profile)); } catch (caught: unknown) { setError(caught instanceof Error ? caught.message : 'Não foi possível alterar o perfil.'); }
+  };
+  const changeWriteScope = async (enabled: boolean) => {
+    if (!project) return;
+    try { setPolicy(await setPermissionScope(project.path, 'workspace-write', enabled)); } catch (caught: unknown) { setError(caught instanceof Error ? caught.message : 'Não foi possível alterar o escopo.'); }
+  };
+  const decide = async (approval: ApprovalRecord, decision: 'approved' | 'denied') => {
+    try { await resolveApproval(approval.id, decision); await refreshPermissions(); } catch (caught: unknown) { setError(caught instanceof Error ? caught.message : 'Não foi possível registrar a decisão.'); }
+  };
   const codex = agents.find((agent) => agent.id === 'codex');
+  const scopes = (() => { try { return JSON.parse(policy?.scopes ?? '[]') as unknown; } catch { return []; } })();
+  const writeAuthorized = Array.isArray(scopes) && scopes.includes('workspace-write');
 
   return <section className="agents-panel">
     <div className="agents-toolbar"><span className="muted-text">Adaptadores locais</span><button className="icon-button" onClick={() => void refresh()} disabled={loading} title="Atualizar detecção" aria-label="Atualizar detecção"><RefreshCw size={14} className={loading ? 'spin' : ''} /></button></div>
     {error && <p className="form-error agents-error">{error}</p>}
+    <section className="permission-panel"><div className="section-label"><span>PERMISSÕES</span></div><div className="permission-row"><label htmlFor="permission-profile">Perfil</label><select id="permission-profile" value={policy?.profile ?? 'balanced'} onChange={(event) => void changeProfile(event.target.value as PermissionPolicy['profile'])}><option value="supervised">Supervisionado</option><option value="balanced">Equilibrado</option><option value="controlled">Autônomo controlado</option></select></div><label className="permission-scope"><input type="checkbox" checked={writeAuthorized} disabled={!policy || policy.profile !== 'controlled'} onChange={(event) => void changeWriteScope(event.target.checked)} /> <span>Permitir escrita no workspace</span></label><p className="permission-help">Leitura é permitida. Escrita exige aprovação ou escopo controlado explícito.</p>{approvals.filter((approval) => approval.status === 'pending').map((approval) => <div className="approval-card" key={approval.id}><strong>Aprovação pendente</strong><span>{approval.reason}</span><div><button className="secondary-button" onClick={() => void decide(approval, 'denied')}>Negar</button><button className="primary-button" onClick={() => void decide(approval, 'approved')}>Aprovar</button></div></div>)}</section>
     <form className="agent-prompt-form" onSubmit={start}><textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} rows={3} placeholder="Mensagem para o Codex" aria-label="Mensagem para o Codex" /><div><span className="agent-sandbox-note">Codex · somente leitura</span><button className="primary-button" disabled={starting || !project || !codex?.installed || !prompt.trim()}><Send size={13} />{starting ? 'Iniciando…' : 'Iniciar sessão'}</button></div></form>
     {sessions.length > 0 && <div className="agent-sessions"><div className="section-label"><span>SESSÕES</span></div>{sessions.map((session) => <article className="agent-session" key={session.id}><span className={`status-dot ${session.status === 'running' ? 'green' : 'amber'}`} /><div><strong>{session.agentId}</strong><span>{session.status} · {session.sandbox}</span></div>{session.status === 'running' ? <button className="icon-button" onClick={() => void stop(session)} title="Interromper sessão" aria-label="Interromper sessão"><Square size={13} /></button> : session.externalSessionId && <button className="secondary-button agent-resume" onClick={() => void resume(session)} disabled={starting}>Retomar</button>}</article>)}</div>}
     {events.length > 0 && <div className="agent-events"><div className="section-label"><span>EVENTOS RECENTES</span></div><div className="agent-event-list">{events.slice(-8).map((event, index) => <div className="agent-event" key={`${event.sessionId}-${index}`}><span>{event.eventType}</span><p>{event.content ?? 'Evento estruturado recebido.'}</p></div>)}</div></div>}

@@ -84,6 +84,28 @@ export const agentEventSchema = z.object({
 });
 export type AgentEvent = z.infer<typeof agentEventSchema>;
 
+export const permissionPolicySchema = z.object({
+  projectPath: z.string(),
+  profile: z.enum(['supervised', 'balanced', 'controlled']),
+  scopes: z.string(),
+  updatedAt: z.string(),
+});
+export type PermissionPolicy = z.infer<typeof permissionPolicySchema>;
+
+export const approvalRecordSchema = z.object({
+  id: z.string(),
+  projectPath: z.string(),
+  sessionId: z.string().nullable(),
+  action: z.string(),
+  target: z.string(),
+  reason: z.string(),
+  status: z.string(),
+  requestedAt: z.string(),
+  decidedAt: z.string().nullable(),
+  decidedBy: z.string().nullable(),
+});
+export type ApprovalRecord = z.infer<typeof approvalRecordSchema>;
+
 export const terminalRecordSchema = z.object({
   id: z.string(), projectPath: z.string(), cwd: z.string(), shell: z.string(), status: z.string(), createdAt: z.string(), endedAt: z.string().nullable(),
 });

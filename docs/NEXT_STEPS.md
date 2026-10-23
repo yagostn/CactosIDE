@@ -1,6 +1,6 @@
 # Próximos passos
 
-1. Adicionar Permission Engine para aprovar escrita, comandos, instalação de dependências e Git.
-2. Validar retomada Codex em uma sessão headless real e persistência de mensagens do usuário.
+1. Aplicar o Permission Engine às operações de arquivos, processos e Git.
+2. Validar ciclo de aprovação e retomada Codex em uma sessão headless real.
 3. Validar criação de pull request em um repositório GitHub de teste.
 4. Implementar Context Manager e Message Bus persistidos.
