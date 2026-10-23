@@ -26,6 +26,7 @@ Rust/Tauri
 - Sessões PTY vivem no `AppState` e são identificadas por UUID; saída é emitida como evento Tauri e entrada, resize e encerramento passam por comandos Rust.
 - Operações Git começam no backend Rust, validam a raiz do projeto, usam `std::process::Command` com argumentos estruturados e não passam por shell; o frontend recebe status, diffs e resultado de commit através da ponte Tauri.
 - Persistência usa IDs estáveis, timestamps UTC e foreign keys.
+- O estado do editor é persistido por workspace em `editor_states`, com a lista JSON de arquivos abertos e o arquivo ativo; restauração acontece somente depois da migration e da carga do workspace.
 - `Workspace` representa um ambiente visual; `Workflow` representa um plano executável; `Session` representa uma execução viva.
 
 ## Persistência

@@ -29,3 +29,4 @@
 - Fase 07: `cargo test` passou com 4 testes Rust; o evento de watcher foi compilado, mas a demonstração visual da janela Tauri ainda está pendente.
 - Fase 07: bundle Tauri `.app` macOS passou após integrar o watcher; artefato gerado com 17,04 MiB.
 - Fase 07: abas do editor passaram em TypeScript, ESLint, 2 testes Vitest e Vite build; o aviso de chunk acima de 500 kB permanece.
+- Fase 07: migration `0002_editor_state.sql` aplicada em SQLite `:memory:` e tabela `editor_states` encontrada; bundle `.app` macOS passou com 17,16 MiB.

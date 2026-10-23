@@ -8,6 +8,7 @@ export type RuntimeInfo = { databasePath: string; platform: string };
 export type FileEntry = { name: string; relativePath: string; kind: 'file' | 'directory'; size: number };
 export type FileContent = { relativePath: string; content: string };
 export type FileChangeEvent = { projectPath: string; paths: string[]; kind: string };
+export type EditorState = { openFiles: string[]; activeFile: string | null };
 export type TerminalInfo = { id: string; cwd: string; shell: string };
 export type GitChange = { path: string; indexStatus: string; worktreeStatus: string };
 export type GitStatus = { branch: string; changes: GitChange[] };
@@ -122,6 +123,16 @@ export async function listWorkspacePanels(workspaceId: string): Promise<Workspac
 export async function saveWorkspacePanel(panel: WorkspacePanel): Promise<void> {
   if (!isTauriRuntime) return;
   await invoke('save_workspace_panel', { panel });
+}
+
+export async function loadEditorState(workspaceId: string): Promise<EditorState | null> {
+  if (!isTauriRuntime) return null;
+  return invoke<EditorState | null>('load_editor_state', { workspaceId });
+}
+
+export async function saveEditorState(workspaceId: string, editorState: EditorState): Promise<void> {
+  if (!isTauriRuntime) return;
+  await invoke('save_editor_state', { workspaceId, editorState });
 }
 
 export async function createWorkspace(projectId: string, name: string): Promise<Workspace> {

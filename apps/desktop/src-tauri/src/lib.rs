@@ -125,6 +125,19 @@ pub struct WorkspacePanel {
     pub updated_at: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EditorState {
+    pub open_files: Vec<String>,
+    pub active_file: Option<String>,
+}
+
+#[derive(Debug, FromRow)]
+struct EditorStateRow {
+    open_files: String,
+    active_file: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FileEntry {
@@ -762,6 +775,49 @@ async fn list_workspace_panels(
     Ok(sqlx::query_as::<_, WorkspacePanel>("SELECT id, workspace_id, kind, title, x, y, width, height, data, updated_at FROM workspace_panels WHERE workspace_id = ? ORDER BY updated_at ASC").bind(workspace_id).fetch_all(&database).await?)
 }
 
+#[tauri::command]
+async fn load_editor_state(
+    workspace_id: String,
+    state: State<'_, AppState>,
+) -> Result<Option<EditorState>, AppError> {
+    let database = pool(&state)?;
+    let row = sqlx::query_as::<_, EditorStateRow>(
+        "SELECT open_files, active_file FROM editor_states WHERE workspace_id = ?",
+    )
+    .bind(workspace_id)
+    .fetch_optional(&database)
+    .await?;
+    row.map(|value| {
+        let open_files = serde_json::from_str::<Vec<String>>(&value.open_files)?;
+        Ok(EditorState {
+            open_files,
+            active_file: value.active_file,
+        })
+    })
+    .transpose()
+}
+
+#[tauri::command]
+async fn save_editor_state(
+    workspace_id: String,
+    editor_state: EditorState,
+    state: State<'_, AppState>,
+) -> Result<(), AppError> {
+    let database = pool(&state)?;
+    let open_files = serde_json::to_string(&editor_state.open_files)?;
+    let active_file = editor_state
+        .active_file
+        .filter(|file| editor_state.open_files.contains(file));
+    sqlx::query("INSERT INTO editor_states (workspace_id, open_files, active_file, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(workspace_id) DO UPDATE SET open_files=excluded.open_files, active_file=excluded.active_file, updated_at=excluded.updated_at")
+        .bind(workspace_id)
+        .bind(open_files)
+        .bind(active_file)
+        .bind(Utc::now().to_rfc3339())
+        .execute(&database)
+        .await?;
+    Ok(())
+}
+
 pub fn run() {
     tracing_subscriber::fmt()
         .with_env_filter("workflow_ide=info")
@@ -793,7 +849,9 @@ pub fn run() {
             git_unstage,
             git_commit,
             save_workspace_panel,
-            list_workspace_panels
+            list_workspace_panels,
+            load_editor_state,
+            save_editor_state
         ])
         .run(tauri::generate_context!())
         .expect("erro ao executar Workflow IDE");

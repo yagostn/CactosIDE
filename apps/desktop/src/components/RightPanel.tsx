@@ -1,11 +1,11 @@
-import { useState } from 'react';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { ChevronRight, FileCode2, FolderTree, GitBranch, Globe2, ListTodo, NotebookPen, TerminalSquare, X } from 'lucide-react';
-import type { Project } from '@workflow-ide/shared-types';
+import type { Project, Workspace } from '@workflow-ide/shared-types';
 import { EditorPane } from './EditorPane';
 import { FileExplorer } from './FileExplorer';
 import { TerminalPane } from './TerminalPane';
 import { GitPanel } from './GitPanel';
+import { loadEditorState, saveEditorState } from '../lib/runtime';
 
 const tools = [
   ['Editor', FileCode2], ['Explorer', FolderTree], ['Terminal', TerminalSquare], ['Git', GitBranch], ['Agents', FileCode2], ['Browser', Globe2], ['Notes', NotebookPen], ['Tasks', ListTodo],
@@ -13,12 +13,35 @@ const tools = [
 
 export type RightTool = 'overview' | 'explorer' | 'editor' | 'terminal' | 'git';
 
-type RightPanelProps = { open: boolean; onClose: () => void; project: Project | null; activeTool: RightTool; onToolChange: (tool: RightTool) => void };
+type RightPanelProps = { open: boolean; onClose: () => void; project: Project | null; workspace: Workspace | null; activeTool: RightTool; onToolChange: (tool: RightTool) => void };
 
-export function RightPanel({ open, onClose, project, activeTool, onToolChange }: RightPanelProps) {
+export function RightPanel({ open, onClose, project, workspace, activeTool, onToolChange }: RightPanelProps) {
   const [activeFile, setActiveFile] = useState<string | null>(null);
   const [openFiles, setOpenFiles] = useState<string[]>([]);
+  const [editorStateLoaded, setEditorStateLoaded] = useState(false);
   useEffect(() => { setActiveFile(null); setOpenFiles([]); }, [project?.id]);
+  useEffect(() => {
+    let cancelled = false;
+    setEditorStateLoaded(false);
+    if (!workspace) {
+      setActiveFile(null);
+      setOpenFiles([]);
+      setEditorStateLoaded(true);
+      return () => { cancelled = true; };
+    }
+    void loadEditorState(workspace.id).then((saved) => {
+      if (cancelled) return;
+      setOpenFiles(saved?.openFiles ?? []);
+      setActiveFile(saved?.activeFile ?? saved?.openFiles[0] ?? null);
+    }).catch(() => {
+      if (!cancelled) { setOpenFiles([]); setActiveFile(null); }
+    }).finally(() => { if (!cancelled) setEditorStateLoaded(true); });
+    return () => { cancelled = true; };
+  }, [workspace?.id]);
+  useEffect(() => {
+    if (!workspace || !editorStateLoaded) return;
+    void saveEditorState(workspace.id, { openFiles, activeFile });
+  }, [activeFile, editorStateLoaded, openFiles, workspace?.id]);
   if (!open) return null;
   const openFile = (filePath: string) => {
     setOpenFiles((files) => files.includes(filePath) ? files : [...files, filePath]);
