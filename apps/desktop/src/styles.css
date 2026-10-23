@@ -37,6 +37,21 @@
 .agent-missing { color: #69727d; }
 .agent-adapter p { margin: 9px 0; line-height: 1.45; }
 .agent-adapter footer { display: flex; justify-content: space-between; gap: 7px; color: #68727d; font: 9px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.agent-prompt-form { display: grid; gap: 7px; padding: 9px; border-bottom: 1px solid var(--border); }
+.agent-prompt-form textarea { width: 100%; padding: 7px; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 5px; outline: 0; font-size: 10px; line-height: 1.4; resize: vertical; }
+.agent-prompt-form textarea:focus { border-color: var(--accent-green); }
+.agent-prompt-form > div { display: flex; align-items: center; justify-content: space-between; gap: 7px; }
+.agent-sandbox-note { color: #727d88; font: 9px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.agent-sessions, .agent-events { padding: 0 9px 9px; border-bottom: 1px solid var(--border); }
+.agent-session { display: flex; align-items: center; gap: 7px; min-height: 31px; padding: 0 5px; color: var(--muted); font-size: 10px; }
+.agent-session div { min-width: 0; flex: 1; display: grid; gap: 2px; }
+.agent-session strong { color: var(--text); font-size: 10px; font-weight: 600; }
+.agent-session span:not(.status-dot) { color: #727d88; }
+.agent-event-list { max-height: 170px; overflow: auto; }
+.agent-event { padding: 6px; border: 1px solid rgba(48,52,59,.7); border-radius: 5px; color: var(--muted); font-size: 9px; }
+.agent-event + .agent-event { margin-top: 5px; }
+.agent-event > span { color: var(--accent-green); font: 9px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.agent-event p { margin: 4px 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .explorer-panel, .editor-panel { min-height: 0; display: flex; flex-direction: column; flex: 1; }
 .explorer-toolbar, .editor-toolbar { display: flex; align-items: center; gap: 6px; min-height: 38px; padding: 4px 10px; border-bottom: 1px solid var(--border); }
 .explorer-path, .editor-file-name { min-width: 0; flex: 1; overflow: hidden; color: var(--muted); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }

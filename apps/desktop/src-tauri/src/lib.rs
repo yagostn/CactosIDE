@@ -33,12 +33,18 @@ pub struct ProcessSession {
     pub project_path: String,
 }
 
+pub struct AgentSession {
+    pub child: Arc<Mutex<Child>>,
+    pub project_path: String,
+}
+
 #[derive(Default)]
 pub struct AppState {
     pub db: Mutex<Option<SqlitePool>>,
     pub terminals: Mutex<HashMap<String, TerminalSession>>,
     pub watchers: Mutex<HashMap<String, RecommendedWatcher>>,
     pub processes: Arc<Mutex<HashMap<String, ProcessSession>>>,
+    pub agents: Arc<Mutex<HashMap<String, AgentSession>>>,
 }
 
 #[derive(Debug, Error)]
@@ -323,6 +329,76 @@ pub struct SearchResult {
     pub preview: String,
 }
 
+#[derive(Debug, Clone, Serialize, FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentSessionRecord {
+    pub id: String,
+    pub agent_id: String,
+    pub project_path: String,
+    pub cwd: String,
+    pub external_session_id: Option<String>,
+    pub status: String,
+    pub sandbox: String,
+    pub created_at: String,
+    pub started_at: String,
+    pub ended_at: Option<String>,
+}
+
+#[derive(Debug, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentEvent {
+    pub session_id: String,
+    pub event_type: String,
+    pub content: Option<String>,
+    pub raw_event: serde_json::Value,
+}
+
+fn validate_agent_sandbox(sandbox: &str) -> Result<&str, AppError> {
+    match sandbox.trim() {
+        "read-only" => Ok("read-only"),
+        "workspace-write" | "danger-full-access" => Err(AppError::Terminal(
+            "sessões de agente com escrita ainda exigem o Permission Engine".into(),
+        )),
+        _ => Err(AppError::Terminal(
+            "modo de sandbox de agente inválido".into(),
+        )),
+    }
+}
+
+fn agent_event_type(event: &serde_json::Value) -> String {
+    event
+        .get("type")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("raw")
+        .to_string()
+}
+
+fn agent_event_content(event: &serde_json::Value) -> Option<String> {
+    [
+        event.get("text"),
+        event.get("message").and_then(|value| value.get("text")),
+        event.get("item").and_then(|value| value.get("text")),
+        event.get("content").and_then(|value| value.get("text")),
+    ]
+    .into_iter()
+    .flatten()
+    .find_map(serde_json::Value::as_str)
+    .map(ToString::to_string)
+}
+
+fn agent_external_session_id(event: &serde_json::Value) -> Option<String> {
+    ["thread_id", "session_id"]
+        .into_iter()
+        .find_map(|key| event.get(key).and_then(serde_json::Value::as_str))
+        .or_else(|| {
+            event
+                .get("thread")
+                .and_then(|value| value.get("id"))
+                .and_then(serde_json::Value::as_str)
+        })
+        .map(ToString::to_string)
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentAdapterInfo {
@@ -417,6 +493,297 @@ async fn detect_agents() -> Result<Vec<AgentAdapterInfo>, AppError> {
             "gemini -p --output-format stream-json",
         ),
     ])
+}
+
+async fn persist_agent_event(
+    app: &AppHandle,
+    database: &SqlitePool,
+    session_id: &str,
+    event: serde_json::Value,
+) -> Result<(), AppError> {
+    let event_type = agent_event_type(&event);
+    let content = agent_event_content(&event);
+    if let Some(external_session_id) = agent_external_session_id(&event) {
+        sqlx::query("UPDATE agent_sessions SET external_session_id = ? WHERE id = ? AND external_session_id IS NULL")
+            .bind(external_session_id)
+            .bind(session_id)
+            .execute(database)
+            .await?;
+    }
+    sqlx::query("INSERT INTO agent_messages (id, session_id, role, event_type, content, raw_event, created_at) VALUES (?, ?, 'agent', ?, ?, ?, ?)")
+        .bind(Uuid::new_v4().to_string())
+        .bind(session_id)
+        .bind(&event_type)
+        .bind(&content)
+        .bind(serde_json::to_string(&event)?)
+        .bind(Utc::now().to_rfc3339())
+        .execute(database)
+        .await?;
+    let _ = app.emit(
+        "agent-event",
+        AgentEvent {
+            session_id: session_id.to_string(),
+            event_type,
+            content,
+            raw_event: event,
+        },
+    );
+    Ok(())
+}
+
+fn spawn_agent_output_reader(
+    app: AppHandle,
+    database: SqlitePool,
+    session_id: String,
+    stdout: impl Read + Send + 'static,
+) {
+    std::thread::spawn(move || {
+        for line in BufReader::new(stdout).lines() {
+            let Ok(line) = line else { break };
+            let event = serde_json::from_str::<serde_json::Value>(&line)
+                .unwrap_or_else(|_| serde_json::json!({ "type": "raw", "text": line }));
+            let database = database.clone();
+            let app = app.clone();
+            let session_id = session_id.clone();
+            tauri::async_runtime::spawn(async move {
+                if let Err(error) = persist_agent_event(&app, &database, &session_id, event).await {
+                    tracing::warn!(%error, session_id = %session_id, "falha ao persistir evento do agente");
+                }
+            });
+        }
+    });
+}
+
+fn spawn_agent_stderr_reader(
+    app: AppHandle,
+    database: SqlitePool,
+    session_id: String,
+    stderr: impl Read + Send + 'static,
+) {
+    std::thread::spawn(move || {
+        for line in BufReader::new(stderr).lines() {
+            let Ok(line) = line else { break };
+            let event = serde_json::json!({ "type": "stderr", "text": line });
+            let database = database.clone();
+            let app = app.clone();
+            let session_id = session_id.clone();
+            tauri::async_runtime::spawn(async move {
+                if let Err(error) = persist_agent_event(&app, &database, &session_id, event).await {
+                    tracing::warn!(%error, session_id = %session_id, "falha ao persistir stderr do agente");
+                }
+            });
+        }
+    });
+}
+
+fn spawn_agent_exit_watcher(
+    app: AppHandle,
+    agents: Arc<Mutex<HashMap<String, AgentSession>>>,
+    session_id: String,
+    child: Arc<Mutex<Child>>,
+    database: SqlitePool,
+) {
+    std::thread::spawn(move || loop {
+        let result = child
+            .lock()
+            .ok()
+            .and_then(|mut child| child.try_wait().ok().flatten());
+        if let Some(status) = result {
+            let next_status = if status.success() {
+                "completed"
+            } else {
+                "failed"
+            };
+            let database = database.clone();
+            let database_session_id = session_id.clone();
+            let event_session_id = session_id.clone();
+            tauri::async_runtime::spawn(async move {
+                let _ = sqlx::query("UPDATE agent_sessions SET status = ?, ended_at = ? WHERE id = ? AND status = 'running'")
+                    .bind(next_status)
+                    .bind(Utc::now().to_rfc3339())
+                    .bind(&database_session_id)
+                    .execute(&database)
+                    .await;
+                let _ = app.emit(
+                    "agent-session-exit",
+                    serde_json::json!({ "sessionId": event_session_id, "status": next_status }),
+                );
+            });
+            if let Ok(mut sessions) = agents.lock() {
+                sessions.remove(&session_id);
+            }
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    });
+}
+
+async fn ensure_agent_record(
+    database: &SqlitePool,
+    adapter: &AgentAdapterInfo,
+) -> Result<(), AppError> {
+    sqlx::query("INSERT INTO agents (id, provider, display_name, executable, version, capabilities, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET version=excluded.version, capabilities=excluded.capabilities, updated_at=excluded.updated_at")
+        .bind(&adapter.id)
+        .bind(&adapter.provider)
+        .bind(&adapter.display_name)
+        .bind(&adapter.executable)
+        .bind(&adapter.version)
+        .bind(serde_json::to_string(&adapter.capabilities)?)
+        .bind(Utc::now().to_rfc3339())
+        .bind(Utc::now().to_rfc3339())
+        .execute(database)
+        .await?;
+    Ok(())
+}
+
+#[tauri::command]
+async fn start_agent_session(
+    app: AppHandle,
+    provider: String,
+    project_path: String,
+    prompt: String,
+    sandbox: String,
+    state: State<'_, AppState>,
+) -> Result<AgentSessionRecord, AppError> {
+    let root = project_root(&project_path)?;
+    let sandbox = validate_agent_sandbox(&sandbox)?;
+    if provider != "codex" {
+        return Err(AppError::Terminal(
+            "o adaptador ainda não possui execução de sessão implementada".into(),
+        ));
+    }
+    let adapter = detect_agent_adapter(
+        "codex",
+        "openai",
+        "Codex",
+        "codex",
+        &[
+            "headless",
+            "streaming-events",
+            "session-resume",
+            "process-cancellation",
+        ],
+        "codex exec --json (JSONL)",
+    );
+    if !adapter.installed {
+        return Err(AppError::Terminal("Codex CLI não foi encontrado".into()));
+    }
+    let prompt = prompt.trim();
+    if prompt.is_empty() || prompt.len() > 50_000 {
+        return Err(AppError::Terminal("o prompt do agente é inválido".into()));
+    }
+    let database = pool(&state)?;
+    ensure_agent_record(&database, &adapter).await?;
+    let mut command = Command::new(&adapter.executable);
+    command
+        .current_dir(&root)
+        .args([
+            "exec",
+            "--json",
+            "--sandbox",
+            sandbox,
+            "--skip-git-repo-check",
+        ])
+        .arg(prompt)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = command.spawn().map_err(|error| {
+        AppError::Terminal(format!("não foi possível iniciar o Codex: {error}"))
+    })?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| AppError::Terminal("stdout do agente indisponível".into()))?;
+    let stderr = child
+        .stderr
+        .take()
+        .ok_or_else(|| AppError::Terminal("stderr do agente indisponível".into()))?;
+    let session_id = Uuid::new_v4().to_string();
+    let now = Utc::now().to_rfc3339();
+    sqlx::query("INSERT INTO agent_sessions (id, agent_id, project_path, cwd, status, sandbox, created_at, started_at) VALUES (?, ?, ?, ?, 'running', ?, ?, ?)")
+        .bind(&session_id)
+        .bind(&adapter.id)
+        .bind(&project_path)
+        .bind(root.to_string_lossy().as_ref())
+        .bind(sandbox)
+        .bind(&now)
+        .bind(&now)
+        .execute(&database)
+        .await?;
+    let child = Arc::new(Mutex::new(child));
+    state
+        .agents
+        .lock()
+        .map_err(|_| AppError::Terminal("não foi possível registrar a sessão do agente".into()))?
+        .insert(
+            session_id.clone(),
+            AgentSession {
+                child: child.clone(),
+                project_path: project_path.clone(),
+            },
+        );
+    spawn_agent_output_reader(app.clone(), database.clone(), session_id.clone(), stdout);
+    spawn_agent_stderr_reader(app.clone(), database.clone(), session_id.clone(), stderr);
+    spawn_agent_exit_watcher(
+        app,
+        state.agents.clone(),
+        session_id.clone(),
+        child,
+        database.clone(),
+    );
+    Ok(sqlx::query_as::<_, AgentSessionRecord>("SELECT id, agent_id, project_path, cwd, external_session_id, status, sandbox, created_at, started_at, ended_at FROM agent_sessions WHERE id = ?")
+        .bind(session_id)
+        .fetch_one(&database)
+        .await?)
+}
+
+#[tauri::command]
+async fn list_agent_sessions(
+    project_path: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<AgentSessionRecord>, AppError> {
+    let database = pool(&state)?;
+    Ok(sqlx::query_as::<_, AgentSessionRecord>("SELECT id, agent_id, project_path, cwd, external_session_id, status, sandbox, created_at, started_at, ended_at FROM agent_sessions WHERE project_path = ? ORDER BY created_at DESC LIMIT 30")
+        .bind(project_path)
+        .fetch_all(&database)
+        .await?)
+}
+
+#[tauri::command]
+async fn stop_agent_session(
+    project_path: String,
+    session_id: String,
+    state: State<'_, AppState>,
+) -> Result<(), AppError> {
+    let child = {
+        let sessions = state.agents.lock().map_err(|_| {
+            AppError::Terminal("não foi possível acessar as sessões de agentes".into())
+        })?;
+        let session = sessions.get(&session_id).ok_or_else(|| {
+            AppError::Terminal("sessão de agente não encontrada ou já encerrada".into())
+        })?;
+        if session.project_path != project_path {
+            return Err(AppError::Terminal(
+                "sessão de agente não pertence ao projeto atual".into(),
+            ));
+        }
+        session.child.clone()
+    };
+    child
+        .lock()
+        .map_err(|_| AppError::Terminal("processo do agente indisponível".into()))?
+        .kill()
+        .map_err(|error| {
+            AppError::Terminal(format!("não foi possível interromper o agente: {error}"))
+        })?;
+    let database = pool(&state)?;
+    sqlx::query("UPDATE agent_sessions SET status = 'cancelled', ended_at = ? WHERE id = ? AND project_path = ? AND status = 'running'")
+        .bind(Utc::now().to_rfc3339())
+        .bind(session_id)
+        .bind(project_path)
+        .execute(&database)
+        .await?;
+    Ok(())
 }
 
 fn project_root(project_path: &str) -> Result<PathBuf, AppError> {
@@ -529,6 +896,12 @@ async fn touch_project(project_id: String, state: State<'_, AppState>) -> Result
         .bind(project_id)
         .execute(&database)
         .await?;
+    sqlx::query(
+        "UPDATE agent_sessions SET status = 'interrupted', ended_at = ? WHERE status = 'running'",
+    )
+    .bind(Utc::now().to_rfc3339())
+    .execute(&database)
+    .await?;
     Ok(())
 }
 
@@ -1971,6 +2344,9 @@ pub fn run() {
             git_commit,
             search_project,
             detect_agents,
+            start_agent_session,
+            list_agent_sessions,
+            stop_agent_session,
             save_workspace_panel,
             list_workspace_panels,
             load_editor_state,
@@ -2107,7 +2483,7 @@ mod tests {
             .await
             .expect("aplicar migrations");
         let tables: Vec<String> = sqlx::query_scalar(
-            "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('projects', 'editor_states', 'terminals', 'git_worktrees', 'processes') ORDER BY name",
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('agents', 'agent_messages', 'agent_sessions', 'projects', 'editor_states', 'terminals', 'git_worktrees', 'processes') ORDER BY name",
         )
         .fetch_all(&database)
         .await
@@ -2115,6 +2491,9 @@ mod tests {
         assert_eq!(
             tables,
             [
+                "agent_messages",
+                "agent_sessions",
+                "agents",
                 "editor_states",
                 "git_worktrees",
                 "processes",

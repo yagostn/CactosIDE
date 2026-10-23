@@ -23,3 +23,4 @@
 - Contratos compartilhados de processos, Git e GitHub com validação Zod das respostas do runtime.
 - Testes de integração base para migrations SQLite em memória e filtragem do file watcher.
 - Registry inicial de adaptadores de agentes com detecção real de Codex, Claude Code e Gemini CLI, capacidades declaradas e painel Agents.
+- Primeira sessão Codex em modo `read-only`, com streaming JSONL, eventos persistidos, estado de sessão e cancelamento pelo backend.

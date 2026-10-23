@@ -88,7 +88,7 @@ export function RightPanel({ open, onClose, project, workspace, activeTool, onTo
     {activeTool === 'terminal' && <TerminalPane project={project} />}
     {activeTool === 'processes' && <ProcessPanel project={project} />}
     {activeTool === 'git' && <GitPanel project={project} onOpenDiff={openDiff} />}
-    {activeTool === 'agents' && <AgentsPanel />}
+    {activeTool === 'agents' && <AgentsPanel project={project} />}
     {activeTool === 'overview' && <section className="inspector-section"><div className="section-label"><span>ESTADO</span></div><div className="state-card"><span className="status-dot green" />Canvas sincronizado<div className="muted-text">Layout salvo há poucos segundos</div></div></section>}
   </aside>;
 }

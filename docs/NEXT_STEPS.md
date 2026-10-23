@@ -1,6 +1,6 @@
 # Próximos passos
 
-1. Implementar a primeira sessão headless real do Codex com streaming JSONL, cancelamento e persistência.
-2. Adicionar permissões explícitas para iniciar sessões e aprovar ferramentas do agente.
+1. Implementar retomada de sessão Codex por `external_session_id` e persistência de mensagens do usuário.
+2. Adicionar Permission Engine para aprovar escrita, comandos, instalação de dependências e Git.
 3. Validar criação de pull request em um repositório GitHub de teste.
 4. Implementar Context Manager e Message Bus persistidos.

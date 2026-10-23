@@ -1,6 +1,6 @@
-import type { AgentAdapterInfo, GitBranch, GitCommit, GitHubAuthStatus, GitHubPullRequest, GitHubRepository, GitStatus, GitWorktree, ProcessRecord, Project, TerminalRecord, Workspace, WorkspacePanel } from '@workflow-ide/shared-types';
-export type { AgentAdapterInfo, GitBranch, GitChange, GitCommit, GitHubAuthStatus, GitHubPullRequest, GitHubRepository, GitStatus, GitWorktree, ProcessRecord, TerminalRecord } from '@workflow-ide/shared-types';
-import { agentAdapterInfoSchema, gitBranchSchema, gitCommitSchema, githubAuthStatusSchema, githubPullRequestSchema, githubRepositorySchema, gitStatusSchema, gitWorktreeSchema, processRecordSchema, terminalRecordSchema } from '@workflow-ide/shared-types';
+import type { AgentAdapterInfo, AgentEvent, AgentSessionRecord, GitBranch, GitCommit, GitHubAuthStatus, GitHubPullRequest, GitHubRepository, GitStatus, GitWorktree, ProcessRecord, Project, TerminalRecord, Workspace, WorkspacePanel } from '@workflow-ide/shared-types';
+export type { AgentAdapterInfo, AgentEvent, AgentSessionRecord, GitBranch, GitChange, GitCommit, GitHubAuthStatus, GitHubPullRequest, GitHubRepository, GitStatus, GitWorktree, ProcessRecord, TerminalRecord } from '@workflow-ide/shared-types';
+import { agentAdapterInfoSchema, agentEventSchema, agentSessionRecordSchema, gitBranchSchema, gitCommitSchema, githubAuthStatusSchema, githubPullRequestSchema, githubRepositorySchema, gitStatusSchema, gitWorktreeSchema, processRecordSchema, terminalRecordSchema } from '@workflow-ide/shared-types';
 import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
 
@@ -219,6 +219,25 @@ export async function searchProject(projectPath: string, query: string): Promise
 export async function detectAgents(): Promise<AgentAdapterInfo[]> {
   if (!isTauriRuntime) return [];
   return agentAdapterInfoSchema.array().parse(await invoke<unknown[]>('detect_agents'));
+}
+
+export async function startAgentSession(projectPath: string, prompt: string): Promise<AgentSessionRecord> {
+  if (!isTauriRuntime) throw new Error('Sessões de agentes exigem a janela Tauri.');
+  return agentSessionRecordSchema.parse(await invoke<unknown>('start_agent_session', { provider: 'codex', projectPath, prompt, sandbox: 'read-only' }));
+}
+
+export async function listAgentSessions(projectPath: string): Promise<AgentSessionRecord[]> {
+  if (!isTauriRuntime) return [];
+  return agentSessionRecordSchema.array().parse(await invoke<unknown[]>('list_agent_sessions', { projectPath }));
+}
+
+export async function stopAgentSession(projectPath: string, sessionId: string): Promise<void> {
+  if (!isTauriRuntime) return;
+  await invoke('stop_agent_session', { projectPath, sessionId });
+}
+
+export function parseAgentEvent(value: unknown): AgentEvent {
+  return agentEventSchema.parse(value);
 }
 
 export async function listWorkspacePanels(workspaceId: string): Promise<WorkspacePanel[]> {

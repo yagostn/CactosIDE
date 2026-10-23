@@ -62,6 +62,28 @@ export const agentAdapterInfoSchema = z.object({
 });
 export type AgentAdapterInfo = z.infer<typeof agentAdapterInfoSchema>;
 
+export const agentSessionRecordSchema = z.object({
+  id: z.string(),
+  agentId: z.string(),
+  projectPath: z.string(),
+  cwd: z.string(),
+  externalSessionId: z.string().nullable(),
+  status: z.string(),
+  sandbox: z.string(),
+  createdAt: z.string(),
+  startedAt: z.string(),
+  endedAt: z.string().nullable(),
+});
+export type AgentSessionRecord = z.infer<typeof agentSessionRecordSchema>;
+
+export const agentEventSchema = z.object({
+  sessionId: z.string(),
+  eventType: z.string(),
+  content: z.string().nullable(),
+  rawEvent: z.unknown(),
+});
+export type AgentEvent = z.infer<typeof agentEventSchema>;
+
 export const terminalRecordSchema = z.object({
   id: z.string(), projectPath: z.string(), cwd: z.string(), shell: z.string(), status: z.string(), createdAt: z.string(), endedAt: z.string().nullable(),
 });
