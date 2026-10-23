@@ -20,6 +20,7 @@ Rust/Tauri
 - O frontend não executa comandos do sistema operacional diretamente.
 - Caminhos recebidos pelo backend são validados antes de persistência ou execução.
 - O seletor de diretório usa o plugin oficial de diálogo Tauri; a seleção apenas fornece o caminho, enquanto o backend valida a existência antes de persistir.
+- A API de arquivos recebe sempre `project_path` e `relative_path`; o backend canonicaliza ambos e rejeita caminhos fora da raiz antes de ler ou gravar.
 - Persistência usa IDs estáveis, timestamps UTC e foreign keys.
 - `Workspace` representa um ambiente visual; `Workflow` representa um plano executável; `Session` representa uma execução viva.
 

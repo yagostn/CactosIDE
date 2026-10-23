@@ -3,7 +3,7 @@ import { addEdge, Background, Controls, MiniMap, Panel, ReactFlow, useEdgesState
 import { Command, FolderOpen, Maximize2, PanelRight, Plus, Search, Sparkles, TerminalSquare, X } from 'lucide-react';
 import type { Project, Workspace, WorkspacePanel } from '@workflow-ide/shared-types';
 import { CanvasNode } from './components/CanvasNode';
-import { RightPanel } from './components/RightPanel';
+import { RightPanel, type RightTool } from './components/RightPanel';
 import { Sidebar } from './components/Sidebar';
 import { createProject, createWorkspace, initializeRuntime, listProjects, listWorkspaces, loadWorkspacePanels, saveWorkspacePanel, selectDirectory, touchProject } from './lib/runtime';
 import { useIdeStore } from './stores/ide-store';
@@ -26,6 +26,7 @@ export function App() {
   const [commandOpen, setCommandOpen] = useState(false);
   const [newProjectOpen, setNewProjectOpen] = useState(false);
   const [workspaceOptions, setWorkspaceOptions] = useState<Workspace[]>([]);
+  const [activeTool, setActiveTool] = useState<RightTool>('overview');
   const setProjects = useIdeStore((state) => state.setProjects);
   const projects = useIdeStore((state) => state.projects);
   const activeProject = useIdeStore((state) => state.activeProject);
@@ -92,7 +93,7 @@ export function App() {
       <section className="canvas-wrap"><ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={onConnect} onNodeDragStop={onNodeDragStop} fitView minZoom={0.35} maxZoom={1.5} colorMode="dark"><Background color="#272c33" gap={24} size={1} /><Controls showInteractive={false} /><MiniMap pannable zoomable nodeColor={(node) => node.data.kind === 'agent' ? '#51c98a' : '#4a90e2'} /><Panel position="bottom-left" className="canvas-hint"><span className="status-dot green" />Arraste para organizar · conecte painéis para compartilhar contexto</Panel></ReactFlow></section>
       <footer className="statusbar"><span><span className={`status-dot ${ready ? 'green' : 'amber'}`} />{ready ? 'Pronto' : 'Inicializando runtime'}</span><span className="status-separator" /><span>Projeto local</span><span className="status-separator" /><span><TerminalSquare size={13} /> 3 terminais</span><span className="status-separator" /><span><Sparkles size={13} /> 2 agentes</span><span className="status-spacer" /><span>UTF-8</span><span>Ln 1, Col 1</span></footer>
     </main>
-    <RightPanel open={rightPanelOpen} onClose={() => setRightPanelOpen(false)} />
+    <RightPanel open={rightPanelOpen} onClose={() => setRightPanelOpen(false)} project={activeProject} activeTool={activeTool} onToolChange={(tool) => { setActiveTool(tool); setRightPanelOpen(true); }} />
     {commandOpen && <div className="modal-backdrop" onMouseDown={() => setCommandOpen(false)}><div className="command-dialog" onMouseDown={(event) => event.stopPropagation()}><div className="command-input"><Command size={16} /><input autoFocus placeholder="Buscar comandos, arquivos e projetos" onKeyDown={(event) => { if (event.key === 'Escape') setCommandOpen(false); }} /><kbd>ESC</kbd></div><div className="command-list"><button onClick={() => { addPanel('agent'); setCommandOpen(false); }}><Sparkles size={15} />Adicionar agente<span>↵</span></button><button onClick={() => { addPanel('terminal'); setCommandOpen(false); }}><TerminalSquare size={15} />Abrir terminal<span>↵</span></button><button onClick={() => { setNewProjectOpen(true); setCommandOpen(false); }}><Plus size={15} />Criar projeto<span>↵</span></button></div></div></div>}
     {newProjectOpen && <NewProjectDialog onClose={() => setNewProjectOpen(false)} onCreated={async (project) => { setProjects([...projects, project]); await activateProject(project); setNewProjectOpen(false); }} />}
   </div>;

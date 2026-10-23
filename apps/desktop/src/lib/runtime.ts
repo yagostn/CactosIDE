@@ -5,6 +5,8 @@ import { open } from '@tauri-apps/plugin-dialog';
 const isTauri = '__TAURI_INTERNALS__' in window;
 
 export type RuntimeInfo = { databasePath: string; platform: string };
+export type FileEntry = { name: string; relativePath: string; kind: 'file' | 'directory'; size: number };
+export type FileContent = { relativePath: string; content: string };
 
 export async function initializeRuntime(): Promise<RuntimeInfo> {
   if (!isTauri) return { databasePath: 'browser-development', platform: navigator.platform };
@@ -36,6 +38,21 @@ export async function selectDirectory(): Promise<string | null> {
 export async function touchProject(projectId: string): Promise<void> {
   if (!isTauri) return;
   await invoke('touch_project', { projectId });
+}
+
+export async function listDirectory(projectPath: string, relativePath = ''): Promise<FileEntry[]> {
+  if (!isTauri) return [];
+  return invoke<FileEntry[]>('list_directory', { projectPath, relativePath });
+}
+
+export async function readProjectFile(projectPath: string, relativePath: string): Promise<FileContent> {
+  if (!isTauri) return { relativePath, content: '' };
+  return invoke<FileContent>('read_file', { projectPath, relativePath });
+}
+
+export async function writeProjectFile(projectPath: string, relativePath: string, content: string): Promise<void> {
+  if (!isTauri) return;
+  await invoke('write_file', { projectPath, relativePath, content });
 }
 
 export async function listWorkspacePanels(workspaceId: string): Promise<WorkspacePanel[]> {

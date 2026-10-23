@@ -1,14 +1,25 @@
+import { useState } from 'react';
 import { ChevronRight, FileCode2, FolderTree, GitBranch, Globe2, ListTodo, NotebookPen, TerminalSquare, X } from 'lucide-react';
+import type { Project } from '@workflow-ide/shared-types';
+import { EditorPane } from './EditorPane';
+import { FileExplorer } from './FileExplorer';
 
 const tools = [
   ['Editor', FileCode2], ['Explorer', FolderTree], ['Terminal', TerminalSquare], ['Git', GitBranch], ['Agents', FileCode2], ['Browser', Globe2], ['Notes', NotebookPen], ['Tasks', ListTodo],
 ] as const;
 
-export function RightPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
+export type RightTool = 'overview' | 'explorer' | 'editor';
+
+type RightPanelProps = { open: boolean; onClose: () => void; project: Project | null; activeTool: RightTool; onToolChange: (tool: RightTool) => void };
+
+export function RightPanel({ open, onClose, project, activeTool, onToolChange }: RightPanelProps) {
+  const [activeFile, setActiveFile] = useState<string | null>(null);
   if (!open) return null;
-  return <aside className="right-panel">
-    <header className="panel-titlebar"><div><span className="eyebrow">INSPECTOR</span><h2>Workspace</h2></div><button className="icon-button" onClick={onClose} aria-label="Fechar painel"><X size={16} /></button></header>
-    <section className="inspector-section"><div className="section-label"><span>ACESSO RÁPIDO</span></div>{tools.map(([label, Icon]) => <button className="quick-tool" key={label}><Icon size={15} /><span>{label}</span><ChevronRight size={14} /></button>)}</section>
-    <section className="inspector-section"><div className="section-label"><span>ESTADO</span></div><div className="state-card"><span className="status-dot green" />Canvas sincronizado<div className="muted-text">Layout salvo há poucos segundos</div></div></section>
+  return <aside className={`right-panel ${activeTool !== 'overview' ? 'right-panel-expanded' : ''}`}>
+    <header className="panel-titlebar"><div><span className="eyebrow">INSPECTOR</span><h2>{activeTool === 'editor' ? 'Editor' : activeTool === 'explorer' ? 'Explorer' : 'Workspace'}</h2></div><button className="icon-button" onClick={onClose} aria-label="Fechar painel"><X size={16} /></button></header>
+    <section className="inspector-section"><div className="section-label"><span>ACESSO RÁPIDO</span></div>{tools.map(([label, Icon]) => <button className={`quick-tool ${((label === 'Explorer' && activeTool === 'explorer') || (label === 'Editor' && activeTool === 'editor')) ? 'selected' : ''}`} key={label} onClick={() => { if (label === 'Explorer') onToolChange('explorer'); else if (label === 'Editor') onToolChange('editor'); }}><Icon size={15} /><span>{label}</span><ChevronRight size={14} /></button>)}</section>
+    {activeTool === 'explorer' && <FileExplorer project={project} onOpenFile={(filePath) => { setActiveFile(filePath); onToolChange('editor'); }} />}
+    {activeTool === 'editor' && <EditorPane project={project} filePath={activeFile} />}
+    {activeTool === 'overview' && <section className="inspector-section"><div className="section-label"><span>ESTADO</span></div><div className="state-card"><span className="status-dot green" />Canvas sincronizado<div className="muted-text">Layout salvo há poucos segundos</div></div></section>}
   </aside>;
 }

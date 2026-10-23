@@ -1,4 +1,8 @@
-use std::{path::PathBuf, sync::Mutex};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    sync::Mutex,
+};
 
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
@@ -30,6 +34,10 @@ pub enum AppError {
     RuntimeNotInitialized,
     #[error("erro de serialização: {0}")]
     Serialization(#[from] serde_json::Error),
+    #[error("arquivo não é texto UTF-8: {0}")]
+    InvalidUtf8(String),
+    #[error("arquivo excede o limite de leitura de 2 MiB: {0}")]
+    FileTooLarge(String),
 }
 
 impl Serialize for AppError {
@@ -96,6 +104,62 @@ pub struct WorkspacePanel {
     pub height: f64,
     pub data: String,
     pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileEntry {
+    pub name: String,
+    pub relative_path: String,
+    pub kind: String,
+    pub size: u64,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileContent {
+    pub relative_path: String,
+    pub content: String,
+}
+
+fn project_root(project_path: &str) -> Result<PathBuf, AppError> {
+    let root = fs::canonicalize(project_path)?;
+    if !root.is_dir() {
+        return Err(AppError::InvalidProjectPath(project_path.to_string()));
+    }
+    Ok(root)
+}
+
+fn safe_project_path(
+    project_path: &str,
+    relative_path: &str,
+    allow_missing: bool,
+) -> Result<(PathBuf, PathBuf), AppError> {
+    let root = project_root(project_path)?;
+    let requested = Path::new(relative_path);
+    if requested.is_absolute() {
+        return Err(AppError::InvalidProjectPath(relative_path.to_string()));
+    }
+    let candidate = root.join(requested);
+    let resolved = if candidate.exists() {
+        fs::canonicalize(&candidate)?
+    } else if allow_missing {
+        let parent = candidate
+            .parent()
+            .ok_or_else(|| AppError::InvalidProjectPath(relative_path.to_string()))?;
+        let canonical_parent = fs::canonicalize(parent)?;
+        canonical_parent.join(
+            candidate
+                .file_name()
+                .ok_or_else(|| AppError::InvalidProjectPath(relative_path.to_string()))?,
+        )
+    } else {
+        return Err(AppError::InvalidProjectPath(relative_path.to_string()));
+    };
+    if !resolved.starts_with(&root) {
+        return Err(AppError::InvalidProjectPath(relative_path.to_string()));
+    }
+    Ok((root, resolved))
 }
 
 fn pool(state: &State<'_, AppState>) -> Result<SqlitePool, AppError> {
@@ -229,6 +293,68 @@ async fn list_workspaces(
 }
 
 #[tauri::command]
+async fn list_directory(
+    project_path: String,
+    relative_path: String,
+) -> Result<Vec<FileEntry>, AppError> {
+    let (root, directory) = safe_project_path(&project_path, &relative_path, false)?;
+    if !directory.is_dir() {
+        return Err(AppError::InvalidProjectPath(relative_path));
+    }
+    let mut entries = Vec::new();
+    for item in fs::read_dir(&directory)? {
+        let item = item?;
+        let path = item.path();
+        let metadata = item.metadata()?;
+        let relative = path
+            .strip_prefix(&root)
+            .map_err(|_| AppError::InvalidProjectPath(path.to_string_lossy().into_owned()))?;
+        entries.push(FileEntry {
+            name: item.file_name().to_string_lossy().into_owned(),
+            relative_path: relative.to_string_lossy().replace('\\', "/"),
+            kind: if metadata.is_dir() {
+                "directory".into()
+            } else {
+                "file".into()
+            },
+            size: metadata.len(),
+        });
+    }
+    entries.sort_by_key(|entry| (entry.kind != "directory", entry.name.to_lowercase()));
+    Ok(entries)
+}
+
+#[tauri::command]
+async fn read_file(project_path: String, relative_path: String) -> Result<FileContent, AppError> {
+    let (_, file_path) = safe_project_path(&project_path, &relative_path, false)?;
+    let metadata = fs::metadata(&file_path)?;
+    if metadata.len() > 2 * 1024 * 1024 {
+        return Err(AppError::FileTooLarge(relative_path));
+    }
+    let bytes = fs::read(&file_path)?;
+    let content =
+        String::from_utf8(bytes).map_err(|_| AppError::InvalidUtf8(relative_path.clone()))?;
+    Ok(FileContent {
+        relative_path,
+        content,
+    })
+}
+
+#[tauri::command]
+async fn write_file(
+    project_path: String,
+    relative_path: String,
+    content: String,
+) -> Result<(), AppError> {
+    if content.len() > 2 * 1024 * 1024 {
+        return Err(AppError::FileTooLarge(relative_path));
+    }
+    let (_, file_path) = safe_project_path(&project_path, &relative_path, true)?;
+    fs::write(file_path, content)?;
+    Ok(())
+}
+
+#[tauri::command]
 async fn save_workspace_panel(
     panel: WorkspacePanelInput,
     state: State<'_, AppState>,
@@ -266,9 +392,51 @@ pub fn run() {
             create_project,
             create_workspace,
             list_workspaces,
+            list_directory,
+            read_file,
+            write_file,
             save_workspace_panel,
             list_workspace_panels
         ])
         .run(tauri::generate_context!())
         .expect("erro ao executar Workflow IDE");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_root(name: &str) -> PathBuf {
+        std::env::temp_dir().join(format!("workflow-ide-{name}-{}", Uuid::new_v4()))
+    }
+
+    #[test]
+    fn resolve_arquivo_dentro_do_projeto() {
+        let root = test_root("inside");
+        fs::create_dir_all(&root).expect("criar diretório de teste");
+        let file = root.join("README.md");
+        fs::write(&file, "# teste").expect("criar arquivo de teste");
+
+        let (_, resolved) =
+            safe_project_path(root.to_str().unwrap(), "README.md", false).expect("arquivo válido");
+        assert_eq!(resolved, fs::canonicalize(file).unwrap());
+        fs::remove_dir_all(root).expect("limpar diretório de teste");
+    }
+
+    #[test]
+    fn rejeita_traversal_fora_do_projeto() {
+        let root = test_root("escape");
+        let outside = root
+            .parent()
+            .unwrap()
+            .join(format!("workflow-ide-outside-{}", Uuid::new_v4()));
+        fs::create_dir_all(&root).expect("criar raiz de teste");
+        fs::create_dir_all(&outside).expect("criar diretório externo");
+        fs::write(outside.join("secret.txt"), "segredo").expect("criar arquivo externo");
+
+        let result = safe_project_path(root.to_str().unwrap(), "../".to_string().as_str(), false);
+        assert!(result.is_err());
+        fs::remove_dir_all(root).expect("limpar raiz de teste");
+        fs::remove_dir_all(outside).expect("limpar diretório externo");
+    }
 }

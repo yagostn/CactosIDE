@@ -4,7 +4,7 @@ Atualizado em 2026-10-22.
 
 ## Estado atual
 
-Fase 02 — projetos e workspaces: em andamento.
+Fase 04 — arquivos e editor: em andamento.
 
 ## Implementado
 
@@ -22,6 +22,10 @@ Fase 02 — projetos e workspaces: em andamento.
 - Troca de projeto pela sidebar sem encerrar o runtime.
 - Seleção explícita entre workspaces carregados do projeto.
 - Ordenação de projetos recentes por `updated_at` no SQLite.
+- Explorer real com navegação de diretórios e atualização.
+- API Rust para listar, ler e gravar arquivos de texto dentro do projeto.
+- Monaco Editor com syntax highlighting inicial, edição e salvamento.
+- Testes Rust para caminho interno e rejeição de traversal.
 - Ícone customizado e bundle `.app` macOS gerado com sucesso.
 - CI inicial para frontend e Rust.
 - Documentação inicial de arquitetura, decisões e continuidade.
@@ -31,8 +35,9 @@ Fase 02 — projetos e workspaces: em andamento.
 - Teste de execução visual da janela Tauri ainda não realizado nesta sessão.
 - Fluxo manual do seletor nativo com diretório real ainda não demonstrado nesta sessão.
 - Empacotamento `.dmg` falha no ambiente atual porque `hdiutil` retorna `Dispositivo não configurado`.
-- PTY, Monaco, Git, agentes, SSH, browser e workflow engine ainda não implementados.
+- File watchers, abas, diff, conflitos e LSP ainda não implementados.
+- PTY, Git, agentes, SSH, browser e workflow engine ainda não implementados.
 
 ## Próxima tarefa
 
-Implementar explorer de arquivos real e iniciar a integração do Monaco Editor.
+Implementar file watchers, abas persistentes, diff e resolução de conflitos de edição.

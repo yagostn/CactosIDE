@@ -16,3 +16,5 @@
 - `pnpm --filter @workflow-ide/desktop tauri build`: compilou o binário e o `.app`, mas falhou ao gerar `.dmg` porque `hdiutil` retornou `Dispositivo não configurado`.
 - Fase 02: `@tauri-apps/plugin-dialog` `2.8.3` instalado; `open({ directory: true })` integrado.
 - Validação da Fase 02: TypeScript, ESLint, 2 testes Vitest, Vite build, `cargo fmt --check`, `cargo check`, Clippy e bundle `.app` passaram.
+- Fase 04: `cargo test` passou com 2 testes de segurança de caminhos; Clippy passou.
+- Fase 04: bundle `.app` macOS passou após integrar Explorer e Monaco.

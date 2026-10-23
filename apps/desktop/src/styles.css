@@ -16,3 +16,16 @@
 .path-picker input { min-width: 0; flex: 1; }
 .path-picker .secondary-button { flex: 0 0 auto; margin-top: 6px; }
 .form-error { margin: 8px 0 0; color: #ed8b8b; font-size: 10px; }
+.right-panel-expanded { width: 520px; flex-basis: 520px; }
+.right-panel { display: flex; flex-direction: column; }
+.quick-tool.selected { color: var(--text); background: var(--elevated); }
+.explorer-panel, .editor-panel { min-height: 0; display: flex; flex-direction: column; flex: 1; }
+.explorer-toolbar, .editor-toolbar { display: flex; align-items: center; gap: 6px; min-height: 38px; padding: 4px 10px; border-bottom: 1px solid var(--border); }
+.explorer-path, .editor-file-name { min-width: 0; flex: 1; overflow: hidden; color: var(--muted); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.file-list { min-height: 0; flex: 1; overflow: auto; padding: 6px; }
+.file-entry { width: 100%; display: flex; align-items: center; gap: 8px; min-height: 29px; padding: 0 7px; color: var(--muted); background: transparent; border: 0; border-radius: 4px; font-size: 11px; text-align: left; }
+.file-entry:hover { color: var(--text); background: var(--elevated); }
+.file-icon { color: #7e9ddb; flex: 0 0 auto; } .file-icon.folder { color: var(--accent-amber); } .file-chevron { margin-left: auto; color: #65707b; }
+.explorer-footer { display: flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 12px; color: #727a84; border-top: 1px solid var(--border); font-size: 10px; }
+.empty-panel { display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 100px; padding: 20px; color: #727a84; font-size: 11px; text-align: center; }
+.editor-toolbar { gap: 8px; } .editor-dirty { display: inline-flex; align-items: center; gap: 4px; color: #78818b; font-size: 10px; } .monaco-frame { min-height: 0; flex: 1; } .editor-error { margin: 6px 10px; } .spin { animation: spin .8s linear infinite; } @keyframes spin { to { transform: rotate(360deg); } }
