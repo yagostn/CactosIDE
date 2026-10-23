@@ -49,3 +49,5 @@
 - Fase 07: bundle Tauri `.app` macOS passou após integrar GitHub; artefato gerado com 18,00 MiB. O aviso de chunk JavaScript acima de 500 kB permanece.
 - Fase 07: `@workflow-ide/shared-types` passou a exportar schemas Zod; frontend passou com ESLint, 5 testes Vitest e build TypeScript. A inclusão dos schemas aumentou o bundle e gerou avisos de comentários PURE removidos pelo Rollup.
 - Fase 07: bundle Tauri `.app` macOS passou após integrar os contratos Zod; artefato gerado com 18,03 MiB.
+- Fase 07: `cargo test` passou com 11 testes Rust; o novo teste assíncrono aplicou todas as migrations em SQLite `:memory:` e confirmou `projects`, `editor_states`, `terminals`, `git_worktrees` e `processes`. O watcher também foi validado contra diretórios ignorados e arquivo-fonte monitorável.
+- Fase 07: `cargo fmt --check`, `cargo check` e `cargo clippy -- -D warnings` passaram. Frontend passou com ESLint, 5 testes Vitest e build TypeScript/Vite; permanecem os avisos conhecidos de comentários PURE do Zod e chunk JavaScript acima de 500 kB.

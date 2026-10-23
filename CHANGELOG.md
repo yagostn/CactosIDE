@@ -21,3 +21,4 @@
 - Sincronização Git remota explícita com fetch, pull fast-forward only, push para origin e indicadores upstream/ahead/behind.
 - Integração GitHub via `gh` oficial com autenticação detectada, repositórios, pull requests e criação confirmada.
 - Contratos compartilhados de processos, Git e GitHub com validação Zod das respostas do runtime.
+- Testes de integração base para migrations SQLite em memória e filtragem do file watcher.

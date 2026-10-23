@@ -1922,6 +1922,18 @@ mod tests {
     }
 
     #[test]
+    fn filtra_diretorios_ignorados_pelo_watcher() {
+        let root = PathBuf::from("/tmp/workflow-ide-project");
+        assert!(is_ignored_watch_path(&root, &root.join(".git/index")));
+        assert!(is_ignored_watch_path(
+            &root,
+            &root.join("node_modules/pkg/index.js")
+        ));
+        assert!(is_ignored_watch_path(&root, &root.join("target/debug/app")));
+        assert!(!is_ignored_watch_path(&root, &root.join("src/main.rs")));
+    }
+
+    #[test]
     fn interpreta_status_porcelain_do_git() {
         let status = parse_git_status(
             "## feature/git...origin/feature/git [ahead 2, behind 1]\n M src/lib.rs\nA  src/new.rs\n?? notas.md\nUU conflito.rs\n",
@@ -1964,6 +1976,39 @@ mod tests {
         .expect("interpretar pull requests");
         assert_eq!(pull_requests[0].number, 7);
         assert_eq!(pull_requests[0].author.as_ref().unwrap().login, "yago");
+    }
+
+    #[tokio::test]
+    async fn aplica_todas_as_migrations_em_sqlite_em_memoria() {
+        let database = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(
+                SqliteConnectOptions::new()
+                    .filename(":memory:")
+                    .foreign_keys(true),
+            )
+            .await
+            .expect("abrir SQLite de teste");
+        sqlx::migrate!()
+            .run(&database)
+            .await
+            .expect("aplicar migrations");
+        let tables: Vec<String> = sqlx::query_scalar(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('projects', 'editor_states', 'terminals', 'git_worktrees', 'processes') ORDER BY name",
+        )
+        .fetch_all(&database)
+        .await
+        .expect("listar tabelas");
+        assert_eq!(
+            tables,
+            [
+                "editor_states",
+                "git_worktrees",
+                "processes",
+                "projects",
+                "terminals"
+            ]
+        );
     }
 
     #[test]
