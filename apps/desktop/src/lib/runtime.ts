@@ -116,6 +116,11 @@ export async function listProcesses(projectPath: string): Promise<ProcessRecord[
   return invoke<ProcessRecord[]>('list_processes', { projectPath });
 }
 
+export async function checkProcessHealth(projectPath: string, port: number): Promise<boolean> {
+  if (!isTauriRuntime) return false;
+  return invoke<boolean>('check_process_health', { projectPath, port });
+}
+
 export async function gitStatus(projectPath: string): Promise<GitStatus> {
   if (!isTauriRuntime) return { branch: 'browser', changes: [] };
   return invoke<GitStatus>('git_status', { projectPath });

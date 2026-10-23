@@ -16,4 +16,4 @@
 - Branches locais listadas e troca via `git switch` no painel Git.
 - Git Worktrees reais com criação de branch própria e listagem no painel Git.
 - Histórico recente de commits e indicação de arquivos em conflito com abertura direcionada no editor/diff.
-- Process Manager local inicial com execução sem shell intermediário, logs em streaming, PID, estado, interrupção controlada e detecção de portas.
+- Process Manager local inicial com execução sem shell intermediário, logs em streaming, PID, estado, interrupção controlada, detecção de portas e health check TCP local.

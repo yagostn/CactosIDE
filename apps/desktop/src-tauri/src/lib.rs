@@ -2,9 +2,11 @@ use std::{
     collections::HashMap,
     fs,
     io::{BufRead, BufReader, Read, Write},
+    net::{SocketAddr, TcpStream},
     path::{Component, Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{Arc, Mutex},
+    time::Duration,
 };
 
 use chrono::Utc;
@@ -1028,6 +1030,13 @@ async fn list_processes(
         .await?)
 }
 
+#[tauri::command]
+async fn check_process_health(project_path: String, port: u16) -> Result<bool, AppError> {
+    project_root(&project_path)?;
+    let address = SocketAddr::from(([127, 0, 0, 1], port));
+    Ok(TcpStream::connect_timeout(&address, Duration::from_millis(350)).is_ok())
+}
+
 fn run_git(project_path: &str, args: &[&str]) -> Result<String, AppError> {
     let root = project_root(project_path)?;
     let output = Command::new("git")
@@ -1510,6 +1519,7 @@ pub fn run() {
             start_process,
             stop_process,
             list_processes,
+            check_process_health,
             git_status,
             git_branches,
             git_checkout,

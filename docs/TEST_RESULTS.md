@@ -40,3 +40,5 @@
 - Fase 07: TypeScript via build, ESLint, 2 testes Vitest e bundle Tauri `.app` passaram após integrar histórico e revisão de conflitos; artefato gerado com 17,50 MiB. O aviso de chunk JavaScript acima de 500 kB permanece.
 - Fase 07: migration `0005_processes.sql` aplicada em SQLite `:memory:`; Process Manager local, parsing seguro de comandos, detecção de portas e streaming de stdout/stderr passaram em `cargo check`, Clippy e 8 testes Rust; frontend passou em TypeScript via build, ESLint, 2 testes Vitest e Vite build.
 - Fase 07: bundle Tauri `.app` macOS passou após integrar o Process Manager; artefato gerado com 17,71 MiB. O aviso de chunk JavaScript acima de 500 kB permanece.
+- Fase 07: health check TCP local em portas detectadas foi integrado ao painel de processos; `cargo fmt --check`, `cargo check`, Clippy, frontend e `git diff --check` passaram.
+- Fase 07: bundle Tauri `.app` macOS passou após integrar o health check local; artefato gerado com 17,74 MiB.
