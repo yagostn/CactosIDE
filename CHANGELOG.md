@@ -33,3 +33,4 @@
 - Fundação persistente de Message Bus e Context Manager com mensagens tipadas, deduplicação, entrega controlada e contexto com proveniência.
 - Painel Agents com envio de mensagens `MESSAGE` para sessões ativas e histórico de fila.
 - Despacho explícito de mensagens queued para sessões Codex encerradas por retomada oficial.
+- Dispatcher automático de mensagens pendentes após conclusão de sessão Codex, com retry limitado e claim concorrente.

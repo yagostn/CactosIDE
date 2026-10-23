@@ -54,8 +54,8 @@ Fase 08 — Agent Runtime e segurança: em andamento. As fundações de terminal
 - Ferramentas de agente `agent_write_file` e `agent_execute_command` com identidade de sessão, validação de sandbox, escopo do Permission Engine, aprovação vinculada ao alvo e execução real sem shell intermediário.
 - Processos do Agent Runtime carregam `agent_session_id` no SQLite e nos contratos compartilhados, preservando a proveniência de processos iniciados por ferramentas.
 - Fundação do Message Bus e Context Manager: migration `0009_messaging_context.sql`, mensagens JSON com correlação/deduplicação/limites de entrega e contexto persistido por escopo com proveniência.
-- Painel Agents conectado ao Message Bus para selecionar sessões ativas, enfileirar mensagens `MESSAGE` e consultar o histórico persistido; a entrega é uma ação explícita enquanto o dispatcher automático não está ativo.
-- Transporte Codex inicial: botão de despacho retoma uma sessão encerrada por `external_session_id`, confirma a mensagem como `delivered` somente após o spawn aceito e marca falhas sem iniciar uma segunda execução concorrente.
+- Painel Agents conectado ao Message Bus para selecionar sessões ativas, enfileirar mensagens `MESSAGE` e consultar o histórico persistido.
+- Transporte Codex: despacho manual ou automático retoma uma sessão encerrada por `external_session_id`, confirma a mensagem como `delivered` somente após o spawn aceito, usa claim atômico e devolve falhas à fila até `max_attempts`.
 - Ícone customizado e bundle `.app` macOS gerado com sucesso.
 - CI inicial para frontend e Rust.
 - Documentação inicial de arquitetura, decisões e continuidade.
@@ -74,4 +74,4 @@ Fase 08 — Agent Runtime e segurança: em andamento. As fundações de terminal
 
 ## Próxima tarefa
 
-Automatizar o despacho de mensagens Codex no encerramento da sessão, respeitando retry limitado e confirmação de entrega.
+Validar o ciclo de aprovação, retomada e despacho automático Codex em uma sessão headless real.

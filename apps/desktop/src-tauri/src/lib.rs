@@ -737,6 +737,7 @@ fn spawn_agent_exit_watcher(
             let database = database.clone();
             let database_session_id = session_id.clone();
             let event_session_id = session_id.clone();
+            let agents_for_dispatch = agents.clone();
             tauri::async_runtime::spawn(async move {
                 let _ = sqlx::query("UPDATE agent_sessions SET status = ?, ended_at = ? WHERE id = ? AND status = 'running'")
                     .bind(next_status)
@@ -744,6 +745,30 @@ fn spawn_agent_exit_watcher(
                     .bind(&database_session_id)
                     .execute(&database)
                     .await;
+                if next_status == "completed" {
+                    tokio::time::sleep(Duration::from_millis(250)).await;
+                    let project_path = sqlx::query_scalar::<_, String>(
+                        "SELECT project_path FROM agent_sessions WHERE id = ?",
+                    )
+                    .bind(&database_session_id)
+                    .fetch_optional(&database)
+                    .await
+                    .ok()
+                    .flatten();
+                    if let Some(project_path) = project_path {
+                        if let Err(error) = dispatch_next_queued_message(
+                            app.clone(),
+                            project_path,
+                            database.clone(),
+                            agents_for_dispatch,
+                            &database_session_id,
+                        )
+                        .await
+                        {
+                            tracing::warn!(%error, session_id = %database_session_id, "falha ao despachar mensagem pendente");
+                        }
+                    }
+                }
                 let _ = app.emit(
                     "agent-session-exit",
                     serde_json::json!({ "sessionId": event_session_id, "status": next_status }),
@@ -1289,15 +1314,23 @@ async fn update_agent_message(
         .await?)
 }
 
-#[tauri::command]
-async fn dispatch_agent_message(
+async fn release_message_claim(database: &SqlitePool, message_id: &str) {
+    let _ = sqlx::query(
+        "UPDATE message_bus_messages SET status = 'queued' WHERE id = ? AND status = 'dispatching'",
+    )
+    .bind(message_id)
+    .execute(database)
+    .await;
+}
+
+async fn dispatch_agent_message_runtime(
     app: AppHandle,
     project_path: String,
     message_id: String,
-    state: State<'_, AppState>,
+    database: SqlitePool,
+    agents: Arc<Mutex<HashMap<String, AgentSession>>>,
 ) -> Result<MessageBusRecord, AppError> {
     let project_path = project_root(&project_path)?.to_string_lossy().into_owned();
-    let database = pool(&state)?;
     let message = sqlx::query_as::<_, MessageBusRecord>("SELECT id, project_path, sender_type, sender_id, recipient_type, recipient_id, message_type, correlation_id, dedupe_key, payload, status, attempts, max_attempts, created_at, delivered_at, cancelled_at, error FROM message_bus_messages WHERE id = ? AND project_path = ?")
         .bind(&message_id)
         .bind(&project_path)
@@ -1309,6 +1342,16 @@ async fn dispatch_agent_message(
             "somente mensagens queued podem ser despachadas".into(),
         ));
     }
+    let claim = sqlx::query("UPDATE message_bus_messages SET status = 'dispatching' WHERE id = ? AND project_path = ? AND status = 'queued' AND attempts < max_attempts")
+        .bind(&message_id)
+        .bind(&project_path)
+        .execute(&database)
+        .await?;
+    if claim.rows_affected() != 1 {
+        return Err(AppError::Terminal(
+            "a mensagem já está sendo despachada ou atingiu o limite de tentativas".into(),
+        ));
+    }
     let recipient_id = message.recipient_id.clone().ok_or_else(|| {
         AppError::Terminal("a mensagem não possui uma sessão destinatária".into())
     })?;
@@ -1316,21 +1359,35 @@ async fn dispatch_agent_message(
         .bind(&recipient_id)
         .bind(&project_path)
         .fetch_optional(&database)
-        .await?
-        .ok_or_else(|| AppError::Terminal("sessão destinatária não encontrada".into()))?;
+        .await?;
+    let Some(recipient) = recipient else {
+        release_message_claim(&database, &message_id).await;
+        return Err(AppError::Terminal(
+            "sessão destinatária não encontrada".into(),
+        ));
+    };
     if recipient.status == "running" {
+        release_message_claim(&database, &message_id).await;
         return Err(AppError::Terminal(
             "a sessão destinatária ainda está em execução; aguarde o encerramento antes de retomar"
                 .into(),
         ));
     }
     if recipient.agent_id != "codex" || recipient.external_session_id.is_none() {
+        release_message_claim(&database, &message_id).await;
         return Err(AppError::Terminal(
             "o adaptador destinatário ainda não possui transporte de retomada".into(),
         ));
     }
     let payload = serde_json::from_str::<serde_json::Value>(&message.payload)
-        .map_err(|_| AppError::Terminal("payload da mensagem não é JSON válido".into()))?;
+        .map_err(|_| AppError::Terminal("payload da mensagem não é JSON válido".into()));
+    let payload = match payload {
+        Ok(payload) => payload,
+        Err(error) => {
+            release_message_claim(&database, &message_id).await;
+            return Err(error);
+        }
+    };
     let prompt = payload
         .get("text")
         .and_then(serde_json::Value::as_str)
@@ -1346,12 +1403,12 @@ async fn dispatch_agent_message(
         "read-only".into(),
         None,
         database.clone(),
-        state.agents.clone(),
+        agents,
     )
     .await;
     match resumed {
         Ok(_) => {
-            sqlx::query("UPDATE message_bus_messages SET status = 'delivered', attempts = attempts + 1, delivered_at = ? WHERE id = ? AND status = 'queued'")
+            sqlx::query("UPDATE message_bus_messages SET status = 'delivered', attempts = attempts + 1, delivered_at = ? WHERE id = ? AND status = 'dispatching'")
                 .bind(Utc::now().to_rfc3339())
                 .bind(&message_id)
                 .execute(&database)
@@ -1369,7 +1426,7 @@ async fn dispatch_agent_message(
             .await?;
         }
         Err(error) => {
-            sqlx::query("UPDATE message_bus_messages SET status = 'failed', attempts = attempts + 1, error = ? WHERE id = ? AND status = 'queued'")
+            sqlx::query("UPDATE message_bus_messages SET status = CASE WHEN attempts + 1 >= max_attempts THEN 'failed' ELSE 'queued' END, attempts = attempts + 1, error = ? WHERE id = ? AND status = 'dispatching'")
                 .bind(error.to_string())
                 .bind(&message_id)
                 .execute(&database)
@@ -1393,6 +1450,43 @@ async fn dispatch_agent_message(
         .bind(project_path)
         .fetch_one(&database)
         .await?)
+}
+
+async fn dispatch_next_queued_message(
+    app: AppHandle,
+    project_path: String,
+    database: SqlitePool,
+    agents: Arc<Mutex<HashMap<String, AgentSession>>>,
+    recipient_session_id: &str,
+) -> Result<(), AppError> {
+    let message_id = sqlx::query_scalar::<_, String>("SELECT id FROM message_bus_messages WHERE project_path = ? AND recipient_id = ? AND status = 'queued' AND attempts < max_attempts ORDER BY created_at ASC LIMIT 1")
+        .bind(&project_path)
+        .bind(recipient_session_id)
+        .fetch_optional(&database)
+        .await?;
+    if let Some(message_id) = message_id {
+        let _ =
+            dispatch_agent_message_runtime(app, project_path, message_id, database, agents).await?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn dispatch_agent_message(
+    app: AppHandle,
+    project_path: String,
+    message_id: String,
+    state: State<'_, AppState>,
+) -> Result<MessageBusRecord, AppError> {
+    let database = pool(&state)?;
+    dispatch_agent_message_runtime(
+        app,
+        project_path,
+        message_id,
+        database,
+        state.agents.clone(),
+    )
+    .await
 }
 
 #[tauri::command]
