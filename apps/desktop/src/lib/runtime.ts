@@ -8,6 +8,8 @@ export type RuntimeInfo = { databasePath: string; platform: string };
 export type FileEntry = { name: string; relativePath: string; kind: 'file' | 'directory'; size: number };
 export type FileContent = { relativePath: string; content: string };
 export type TerminalInfo = { id: string; cwd: string; shell: string };
+export type GitChange = { path: string; indexStatus: string; worktreeStatus: string };
+export type GitStatus = { branch: string; changes: GitChange[] };
 
 export async function initializeRuntime(): Promise<RuntimeInfo> {
   if (!isTauriRuntime) return { databasePath: 'browser-development', platform: navigator.platform };
@@ -74,6 +76,31 @@ export async function resizeTerminal(sessionId: string, rows: number, cols: numb
 export async function terminateTerminal(sessionId: string): Promise<void> {
   if (!isTauriRuntime) return;
   await invoke('terminate_terminal', { sessionId });
+}
+
+export async function gitStatus(projectPath: string): Promise<GitStatus> {
+  if (!isTauriRuntime) return { branch: 'browser', changes: [] };
+  return invoke<GitStatus>('git_status', { projectPath });
+}
+
+export async function gitDiff(projectPath: string, staged = false): Promise<string> {
+  if (!isTauriRuntime) return '';
+  return invoke<string>('git_diff', { projectPath, staged });
+}
+
+export async function gitStage(projectPath: string, path: string): Promise<void> {
+  if (!isTauriRuntime) return;
+  await invoke('git_stage', { projectPath, path });
+}
+
+export async function gitUnstage(projectPath: string, path: string): Promise<void> {
+  if (!isTauriRuntime) return;
+  await invoke('git_unstage', { projectPath, path });
+}
+
+export async function gitCommit(projectPath: string, message: string): Promise<string> {
+  if (!isTauriRuntime) return '';
+  return invoke<string>('git_commit', { projectPath, message });
 }
 
 export async function listWorkspacePanels(workspaceId: string): Promise<WorkspacePanel[]> {

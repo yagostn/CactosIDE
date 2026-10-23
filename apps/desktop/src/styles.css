@@ -30,3 +30,20 @@
 .empty-panel { display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 100px; padding: 20px; color: #727a84; font-size: 11px; text-align: center; }
 .editor-toolbar { gap: 8px; } .editor-dirty { display: inline-flex; align-items: center; gap: 4px; color: #78818b; font-size: 10px; } .monaco-frame { min-height: 0; flex: 1; } .editor-error { margin: 6px 10px; } .spin { animation: spin .8s linear infinite; } @keyframes spin { to { transform: rotate(360deg); } }
 .terminal-panel { min-height: 0; display: flex; flex: 1; flex-direction: column; background: #0b0e12; } .terminal-toolbar { display: flex; align-items: center; gap: 7px; min-height: 30px; padding: 0 10px; color: #8a939e; border-bottom: 1px solid var(--border); font-size: 10px; } .terminal-frame { min-height: 0; flex: 1; padding: 8px 6px; } .terminal-frame .xterm { height: 100%; } .terminal-error { overflow: hidden; color: #ed8b8b; text-overflow: ellipsis; white-space: nowrap; }
+.git-panel { min-height: 0; display: flex; flex: 1; flex-direction: column; background: #0f1216; }
+.git-toolbar { display: flex; align-items: center; justify-content: space-between; min-height: 38px; padding: 4px 10px; border-bottom: 1px solid var(--border); }
+.git-changes { min-height: 0; flex: 0 0 190px; overflow: auto; padding: 6px; border-bottom: 1px solid var(--border); }
+.git-change { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 7px; color: var(--muted); font-size: 11px; }
+.git-change:hover { color: var(--text); background: var(--elevated); border-radius: 4px; }
+.git-change-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.git-status-code { width: 18px; color: var(--accent-purple); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; font-weight: 700; }
+.git-stage-button { width: 24px; height: 24px; margin-left: auto; flex: 0 0 auto; }
+.git-diffes { min-height: 0; display: flex; flex: 1; flex-direction: column; overflow: auto; }
+.git-diff-block { min-height: 0; display: flex; flex: 1; flex-direction: column; }
+.git-diff-block .eyebrow { padding: 8px 10px 0; }
+.git-diff { min-height: 0; flex: 1; overflow: auto; margin: 0; padding: 10px; color: #b9c2ce; background: #0b0e12; font: 10px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; }
+.git-commit-form { display: flex; gap: 7px; padding: 9px; border-top: 1px solid var(--border); }
+.git-commit-form input { min-width: 0; flex: 1; height: 30px; padding: 0 8px; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 5px; outline: 0; font-size: 11px; }
+.git-commit-form input:focus { border-color: var(--accent-purple); }
+.git-commit-form .primary-button { flex: 0 0 auto; }
+.git-error { margin: 8px 10px 0; }

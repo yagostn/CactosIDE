@@ -22,6 +22,7 @@ Rust/Tauri
 - O seletor de diretório usa o plugin oficial de diálogo Tauri; a seleção apenas fornece o caminho, enquanto o backend valida a existência antes de persistir.
 - A API de arquivos recebe sempre `project_path` e `relative_path`; o backend canonicaliza ambos e rejeita caminhos fora da raiz antes de ler ou gravar.
 - Sessões PTY vivem no `AppState` e são identificadas por UUID; saída é emitida como evento Tauri e entrada, resize e encerramento passam por comandos Rust.
+- Operações Git começam no backend Rust, validam a raiz do projeto, usam `std::process::Command` com argumentos estruturados e não passam por shell; o frontend recebe status, diffs e resultado de commit através da ponte Tauri.
 - Persistência usa IDs estáveis, timestamps UTC e foreign keys.
 - `Workspace` representa um ambiente visual; `Workflow` representa um plano executável; `Session` representa uma execução viva.
 

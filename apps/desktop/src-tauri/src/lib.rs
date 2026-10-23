@@ -3,6 +3,7 @@ use std::{
     fs,
     io::{Read, Write},
     path::{Path, PathBuf},
+    process::Command,
     sync::{Arc, Mutex},
 };
 
@@ -50,6 +51,8 @@ pub enum AppError {
     FileTooLarge(String),
     #[error("erro de terminal: {0}")]
     Terminal(String),
+    #[error("erro de Git: {0}")]
+    Git(String),
 }
 
 impl Serialize for AppError {
@@ -154,6 +157,21 @@ pub struct TerminalOutput {
 pub struct TerminalExit {
     pub session_id: String,
     pub code: Option<u32>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitStatus {
+    pub branch: String,
+    pub changes: Vec<GitChange>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitChange {
+    pub path: String,
+    pub index_status: String,
+    pub worktree_status: String,
 }
 
 fn project_root(project_path: &str) -> Result<PathBuf, AppError> {
@@ -555,6 +573,87 @@ async fn terminate_terminal(
     Ok(())
 }
 
+fn run_git(project_path: &str, args: &[&str]) -> Result<String, AppError> {
+    let root = project_root(project_path)?;
+    let output = Command::new("git")
+        .args(args)
+        .current_dir(root)
+        .output()
+        .map_err(|error| AppError::Git(error.to_string()))?;
+    if !output.status.success() {
+        return Err(AppError::Git(
+            String::from_utf8_lossy(&output.stderr).trim().to_string(),
+        ));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+fn parse_git_status(output: &str) -> GitStatus {
+    let mut lines = output.lines();
+    let branch = lines
+        .next()
+        .unwrap_or("## HEAD")
+        .trim_start_matches("## ")
+        .to_string();
+    let changes = lines
+        .filter(|line| line.len() >= 3)
+        .map(|line| GitChange {
+            path: line[3..].trim().to_string(),
+            index_status: line[0..1].to_string(),
+            worktree_status: line[1..2].to_string(),
+        })
+        .collect();
+    GitStatus { branch, changes }
+}
+
+#[tauri::command]
+async fn git_status(project_path: String) -> Result<GitStatus, AppError> {
+    let output = run_git(&project_path, &["status", "--porcelain=v1", "-b"])?;
+    Ok(parse_git_status(&output))
+}
+
+#[tauri::command]
+async fn git_diff(project_path: String, staged: bool) -> Result<String, AppError> {
+    if staged {
+        run_git(&project_path, &["diff", "--cached", "--no-ext-diff"])
+    } else {
+        run_git(&project_path, &["diff", "--no-ext-diff"])
+    }
+}
+
+#[tauri::command]
+async fn git_stage(project_path: String, path: String) -> Result<(), AppError> {
+    let path = path.trim();
+    if path.is_empty() {
+        return Err(AppError::Git(
+            "o caminho do arquivo não pode ser vazio".into(),
+        ));
+    }
+    run_git(&project_path, &["add", "--", path]).map(|_| ())
+}
+
+#[tauri::command]
+async fn git_unstage(project_path: String, path: String) -> Result<(), AppError> {
+    let path = path.trim();
+    if path.is_empty() {
+        return Err(AppError::Git(
+            "o caminho do arquivo não pode ser vazio".into(),
+        ));
+    }
+    run_git(&project_path, &["restore", "--staged", "--", path]).map(|_| ())
+}
+
+#[tauri::command]
+async fn git_commit(project_path: String, message: String) -> Result<String, AppError> {
+    let message = message.trim();
+    if message.is_empty() {
+        return Err(AppError::Git(
+            "a mensagem do commit não pode ser vazia".into(),
+        ));
+    }
+    run_git(&project_path, &["commit", "-m", message])
+}
+
 #[tauri::command]
 async fn save_workspace_panel(
     panel: WorkspacePanelInput,
@@ -600,6 +699,11 @@ pub fn run() {
             write_terminal,
             resize_terminal,
             terminate_terminal,
+            git_status,
+            git_diff,
+            git_stage,
+            git_unstage,
+            git_commit,
             save_workspace_panel,
             list_workspace_panels
         ])
@@ -643,5 +747,47 @@ mod tests {
         assert!(result.is_err());
         fs::remove_dir_all(root).expect("limpar raiz de teste");
         fs::remove_dir_all(outside).expect("limpar diretório externo");
+    }
+
+    #[test]
+    fn interpreta_status_porcelain_do_git() {
+        let status =
+            parse_git_status("## feature/git\n M src/lib.rs\nA  src/new.rs\n?? notas.md\n");
+        assert_eq!(status.branch, "feature/git");
+        assert_eq!(status.changes.len(), 3);
+        assert_eq!(status.changes[0].path, "src/lib.rs");
+        assert_eq!(status.changes[0].worktree_status, "M");
+        assert_eq!(status.changes[1].index_status, "A");
+        assert_eq!(status.changes[2].path, "notas.md");
+    }
+
+    #[test]
+    fn executa_comandos_git_em_projeto_temporario() {
+        let root = test_root("git");
+        fs::create_dir_all(&root).expect("criar projeto temporário");
+        let project_path = root.to_str().expect("caminho UTF-8");
+        run_git(project_path, &["init"]).expect("inicializar git");
+        run_git(
+            project_path,
+            &["config", "user.email", "workflow-ide@test.invalid"],
+        )
+        .expect("configurar email de teste");
+        run_git(project_path, &["config", "user.name", "Workflow IDE Test"])
+            .expect("configurar nome de teste");
+        fs::write(root.join("README.md"), "# teste\n").expect("criar arquivo");
+
+        let initial = parse_git_status(
+            &run_git(project_path, &["status", "--porcelain=v1", "-b"])
+                .expect("consultar status inicial"),
+        );
+        assert_eq!(initial.changes[0].path, "README.md");
+        run_git(project_path, &["add", "--", "README.md"]).expect("adicionar arquivo");
+        run_git(project_path, &["commit", "-m", "teste inicial"]).expect("criar commit");
+        let clean = parse_git_status(
+            &run_git(project_path, &["status", "--porcelain=v1", "-b"])
+                .expect("consultar status final"),
+        );
+        assert!(clean.changes.is_empty());
+        fs::remove_dir_all(root).expect("limpar projeto temporário");
     }
 }

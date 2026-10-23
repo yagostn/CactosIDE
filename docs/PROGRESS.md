@@ -4,7 +4,7 @@ Atualizado em 2026-10-22.
 
 ## Estado atual
 
-Fase 05 — terminal: em andamento.
+Fase 07 — Git: em andamento. As fundações de terminal e editor continuam disponíveis; o Git Manager inicial foi integrado.
 
 ## Implementado
 
@@ -29,6 +29,7 @@ Fase 05 — terminal: em andamento.
 - Terminal Manager com `portable-pty` para shell nativo por plataforma.
 - Eventos Tauri para streaming de saída, entrada bidirecional, resize e encerramento.
 - Painel xterm.js integrado ao acesso rápido do workspace.
+- Git Manager inicial com branch, status porcelain, stage/unstage, diff staged/não staged e commit local.
 - Ícone customizado e bundle `.app` macOS gerado com sucesso.
 - CI inicial para frontend e Rust.
 - Documentação inicial de arquitetura, decisões e continuidade.
@@ -40,8 +41,10 @@ Fase 05 — terminal: em andamento.
 - Empacotamento `.dmg` falha no ambiente atual porque `hdiutil` retorna `Dispositivo não configurado`.
 - File watchers, abas, diff, conflitos e LSP ainda não implementados.
 - Restauração de metadados de terminais e gerenciamento avançado de processos ainda não implementados.
-- PTY, Git, agentes, SSH, browser e workflow engine ainda não implementados.
+- Branches avançadas, worktrees, push, pull, GitHub e revisão de conflitos ainda não implementados.
+- PTY persistente, gerenciamento avançado de processos, agentes, SSH, browser e workflow engine ainda não implementados.
+- Fluxo manual do Git no `.app` ainda precisa ser demonstrado com um repositório temporário.
 
 ## Próxima tarefa
 
-Adicionar file watchers, abas persistentes, diff e resolução de conflitos de edição; depois persistir metadados de terminais.
+Adicionar file watchers, abas persistentes, diff e resolução de conflitos de edição; depois persistir metadados de terminais e avançar o Git Manager para branches e worktrees.

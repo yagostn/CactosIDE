@@ -21,3 +21,7 @@
 - Fase 05: xterm.js, ESLint, TypeScript, Vitest e Vite build passaram; o bundle JS emite apenas aviso de chunk acima de 500 kB.
 - Fase 05: `cargo fmt --check`, `cargo check`, Clippy e `cargo test` passaram; 2 testes Rust de segurança.
 - Fase 05: bundle `.app` macOS passou com Terminal Manager e portable-pty.
+- Fase 07: TypeScript, ESLint, 2 testes Vitest e Vite build passaram; o aviso de chunk acima de 500 kB permanece.
+- Fase 07: `cargo fmt --check`, `cargo check`, Clippy e `cargo test` passaram; 4 testes Rust, incluindo parsing e integração Git em projeto temporário.
+- Fase 07: Git Manager expõe status, diff, stage/unstage e commit local por comandos Rust sem shell intermediário. A validação manual da janela Tauri ainda está pendente.
+- Fase 07: bundle Tauri `.app` macOS passou após integrar o Git Manager; artefato gerado com 16,88 MiB.
