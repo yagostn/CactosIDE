@@ -1,5 +1,5 @@
-import type { AgentAdapterInfo, AgentEvent, AgentSessionRecord, ApprovalRecord, GitBranch, GitCommit, GitHubAuthStatus, GitHubPullRequest, GitHubRepository, GitStatus, GitWorktree, MessageBusRecord, MessageType, PermissionPolicy, ProcessRecord, Project, SharedContextInput, SharedContextRecord, TerminalRecord, Workspace, WorkspacePanel } from '@workflow-ide/shared-types';
-export type { AgentAdapterInfo, AgentEvent, AgentSessionRecord, ApprovalRecord, GitBranch, GitChange, GitCommit, GitHubAuthStatus, GitHubPullRequest, GitHubRepository, GitStatus, GitWorktree, MessageBusRecord, MessageType, PermissionPolicy, ProcessRecord, SharedContextInput, SharedContextRecord, TerminalRecord } from '@workflow-ide/shared-types';
+import type { AgentAdapterInfo, AgentEvent, AgentSessionRecord, ApprovalRecord, GitBranch, GitCommit, GitHubAuthStatus, GitHubPullRequest, GitHubRepository, GitStatus, GitWorktree, MessageBusRecord, MessageType, PermissionPolicy, ProcessRecord, Project, SharedContextInput, SharedContextRecord, TerminalRecord, Workspace, WorkspacePanel, WorkspaceConnection } from '@workflow-ide/shared-types';
+export type { AgentAdapterInfo, AgentEvent, AgentSessionRecord, ApprovalRecord, GitBranch, GitChange, GitCommit, GitHubAuthStatus, GitHubPullRequest, GitHubRepository, GitStatus, GitWorktree, MessageBusRecord, MessageType, PermissionPolicy, ProcessRecord, SharedContextInput, SharedContextRecord, TerminalRecord, WorkspaceConnection } from '@workflow-ide/shared-types';
 import { agentAdapterInfoSchema, agentEventSchema, agentSessionRecordSchema, approvalRecordSchema, gitBranchSchema, gitCommitSchema, githubAuthStatusSchema, githubPullRequestSchema, githubRepositorySchema, gitStatusSchema, gitWorktreeSchema, messageBusRecordSchema, permissionPolicySchema, processRecordSchema, sharedContextRecordSchema, terminalRecordSchema } from '@workflow-ide/shared-types';
 import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
@@ -371,4 +371,24 @@ export async function loadWorkspacePanels(workspaceId: string): Promise<Workspac
   if (!isTauriRuntime) return [];
   const panels = await invoke<PersistedWorkspacePanel[]>('list_workspace_panels', { workspaceId });
   return panels.map((panel) => ({ ...panel, data: JSON.parse(panel.data) as Record<string, unknown> }));
+}
+
+export async function deleteWorkspacePanel(panelId: string): Promise<void> {
+  if (!isTauriRuntime) return;
+  await invoke('delete_workspace_panel', { panelId });
+}
+
+export async function loadWorkspaceConnections(workspaceId: string): Promise<WorkspaceConnection[]> {
+  if (!isTauriRuntime) return [];
+  return invoke<WorkspaceConnection[]>('list_workspace_connections', { workspaceId });
+}
+
+export async function saveWorkspaceConnection(connection: WorkspaceConnection): Promise<void> {
+  if (!isTauriRuntime) return;
+  await invoke('save_workspace_connection', { connection });
+}
+
+export async function deleteWorkspaceConnection(connectionId: string): Promise<void> {
+  if (!isTauriRuntime) return;
+  await invoke('delete_workspace_connection', { connectionId });
 }

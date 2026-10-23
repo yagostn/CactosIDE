@@ -142,6 +142,26 @@ pub struct WorkspacePanel {
     pub updated_at: String,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceConnectionInput {
+    pub id: String,
+    pub workspace_id: String,
+    pub source_panel_id: String,
+    pub target_panel_id: String,
+    pub label: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceConnectionRecord {
+    pub id: String,
+    pub workspace_id: String,
+    pub source_panel_id: String,
+    pub target_panel_id: String,
+    pub label: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EditorState {
@@ -4104,6 +4124,65 @@ async fn list_workspace_panels(
 }
 
 #[tauri::command]
+async fn delete_workspace_panel(
+    panel_id: String,
+    state: State<'_, AppState>,
+) -> Result<(), AppError> {
+    let database = pool(&state)?;
+    sqlx::query("DELETE FROM workspace_panels WHERE id = ?")
+        .bind(panel_id)
+        .execute(&database)
+        .await?;
+    Ok(())
+}
+
+#[tauri::command]
+async fn save_workspace_connection(
+    connection: WorkspaceConnectionInput,
+    state: State<'_, AppState>,
+) -> Result<(), AppError> {
+    let database = pool(&state)?;
+    sqlx::query(
+        "INSERT INTO workspace_connections (id, workspace_id, source_panel_id, target_panel_id, label) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET source_panel_id=excluded.source_panel_id, target_panel_id=excluded.target_panel_id, label=excluded.label",
+    )
+    .bind(connection.id)
+    .bind(connection.workspace_id)
+    .bind(connection.source_panel_id)
+    .bind(connection.target_panel_id)
+    .bind(connection.label)
+    .execute(&database)
+    .await?;
+    Ok(())
+}
+
+#[tauri::command]
+async fn list_workspace_connections(
+    workspace_id: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<WorkspaceConnectionRecord>, AppError> {
+    let database = pool(&state)?;
+    Ok(sqlx::query_as::<_, WorkspaceConnectionRecord>(
+        "SELECT id, workspace_id, source_panel_id, target_panel_id, label FROM workspace_connections WHERE workspace_id = ?",
+    )
+    .bind(workspace_id)
+    .fetch_all(&database)
+    .await?)
+}
+
+#[tauri::command]
+async fn delete_workspace_connection(
+    connection_id: String,
+    state: State<'_, AppState>,
+) -> Result<(), AppError> {
+    let database = pool(&state)?;
+    sqlx::query("DELETE FROM workspace_connections WHERE id = ?")
+        .bind(connection_id)
+        .execute(&database)
+        .await?;
+    Ok(())
+}
+
+#[tauri::command]
 async fn load_editor_state(
     workspace_id: String,
     state: State<'_, AppState>,
@@ -4217,6 +4296,10 @@ pub fn run() {
             delete_shared_context,
             save_workspace_panel,
             list_workspace_panels,
+            delete_workspace_panel,
+            save_workspace_connection,
+            list_workspace_connections,
+            delete_workspace_connection,
             load_editor_state,
             save_editor_state
         ])
@@ -4351,6 +4434,69 @@ mod tests {
             agent_event_content(&result).as_deref(),
             Some("CLAUDE_RESULT_OK")
         );
+    }
+
+    #[tokio::test]
+    async fn persiste_e_remove_conexoes_e_paineis_de_workspace() {
+        let database = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(
+                SqliteConnectOptions::new()
+                    .filename(":memory:")
+                    .foreign_keys(true),
+            )
+            .await
+            .expect("abrir SQLite de teste");
+        sqlx::migrate!()
+            .run(&database)
+            .await
+            .expect("aplicar migrations");
+        let now = Utc::now().to_rfc3339();
+        sqlx::query("INSERT INTO projects (id, name, path, created_at, updated_at) VALUES ('p1', 'P1', '/test/p1', ?, ?)")
+            .bind(&now).bind(&now).execute(&database).await.unwrap();
+        sqlx::query("INSERT INTO workspaces (id, project_id, name, created_at, updated_at) VALUES ('w1', 'p1', 'Main', ?, ?)")
+            .bind(&now).bind(&now).execute(&database).await.unwrap();
+        sqlx::query("INSERT INTO workspace_panels (id, workspace_id, kind, title, x, y, width, height, data, updated_at) VALUES ('panel-1', 'w1', 'note', 'Nota 1', 10.0, 20.0, 200.0, 150.0, '{}', ?)")
+            .bind(&now).execute(&database).await.unwrap();
+        sqlx::query("INSERT INTO workspace_connections (id, workspace_id, source_panel_id, target_panel_id, label) VALUES ('c1', 'w1', 'panel-1', 'panel-2', 'fluxo')")
+            .execute(&database).await.unwrap();
+
+        let count_p: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM workspace_panels WHERE workspace_id = 'w1'")
+                .fetch_one(&database)
+                .await
+                .unwrap();
+        let count_c: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM workspace_connections WHERE workspace_id = 'w1'",
+        )
+        .fetch_one(&database)
+        .await
+        .unwrap();
+        assert_eq!(count_p, 1);
+        assert_eq!(count_c, 1);
+
+        sqlx::query("DELETE FROM workspace_connections WHERE id = 'c1'")
+            .execute(&database)
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM workspace_panels WHERE id = 'panel-1'")
+            .execute(&database)
+            .await
+            .unwrap();
+
+        let count_p2: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM workspace_panels WHERE workspace_id = 'w1'")
+                .fetch_one(&database)
+                .await
+                .unwrap();
+        let count_c2: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM workspace_connections WHERE workspace_id = 'w1'",
+        )
+        .fetch_one(&database)
+        .await
+        .unwrap();
+        assert_eq!(count_p2, 0);
+        assert_eq!(count_c2, 0);
     }
 
     #[test]

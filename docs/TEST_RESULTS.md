@@ -81,3 +81,6 @@
 - Fase 09: instalação do `@google/gemini-cli 0.65.0` em `~/.local/bin/gemini`; `gemini --version` detectado com sucesso.
 - Fase 09: adaptador Gemini CLI implementado com `gemini_adapter` e `gemini_args` no backend Rust e seleção no `AgentsPanel` e `runtime.ts`; `cargo test` passou com 21 testes, incluindo restrição de parâmetros read-only (`--approval-mode plan`); `cargo clippy -- -D warnings`, `cargo fmt --check`, ESLint, 7 testes Vitest e build TypeScript/Vite passaram sem erros.
 - Fase 09: novo bundle macOS `.app` gerado com sucesso em `apps/desktop/src-tauri/target/release/bundle/macos/Workflow IDE.app` (19,31 MiB).
+- Fase 09/10: comandos Rust de persistência de conexões de workspace (`workspace_connections`) e remoção de painéis validados com teste unitário `persiste_e_remove_conexoes_e_paineis_de_workspace` (22 testes aprovados no `cargo test`).
+- Fase 09/10: componentes `NotesPane`, `TasksPane` e `BrowserPane` integrados no `RightPanel`; `App.tsx` e `Sidebar.tsx` conectados dinamicamente ao SQLite; Vitest (7 testes), ESLint (0 erros) e TypeScript/Vite build aprovados.
+- Fase 09/10: novo bundle `.app` release macOS gerado em `apps/desktop/src-tauri/target/release/bundle/macos/Workflow IDE.app` (19,46 MiB).

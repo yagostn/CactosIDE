@@ -271,7 +271,7 @@ body { min-width: 860px; min-height: 560px; overflow: hidden; background: var(--
 .right-panel-heading strong { font-size: 11px; font-weight: 550; }
 .right-panel-heading span { min-width: 0; overflow: hidden; color: #777; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
 .right-panel > .inspector-section { overflow-y: auto; }
-.right-panel > .agents-panel, .right-panel > .explorer-panel, .right-panel > .editor-panel, .right-panel > .terminal-panel, .right-panel > .process-panel, .right-panel > .git-panel { min-height: 0; flex: 1; }
+.right-panel > .agents-panel, .right-panel > .explorer-panel, .right-panel > .editor-panel, .right-panel > .terminal-panel, .right-panel > .process-panel, .right-panel > .git-panel, .right-panel > .notes-panel, .right-panel > .tasks-panel, .right-panel > .browser-panel { min-height: 0; flex: 1; display: flex; flex-direction: column; overflow: hidden; }
 .right-panel > .agents-panel { overflow-y: auto; }
 .agents-panel { background: #1d1d1d; }
 .agents-toolbar, .explorer-toolbar, .editor-toolbar, .git-toolbar { background: #202020; }
@@ -298,3 +298,7 @@ body { min-width: 860px; min-height: 560px; overflow: hidden; background: var(--
   .right-panel { flex-basis: min(400px, 40vw); }
   .save-state, .demo-chip { display: none; }
 }
+
+.notes-panel, .tasks-panel, .browser-panel { background: #1d1d1d; }
+.notes-toolbar { min-height: 38px; display: flex; align-items: center; justify-content: space-between; padding: 4px 10px; background: #202020; border-bottom: 1px solid #363636; }
+.note-editor-form { padding: 10px; display: flex; flex-direction: column; flex: 1; }
