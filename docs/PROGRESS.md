@@ -4,7 +4,7 @@ Atualizado em 2026-10-23.
 
 ## Estado atual
 
-Fase 08 — Agent Runtime e segurança: em andamento. As fundações de terminal, editor e Git continuam disponíveis; adaptadores locais, sessões Codex e o primeiro Permission Engine estão integrados.
+Fase 09 — Adaptadores adicionais: em andamento. As fundações de terminal, editor e Git continuam disponíveis; o runtime Codex, o Message Bus e o primeiro Permission Engine estão integrados.
 
 ## Implementado
 
@@ -58,13 +58,14 @@ Fase 08 — Agent Runtime e segurança: em andamento. As fundações de terminal
 - Transporte Codex: despacho manual ou automático retoma uma sessão encerrada por `external_session_id`, confirma a mensagem como `delivered` somente após o spawn aceito, usa claim atômico e devolve falhas à fila até `max_attempts`.
 - O painel Agents atualiza sessões e mensagens ao receber `agent-session-exit`, refletindo a transição da fila sem exigir uma ação manual.
 - A inserção do Message Bus usa `ON CONFLICT DO NOTHING`, compatível com o índice parcial de `dedupe_key`; o caso foi reproduzido e coberto por teste Rust.
+- Dispatcher automático validado pela janela Tauri: uma mensagem apareceu como `queued`, foi entregue como `delivered` após a saída da sessão anterior e a sessão retomada retornou `UI_CODEX_QUEUED_FIXED_OK` com eventos `thread.started`, `turn.started`, `item.completed` e `turn.completed`.
 - Ícone customizado e bundle `.app` macOS gerado com sucesso.
 - CI inicial para frontend e Rust.
 - Documentação inicial de arquitetura, decisões e continuidade.
 
 ## Ainda não validado
 
-- O bundle `.app` foi aberto pela janela Tauri e restaurou o canvas, o inspector e os painéis persistidos. O painel Agents detectou `codex-cli 0.156.1` e Claude Code `2.1.309`; Gemini CLI foi identificado como ausente. Uma sessão Codex real iniciada pela UI e sua retomada por `external_session_id` terminaram em `completed`, com eventos JSONL visíveis e respostas `UI_CODEX_OK` e `UI_CODEX_RESUME_OK`. O dispatcher automático da fila ainda precisa de uma demonstração end-to-end pela UI.
+- O bundle `.app` foi aberto pela janela Tauri e restaurou o canvas, o inspector e os painéis persistidos. O painel Agents detectou `codex-cli 0.156.1` e Claude Code `2.1.309`; Gemini CLI foi identificado como ausente. O início, a retomada e o dispatcher automático Codex já foram demonstrados pela UI com eventos JSONL reais.
 - Fluxo manual do seletor nativo com diretório real ainda não demonstrado nesta sessão.
 - Empacotamento `.dmg` falha no ambiente atual porque `hdiutil` retorna `Dispositivo não configurado`.
 - LSP ainda não implementado.
@@ -76,4 +77,4 @@ Fase 08 — Agent Runtime e segurança: em andamento. As fundações de terminal
 
 ## Próxima tarefa
 
-Exercitar o despacho automático de uma mensagem enfileirada após a conclusão de uma sessão Codex pela janela Tauri e demonstrar a transição de estados no painel Agents.
+Implementar uma sessão Claude Code real usando o protocolo `claude -p --output-format stream-json`, com persistência de eventos e estados no mesmo contrato do Agent Runtime.

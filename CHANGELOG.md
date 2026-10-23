@@ -39,3 +39,4 @@
 - Validação end-to-end do adaptador Codex pela UI: sessão `read-only` e retomada por `external_session_id` concluíram com eventos JSONL e respostas controladas.
 - Painel Agents atualiza automaticamente o histórico do Message Bus quando uma sessão termina.
 - Correção da persistência de mensagens com deduplicação no SQLite e teste de regressão para o índice parcial.
+- Dispatcher automático validado na UI: mensagens passam de `queued` para `delivered` e retomam a sessão Codex por `external_session_id`.
