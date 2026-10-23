@@ -62,9 +62,9 @@ export function AgentsPanel({ project }: { project: Project | null }) {
       const parsed = parseAgentEvent(event.payload);
       setEvents((current) => [...current.slice(-39), parsed]);
     }).then((unlisten) => { unlistenEvent = unlisten; });
-    void listen<{ sessionId: string }>('agent-session-exit', () => { void refreshSessions(); }).then((unlisten) => { unlistenExit = unlisten; });
+    void listen<{ sessionId: string }>('agent-session-exit', () => { void Promise.all([refreshSessions(), refreshMessages()]); }).then((unlisten) => { unlistenExit = unlisten; });
     return () => { unlistenEvent?.(); unlistenExit?.(); };
-  }, [refreshSessions]);
+  }, [refreshMessages, refreshSessions]);
   const start = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!project || !prompt.trim()) return;

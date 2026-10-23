@@ -56,6 +56,7 @@ Fase 08 — Agent Runtime e segurança: em andamento. As fundações de terminal
 - Fundação do Message Bus e Context Manager: migration `0009_messaging_context.sql`, mensagens JSON com correlação/deduplicação/limites de entrega e contexto persistido por escopo com proveniência.
 - Painel Agents conectado ao Message Bus para selecionar sessões ativas, enfileirar mensagens `MESSAGE` e consultar o histórico persistido.
 - Transporte Codex: despacho manual ou automático retoma uma sessão encerrada por `external_session_id`, confirma a mensagem como `delivered` somente após o spawn aceito, usa claim atômico e devolve falhas à fila até `max_attempts`.
+- O painel Agents atualiza sessões e mensagens ao receber `agent-session-exit`, refletindo a transição da fila sem exigir uma ação manual.
 - Ícone customizado e bundle `.app` macOS gerado com sucesso.
 - CI inicial para frontend e Rust.
 - Documentação inicial de arquitetura, decisões e continuidade.
