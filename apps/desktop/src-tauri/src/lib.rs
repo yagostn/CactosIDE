@@ -1,9 +1,9 @@
 use std::{
     collections::HashMap,
     fs,
-    io::{Read, Write},
+    io::{BufRead, BufReader, Read, Write},
     path::{Component, Path, PathBuf},
-    process::Command,
+    process::{Child, Command, Stdio},
     sync::{Arc, Mutex},
 };
 
@@ -26,11 +26,17 @@ pub struct TerminalSession {
     child: Arc<Mutex<Box<dyn portable_pty::Child + Send + Sync>>>,
 }
 
+pub struct ProcessSession {
+    pub child: Arc<Mutex<Child>>,
+    pub project_path: String,
+}
+
 #[derive(Default)]
 pub struct AppState {
     pub db: Mutex<Option<SqlitePool>>,
     pub terminals: Mutex<HashMap<String, TerminalSession>>,
     pub watchers: Mutex<HashMap<String, RecommendedWatcher>>,
+    pub processes: Arc<Mutex<HashMap<String, ProcessSession>>>,
 }
 
 #[derive(Debug, Error)]
@@ -191,6 +197,35 @@ pub struct TerminalOutput {
 
 #[derive(Debug, Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
+pub struct ProcessOutput {
+    pub process_id: String,
+    pub stream: String,
+    pub data: String,
+}
+
+#[derive(Debug, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ProcessExit {
+    pub process_id: String,
+    pub code: Option<i32>,
+}
+
+#[derive(Debug, Clone, Serialize, FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct ProcessRecord {
+    pub id: String,
+    pub project_path: String,
+    pub cwd: String,
+    pub command: String,
+    pub status: String,
+    pub pid: Option<i64>,
+    pub detected_port: Option<i64>,
+    pub created_at: String,
+    pub ended_at: Option<String>,
+}
+
+#[derive(Debug, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
 pub struct TerminalExit {
     pub session_id: String,
     pub code: Option<u32>,
@@ -318,6 +353,12 @@ async fn initialize_runtime(
     sqlx::migrate!().run(&database).await?;
     sqlx::query(
         "UPDATE terminals SET status = 'interrupted', ended_at = ? WHERE status = 'running'",
+    )
+    .bind(Utc::now().to_rfc3339())
+    .execute(&database)
+    .await?;
+    sqlx::query(
+        "UPDATE processes SET status = 'interrupted', ended_at = ? WHERE status = 'running'",
     )
     .bind(Utc::now().to_rfc3339())
     .execute(&database)
@@ -759,6 +800,229 @@ async fn list_terminals(
 ) -> Result<Vec<TerminalRecord>, AppError> {
     let database = pool(&state)?;
     Ok(sqlx::query_as::<_, TerminalRecord>("SELECT id, project_path, cwd, shell, status, created_at, ended_at FROM terminals WHERE project_path = ? ORDER BY created_at DESC LIMIT 20")
+        .bind(project_path)
+        .fetch_all(&database)
+        .await?)
+}
+
+fn parse_process_command(command: &str) -> Result<(String, Vec<String>), AppError> {
+    let mut parts = command.split_whitespace();
+    let executable = parts
+        .next()
+        .ok_or_else(|| AppError::Terminal("o comando do processo não pode ser vazio".into()))?;
+    if executable.starts_with('-') {
+        return Err(AppError::Terminal("executável de processo inválido".into()));
+    }
+    Ok((
+        executable.to_string(),
+        parts.map(ToString::to_string).collect(),
+    ))
+}
+
+fn detect_process_port(data: &str) -> Option<i64> {
+    ["localhost:", "127.0.0.1:", "0.0.0.0:", "port "]
+        .iter()
+        .find_map(|marker| {
+            data.to_ascii_lowercase().find(marker).and_then(|index| {
+                let value = data[index + marker.len()..]
+                    .chars()
+                    .take_while(|character| character.is_ascii_digit())
+                    .collect::<String>();
+                let port = value.parse::<i64>().ok()?;
+                (1..=65_535).contains(&port).then_some(port)
+            })
+        })
+}
+
+fn emit_process_output(
+    app: &AppHandle,
+    process_id: &str,
+    stream: &str,
+    data: String,
+    database: &SqlitePool,
+) {
+    if let Some(port) = detect_process_port(&data) {
+        let process_id = process_id.to_string();
+        let database = database.clone();
+        tauri::async_runtime::spawn(async move {
+            let _ = sqlx::query("UPDATE processes SET detected_port = ? WHERE id = ?")
+                .bind(port)
+                .bind(process_id)
+                .execute(&database)
+                .await;
+        });
+    }
+    let _ = app.emit(
+        "process-output",
+        ProcessOutput {
+            process_id: process_id.to_string(),
+            stream: stream.to_string(),
+            data,
+        },
+    );
+}
+
+fn spawn_process_reader<R>(
+    app: AppHandle,
+    database: SqlitePool,
+    process_id: String,
+    stream: &'static str,
+    reader: R,
+) where
+    R: Read + Send + 'static,
+{
+    std::thread::spawn(move || {
+        let mut reader = BufReader::new(reader);
+        let mut line = String::new();
+        loop {
+            line.clear();
+            match reader.read_line(&mut line) {
+                Ok(0) | Err(_) => break,
+                Ok(_) => emit_process_output(&app, &process_id, stream, line.clone(), &database),
+            }
+        }
+    });
+}
+
+#[tauri::command]
+async fn start_process(
+    app: AppHandle,
+    project_path: String,
+    command: String,
+    state: State<'_, AppState>,
+) -> Result<ProcessRecord, AppError> {
+    let (_, cwd) = safe_project_path(&project_path, "", false)?;
+    let (executable, args) = parse_process_command(&command)?;
+    let database = pool(&state)?;
+    let mut child = Command::new(&executable)
+        .args(&args)
+        .current_dir(&cwd)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| {
+            AppError::Terminal(format!("não foi possível iniciar processo: {error}"))
+        })?;
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
+    let id = Uuid::new_v4().to_string();
+    let pid = i64::from(child.id());
+    let now = Utc::now().to_rfc3339();
+    let command = std::iter::once(executable.as_str())
+        .chain(args.iter().map(String::as_str))
+        .collect::<Vec<_>>()
+        .join(" ");
+    sqlx::query("INSERT INTO processes (id, project_path, cwd, command, status, pid, created_at) VALUES (?, ?, ?, ?, 'running', ?, ?)")
+        .bind(&id)
+        .bind(&project_path)
+        .bind(cwd.to_string_lossy().as_ref())
+        .bind(&command)
+        .bind(pid)
+        .bind(&now)
+        .execute(&database)
+        .await?;
+    let child = Arc::new(Mutex::new(child));
+    state
+        .processes
+        .lock()
+        .map_err(|_| AppError::Terminal("não foi possível registrar o processo".into()))?
+        .insert(
+            id.clone(),
+            ProcessSession {
+                child: child.clone(),
+                project_path: project_path.clone(),
+            },
+        );
+    if let Some(stdout) = stdout {
+        spawn_process_reader(app.clone(), database.clone(), id.clone(), "stdout", stdout);
+    }
+    if let Some(stderr) = stderr {
+        spawn_process_reader(app.clone(), database.clone(), id.clone(), "stderr", stderr);
+    }
+    let database_for_exit = database.clone();
+    let processes = state.processes.clone();
+    let process_id = id.clone();
+    std::thread::spawn(move || {
+        let code = child
+            .lock()
+            .ok()
+            .and_then(|mut child| child.wait().ok())
+            .and_then(|status| status.code());
+        let ended_at = Utc::now().to_rfc3339();
+        tauri::async_runtime::spawn(async move {
+            let _ = sqlx::query("UPDATE processes SET status = CASE WHEN status = 'terminated' THEN status ELSE 'exited' END, ended_at = ? WHERE id = ?")
+                .bind(ended_at)
+                .bind(&process_id)
+                .execute(&database_for_exit)
+                .await;
+            let _ = app.emit(
+                "process-exit",
+                ProcessExit {
+                    process_id: process_id.clone(),
+                    code,
+                },
+            );
+            if let Ok(mut processes) = processes.lock() {
+                processes.remove(&process_id);
+            }
+        });
+    });
+    Ok(ProcessRecord {
+        id,
+        project_path,
+        cwd: cwd.to_string_lossy().into_owned(),
+        command,
+        status: "running".into(),
+        pid: Some(pid),
+        detected_port: None,
+        created_at: now,
+        ended_at: None,
+    })
+}
+
+#[tauri::command]
+async fn stop_process(
+    project_path: String,
+    process_id: String,
+    state: State<'_, AppState>,
+) -> Result<(), AppError> {
+    let database = pool(&state)?;
+    let child = {
+        let processes = state
+            .processes
+            .lock()
+            .map_err(|_| AppError::Terminal("não foi possível acessar os processos".into()))?;
+        let process = processes
+            .get(&process_id)
+            .ok_or_else(|| AppError::Terminal("processo não encontrado ou já encerrado".into()))?;
+        if process.project_path != project_path {
+            return Err(AppError::Terminal(
+                "processo não pertence ao projeto atual".into(),
+            ));
+        }
+        process.child.clone()
+    };
+    child
+        .lock()
+        .map_err(|_| AppError::Terminal("processo indisponível".into()))?
+        .kill()
+        .map_err(|error| AppError::Terminal(error.to_string()))?;
+    sqlx::query("UPDATE processes SET status = 'terminated', ended_at = ? WHERE id = ? AND status = 'running'")
+        .bind(Utc::now().to_rfc3339())
+        .bind(process_id)
+        .execute(&database)
+        .await?;
+    Ok(())
+}
+
+#[tauri::command]
+async fn list_processes(
+    project_path: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<ProcessRecord>, AppError> {
+    let database = pool(&state)?;
+    Ok(sqlx::query_as::<_, ProcessRecord>("SELECT id, project_path, cwd, command, status, pid, detected_port, created_at, ended_at FROM processes WHERE project_path = ? ORDER BY created_at DESC LIMIT 30")
         .bind(project_path)
         .fetch_all(&database)
         .await?)
@@ -1243,6 +1507,9 @@ pub fn run() {
             resize_terminal,
             terminate_terminal,
             list_terminals,
+            start_process,
+            stop_process,
+            list_processes,
             git_status,
             git_branches,
             git_checkout,
@@ -1326,6 +1593,20 @@ mod tests {
         assert_eq!(history[0].short_hash, "0123456");
         assert_eq!(history[0].subject, "feat: histórico");
         assert_eq!(history[0].author, "Workflow IDE");
+    }
+
+    #[test]
+    fn valida_comando_e_detecta_porta_de_processo() {
+        let (executable, args) = parse_process_command("pnpm dev --host 127.0.0.1").unwrap();
+        assert_eq!(executable, "pnpm");
+        assert_eq!(args, ["dev", "--host", "127.0.0.1"]);
+        assert_eq!(
+            detect_process_port("ready at http://localhost:4173/"),
+            Some(4173)
+        );
+        assert_eq!(detect_process_port("listening on port 3000"), Some(3000));
+        assert_eq!(detect_process_port("sem servidor"), None);
+        assert!(parse_process_command("").is_err());
     }
 
     #[test]

@@ -38,3 +38,5 @@
 - Fase 07: migration `0004_git_worktrees.sql` aplicada em SQLite `:memory:`; criação, listagem e remoção de worktree em repositório temporário passaram; bundle `.app` gerado com 17,43 MiB.
 - Fase 07: histórico de commits foi validado por parsing e integração em repositório temporário; estados de conflito `UU` são identificados e encaminhados para revisão no editor/diff; `cargo fmt --check`, `cargo check`, Clippy e 7 testes Rust passaram.
 - Fase 07: TypeScript via build, ESLint, 2 testes Vitest e bundle Tauri `.app` passaram após integrar histórico e revisão de conflitos; artefato gerado com 17,50 MiB. O aviso de chunk JavaScript acima de 500 kB permanece.
+- Fase 07: migration `0005_processes.sql` aplicada em SQLite `:memory:`; Process Manager local, parsing seguro de comandos, detecção de portas e streaming de stdout/stderr passaram em `cargo check`, Clippy e 8 testes Rust; frontend passou em TypeScript via build, ESLint, 2 testes Vitest e Vite build.
+- Fase 07: bundle Tauri `.app` macOS passou após integrar o Process Manager; artefato gerado com 17,71 MiB. O aviso de chunk JavaScript acima de 500 kB permanece.

@@ -11,6 +11,7 @@ export type FileChangeEvent = { projectPath: string; paths: string[]; kind: stri
 export type EditorState = { openFiles: string[]; activeFile: string | null };
 export type TerminalInfo = { id: string; cwd: string; shell: string };
 export type TerminalRecord = { id: string; projectPath: string; cwd: string; shell: string; status: string; createdAt: string; endedAt: string | null };
+export type ProcessRecord = { id: string; projectPath: string; cwd: string; command: string; status: string; pid: number | null; detectedPort: number | null; createdAt: string; endedAt: string | null };
 export type GitChange = { path: string; indexStatus: string; worktreeStatus: string; conflicted: boolean };
 export type GitStatus = { branch: string; changes: GitChange[] };
 export type GitBranch = { name: string; current: boolean };
@@ -98,6 +99,21 @@ export async function terminateTerminal(sessionId: string): Promise<void> {
 export async function listTerminals(projectPath: string): Promise<TerminalRecord[]> {
   if (!isTauriRuntime) return [];
   return invoke<TerminalRecord[]>('list_terminals', { projectPath });
+}
+
+export async function startProcess(projectPath: string, command: string): Promise<ProcessRecord> {
+  if (!isTauriRuntime) return { id: crypto.randomUUID(), projectPath, cwd: projectPath, command, status: 'running', pid: null, detectedPort: null, createdAt: new Date().toISOString(), endedAt: null };
+  return invoke<ProcessRecord>('start_process', { projectPath, command });
+}
+
+export async function stopProcess(projectPath: string, processId: string): Promise<void> {
+  if (!isTauriRuntime) return;
+  await invoke('stop_process', { projectPath, processId });
+}
+
+export async function listProcesses(projectPath: string): Promise<ProcessRecord[]> {
+  if (!isTauriRuntime) return [];
+  return invoke<ProcessRecord[]>('list_processes', { projectPath });
 }
 
 export async function gitStatus(projectPath: string): Promise<GitStatus> {

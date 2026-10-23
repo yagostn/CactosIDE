@@ -36,6 +36,7 @@ Fase 07 — Git e edição reativa: em andamento. As fundações de terminal e e
 - Eventos Tauri para streaming de saída, entrada bidirecional, resize e encerramento.
 - Painel xterm.js integrado ao acesso rápido do workspace.
 - Metadados de terminais persistidos em SQLite com histórico por projeto e estados `running`, `exited`, `terminated` e `interrupted`.
+- Process Manager inicial com execução local sem shell intermediário, streaming separado de stdout/stderr, encerramento do processo filho, PID, estado e detecção de portas anunciadas pela saída.
 - Git Manager inicial com branch, status porcelain, stage/unstage, diff staged/não staged e commit local.
 - Listagem de branches locais e troca segura com `git switch`, sem reset destrutivo.
 - Git Worktrees reais: listagem via `git worktree`, criação com branch própria, validação de caminhos e migration SQLite `0004_git_worktrees`.
@@ -53,9 +54,10 @@ Fase 07 — Git e edição reativa: em andamento. As fundações de terminal e e
 - LSP ainda não implementado.
 - Restauração de processos vivos ainda não implementada; sessões ativas são marcadas `interrupted` ao iniciar a IDE.
 - Push, pull e GitHub ainda não implementados.
+- Health checks, reinício e encerramento de árvores de processos ainda não implementados; o Process Manager atual controla o processo filho direto.
 - PTY persistente, gerenciamento avançado de processos, agentes, SSH, browser e workflow engine ainda não implementados.
 - Fluxo manual do Git no `.app` ainda precisa ser demonstrado com um repositório temporário.
 
 ## Próxima tarefa
 
-Iniciar o Process Manager para servidores locais, portas, logs e health checks.
+Adicionar health checks, reinício seguro e agrupamento de processos ao Process Manager.

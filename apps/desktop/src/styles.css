@@ -48,6 +48,22 @@
 .terminal-record-status { color: var(--accent-amber); }
 .terminal-record-status.exited { color: var(--muted); }
 .terminal-record-status.running { color: var(--accent-green); }
+.process-panel { min-height: 0; display: flex; flex: 1; flex-direction: column; background: #0f1216; }
+.process-form { display: flex; gap: 6px; padding: 9px; border-bottom: 1px solid var(--border); }
+.process-form input { min-width: 0; flex: 1; height: 29px; padding: 0 8px; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 5px; outline: 0; font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.process-form input:focus { border-color: var(--accent-green); }
+.process-form .primary-button { height: 29px; padding: 0 8px; }
+.process-error { margin: 8px 10px 0; }
+.process-list { min-height: 0; flex: 1; overflow: auto; padding: 7px; }
+.process-item { border: 1px solid rgba(48,52,59,.75); border-radius: 6px; color: var(--muted); font-size: 10px; }
+.process-item + .process-item { margin-top: 6px; }
+.process-item summary { display: flex; align-items: center; gap: 7px; min-height: 31px; padding: 0 8px; cursor: pointer; list-style: none; }
+.process-item summary::-webkit-details-marker { display: none; }
+.process-command { min-width: 0; flex: 1; overflow: hidden; color: var(--text); font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; text-overflow: ellipsis; white-space: nowrap; }
+.process-status { color: #7b8590; }
+.process-stop { width: 23px; height: 23px; color: #e58f8f; }
+.process-meta { display: flex; gap: 10px; padding: 0 8px 7px 20px; color: #737d88; }
+.process-log { max-height: 150px; overflow: auto; margin: 0; padding: 8px; color: #b9c2ce; background: #0b0e12; border-top: 1px solid rgba(48,52,59,.75); font: 10px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; }
 .git-panel { min-height: 0; display: flex; flex: 1; flex-direction: column; background: #0f1216; }
 .git-toolbar { display: flex; align-items: center; justify-content: space-between; min-height: 38px; padding: 4px 10px; border-bottom: 1px solid var(--border); }
 .git-branch-select { max-width: 260px; height: 26px; padding: 0 8px; color: var(--accent-purple); background: var(--surface); border: 1px solid var(--border); border-radius: 5px; outline: 0; font-size: 10px; }
