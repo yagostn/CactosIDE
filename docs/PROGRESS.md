@@ -4,7 +4,7 @@ Atualizado em 2026-10-22.
 
 ## Estado atual
 
-Fase 04 — arquivos e editor: em andamento.
+Fase 05 — terminal: em andamento.
 
 ## Implementado
 
@@ -26,6 +26,9 @@ Fase 04 — arquivos e editor: em andamento.
 - API Rust para listar, ler e gravar arquivos de texto dentro do projeto.
 - Monaco Editor com syntax highlighting inicial, edição e salvamento.
 - Testes Rust para caminho interno e rejeição de traversal.
+- Terminal Manager com `portable-pty` para shell nativo por plataforma.
+- Eventos Tauri para streaming de saída, entrada bidirecional, resize e encerramento.
+- Painel xterm.js integrado ao acesso rápido do workspace.
 - Ícone customizado e bundle `.app` macOS gerado com sucesso.
 - CI inicial para frontend e Rust.
 - Documentação inicial de arquitetura, decisões e continuidade.
@@ -36,8 +39,9 @@ Fase 04 — arquivos e editor: em andamento.
 - Fluxo manual do seletor nativo com diretório real ainda não demonstrado nesta sessão.
 - Empacotamento `.dmg` falha no ambiente atual porque `hdiutil` retorna `Dispositivo não configurado`.
 - File watchers, abas, diff, conflitos e LSP ainda não implementados.
+- Restauração de metadados de terminais e gerenciamento avançado de processos ainda não implementados.
 - PTY, Git, agentes, SSH, browser e workflow engine ainda não implementados.
 
 ## Próxima tarefa
 
-Implementar file watchers, abas persistentes, diff e resolução de conflitos de edição.
+Adicionar file watchers, abas persistentes, diff e resolução de conflitos de edição; depois persistir metadados de terminais.

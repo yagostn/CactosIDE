@@ -1,23 +1,33 @@
 use std::{
+    collections::HashMap,
     fs,
+    io::{Read, Write},
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{Arc, Mutex},
 };
 
 use chrono::Utc;
+use portable_pty::{native_pty_system, CommandBuilder, MasterPty, PtySize};
 use serde::{Deserialize, Serialize};
 use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions},
     FromRow, SqlitePool,
 };
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use thiserror::Error;
 use tracing::info;
 use uuid::Uuid;
 
+pub struct TerminalSession {
+    writer: Arc<Mutex<Box<dyn Write + Send>>>,
+    master: Arc<Mutex<Box<dyn MasterPty + Send>>>,
+    child: Arc<Mutex<Box<dyn portable_pty::Child + Send + Sync>>>,
+}
+
 #[derive(Default)]
 pub struct AppState {
     pub db: Mutex<Option<SqlitePool>>,
+    pub terminals: Mutex<HashMap<String, TerminalSession>>,
 }
 
 #[derive(Debug, Error)]
@@ -38,6 +48,8 @@ pub enum AppError {
     InvalidUtf8(String),
     #[error("arquivo excede o limite de leitura de 2 MiB: {0}")]
     FileTooLarge(String),
+    #[error("erro de terminal: {0}")]
+    Terminal(String),
 }
 
 impl Serialize for AppError {
@@ -120,6 +132,28 @@ pub struct FileEntry {
 pub struct FileContent {
     pub relative_path: String,
     pub content: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalInfo {
+    pub id: String,
+    pub cwd: String,
+    pub shell: String,
+}
+
+#[derive(Debug, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalOutput {
+    pub session_id: String,
+    pub data: String,
+}
+
+#[derive(Debug, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalExit {
+    pub session_id: String,
+    pub code: Option<u32>,
 }
 
 fn project_root(project_path: &str) -> Result<PathBuf, AppError> {
@@ -354,6 +388,173 @@ async fn write_file(
     Ok(())
 }
 
+fn default_shell() -> String {
+    #[cfg(windows)]
+    {
+        std::env::var("COMSPEC").unwrap_or_else(|_| "cmd.exe".into())
+    }
+    #[cfg(not(windows))]
+    {
+        std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into())
+    }
+}
+
+#[tauri::command]
+async fn create_terminal(
+    app: AppHandle,
+    project_path: String,
+    rows: u16,
+    cols: u16,
+    state: State<'_, AppState>,
+) -> Result<TerminalInfo, AppError> {
+    let (_, cwd) = safe_project_path(&project_path, "", false)?;
+    let shell = default_shell();
+    let pty_system = native_pty_system();
+    let pair = pty_system
+        .openpty(PtySize {
+            rows: rows.max(1),
+            cols: cols.max(1),
+            pixel_width: 0,
+            pixel_height: 0,
+        })
+        .map_err(|error| AppError::Terminal(error.to_string()))?;
+    let mut command = CommandBuilder::new(&shell);
+    command.cwd(&cwd);
+    #[cfg(not(windows))]
+    command.arg("-l");
+    let child = pair
+        .slave
+        .spawn_command(command)
+        .map_err(|error| AppError::Terminal(error.to_string()))?;
+    let reader = pair
+        .master
+        .try_clone_reader()
+        .map_err(|error| AppError::Terminal(error.to_string()))?;
+    let writer = pair
+        .master
+        .take_writer()
+        .map_err(|error| AppError::Terminal(error.to_string()))?;
+    let id = Uuid::new_v4().to_string();
+    let session_id = id.clone();
+    let terminal = TerminalSession {
+        writer: Arc::new(Mutex::new(writer)),
+        master: Arc::new(Mutex::new(pair.master)),
+        child: Arc::new(Mutex::new(child)),
+    };
+    state
+        .terminals
+        .lock()
+        .map_err(|_| AppError::Terminal("não foi possível registrar a sessão".into()))?
+        .insert(id.clone(), terminal);
+    std::thread::spawn(move || {
+        let mut reader = reader;
+        let mut buffer = [0_u8; 8192];
+        loop {
+            match reader.read(&mut buffer) {
+                Ok(0) | Err(_) => break,
+                Ok(size) => {
+                    let data = String::from_utf8_lossy(&buffer[..size]).into_owned();
+                    let _ = app.emit(
+                        "terminal-output",
+                        TerminalOutput {
+                            session_id: session_id.clone(),
+                            data,
+                        },
+                    );
+                }
+            }
+        }
+        let _ = app.emit(
+            "terminal-exit",
+            TerminalExit {
+                session_id,
+                code: None,
+            },
+        );
+    });
+    Ok(TerminalInfo {
+        id,
+        cwd: cwd.to_string_lossy().into_owned(),
+        shell,
+    })
+}
+
+#[tauri::command]
+async fn write_terminal(
+    session_id: String,
+    data: String,
+    state: State<'_, AppState>,
+) -> Result<(), AppError> {
+    let terminals = state
+        .terminals
+        .lock()
+        .map_err(|_| AppError::Terminal("não foi possível acessar as sessões".into()))?;
+    let terminal = terminals
+        .get(&session_id)
+        .ok_or_else(|| AppError::Terminal("sessão não encontrada".into()))?;
+    let mut writer = terminal
+        .writer
+        .lock()
+        .map_err(|_| AppError::Terminal("writer indisponível".into()))?;
+    writer
+        .write_all(data.as_bytes())
+        .map_err(|error| AppError::Terminal(error.to_string()))?;
+    writer
+        .flush()
+        .map_err(|error| AppError::Terminal(error.to_string()))?;
+    Ok(())
+}
+
+#[tauri::command]
+async fn resize_terminal(
+    session_id: String,
+    rows: u16,
+    cols: u16,
+    state: State<'_, AppState>,
+) -> Result<(), AppError> {
+    let terminals = state
+        .terminals
+        .lock()
+        .map_err(|_| AppError::Terminal("não foi possível acessar as sessões".into()))?;
+    let terminal = terminals
+        .get(&session_id)
+        .ok_or_else(|| AppError::Terminal("sessão não encontrada".into()))?;
+    let master = terminal
+        .master
+        .lock()
+        .map_err(|_| AppError::Terminal("master indisponível".into()))?;
+    master
+        .resize(PtySize {
+            rows: rows.max(1),
+            cols: cols.max(1),
+            pixel_width: 0,
+            pixel_height: 0,
+        })
+        .map_err(|error| AppError::Terminal(error.to_string()))?;
+    Ok(())
+}
+
+#[tauri::command]
+async fn terminate_terminal(
+    session_id: String,
+    state: State<'_, AppState>,
+) -> Result<(), AppError> {
+    let terminal = state
+        .terminals
+        .lock()
+        .map_err(|_| AppError::Terminal("não foi possível acessar as sessões".into()))?
+        .remove(&session_id);
+    if let Some(terminal) = terminal {
+        terminal
+            .child
+            .lock()
+            .map_err(|_| AppError::Terminal("child indisponível".into()))?
+            .kill()
+            .map_err(|error| AppError::Terminal(error.to_string()))?;
+    }
+    Ok(())
+}
+
 #[tauri::command]
 async fn save_workspace_panel(
     panel: WorkspacePanelInput,
@@ -395,6 +596,10 @@ pub fn run() {
             list_directory,
             read_file,
             write_file,
+            create_terminal,
+            write_terminal,
+            resize_terminal,
+            terminate_terminal,
             save_workspace_panel,
             list_workspace_panels
         ])

@@ -18,3 +18,6 @@
 - Validação da Fase 02: TypeScript, ESLint, 2 testes Vitest, Vite build, `cargo fmt --check`, `cargo check`, Clippy e bundle `.app` passaram.
 - Fase 04: `cargo test` passou com 2 testes de segurança de caminhos; Clippy passou.
 - Fase 04: bundle `.app` macOS passou após integrar Explorer e Monaco.
+- Fase 05: xterm.js, ESLint, TypeScript, Vitest e Vite build passaram; o bundle JS emite apenas aviso de chunk acima de 500 kB.
+- Fase 05: `cargo fmt --check`, `cargo check`, Clippy e `cargo test` passaram; 2 testes Rust de segurança.
+- Fase 05: bundle `.app` macOS passou com Terminal Manager e portable-pty.

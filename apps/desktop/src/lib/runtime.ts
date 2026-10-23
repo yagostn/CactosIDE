@@ -2,31 +2,32 @@ import type { Project, Workspace, WorkspacePanel } from '@workflow-ide/shared-ty
 import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
 
-const isTauri = '__TAURI_INTERNALS__' in window;
+export const isTauriRuntime = '__TAURI_INTERNALS__' in window;
 
 export type RuntimeInfo = { databasePath: string; platform: string };
 export type FileEntry = { name: string; relativePath: string; kind: 'file' | 'directory'; size: number };
 export type FileContent = { relativePath: string; content: string };
+export type TerminalInfo = { id: string; cwd: string; shell: string };
 
 export async function initializeRuntime(): Promise<RuntimeInfo> {
-  if (!isTauri) return { databasePath: 'browser-development', platform: navigator.platform };
+  if (!isTauriRuntime) return { databasePath: 'browser-development', platform: navigator.platform };
   return invoke<RuntimeInfo>('initialize_runtime');
 }
 
 export async function listProjects(): Promise<Project[]> {
-  if (!isTauri) return [];
+  if (!isTauriRuntime) return [];
   return invoke<Project[]>('list_projects');
 }
 
 export async function createProject(name: string, path: string): Promise<Project> {
-  if (!isTauri) {
+  if (!isTauriRuntime) {
     return { id: crypto.randomUUID(), name, path, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
   }
   return invoke<Project>('create_project', { name, path });
 }
 
 export async function selectDirectory(): Promise<string | null> {
-  if (!isTauri) return null;
+  if (!isTauriRuntime) return null;
   const selected = await open({
     directory: true,
     multiple: false,
@@ -36,51 +37,71 @@ export async function selectDirectory(): Promise<string | null> {
 }
 
 export async function touchProject(projectId: string): Promise<void> {
-  if (!isTauri) return;
+  if (!isTauriRuntime) return;
   await invoke('touch_project', { projectId });
 }
 
 export async function listDirectory(projectPath: string, relativePath = ''): Promise<FileEntry[]> {
-  if (!isTauri) return [];
+  if (!isTauriRuntime) return [];
   return invoke<FileEntry[]>('list_directory', { projectPath, relativePath });
 }
 
 export async function readProjectFile(projectPath: string, relativePath: string): Promise<FileContent> {
-  if (!isTauri) return { relativePath, content: '' };
+  if (!isTauriRuntime) return { relativePath, content: '' };
   return invoke<FileContent>('read_file', { projectPath, relativePath });
 }
 
 export async function writeProjectFile(projectPath: string, relativePath: string, content: string): Promise<void> {
-  if (!isTauri) return;
+  if (!isTauriRuntime) return;
   await invoke('write_file', { projectPath, relativePath, content });
 }
 
+export async function createTerminal(projectPath: string, rows: number, cols: number): Promise<TerminalInfo> {
+  if (!isTauriRuntime) return { id: 'browser-terminal', cwd: projectPath, shell: 'browser' };
+  return invoke<TerminalInfo>('create_terminal', { projectPath, rows, cols });
+}
+
+export async function writeTerminal(sessionId: string, data: string): Promise<void> {
+  if (!isTauriRuntime) return;
+  await invoke('write_terminal', { sessionId, data });
+}
+
+export async function resizeTerminal(sessionId: string, rows: number, cols: number): Promise<void> {
+  if (!isTauriRuntime) return;
+  await invoke('resize_terminal', { sessionId, rows, cols });
+}
+
+export async function terminateTerminal(sessionId: string): Promise<void> {
+  if (!isTauriRuntime) return;
+  await invoke('terminate_terminal', { sessionId });
+}
+
 export async function listWorkspacePanels(workspaceId: string): Promise<WorkspacePanel[]> {
-  if (!isTauri) return [];
+  if (!isTauriRuntime) return [];
   return invoke<WorkspacePanel[]>('list_workspace_panels', { workspaceId });
 }
 
 export async function saveWorkspacePanel(panel: WorkspacePanel): Promise<void> {
-  if (!isTauri) return;
+  if (!isTauriRuntime) return;
   await invoke('save_workspace_panel', { panel });
 }
 
 export async function createWorkspace(projectId: string, name: string): Promise<Workspace> {
-  if (!isTauri) {
+  if (!isTauriRuntime) {
     return { id: crypto.randomUUID(), projectId, name, layout: '{}', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
   }
   return invoke<Workspace>('create_workspace', { projectId, name });
 }
 
 export async function listWorkspaces(projectId: string): Promise<Workspace[]> {
-  if (!isTauri) return [];
+  if (!isTauriRuntime) return [];
   return invoke<Workspace[]>('list_workspaces', { projectId });
 }
 
 type PersistedWorkspacePanel = Omit<WorkspacePanel, 'data'> & { data: string };
 
 export async function loadWorkspacePanels(workspaceId: string): Promise<WorkspacePanel[]> {
-  if (!isTauri) return [];
+  if (!isTauriRuntime) return [];
   const panels = await invoke<PersistedWorkspacePanel[]>('list_workspace_panels', { workspaceId });
   return panels.map((panel) => ({ ...panel, data: JSON.parse(panel.data) as Record<string, unknown> }));
 }

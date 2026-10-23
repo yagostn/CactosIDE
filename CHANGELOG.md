@@ -6,3 +6,4 @@
 - Canvas espacial com nós, conexões, painel contextual e persistência de posições.
 - Runtime Tauri 2 com SQLite/WAL, projetos e workspaces.
 - Seletor nativo de diretórios, explorer real e Monaco Editor com leitura e gravação segura de arquivos.
+- Terminal nativo com portable-pty e painel xterm.js para shell local interativo.
