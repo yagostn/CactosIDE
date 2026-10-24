@@ -8,7 +8,7 @@ React UI
   └── Tauri invoke: fronteira tipada com Rust
 
 Contratos compartilhados
-  └── @workflow-ide/shared-types: modelos TypeScript e schemas Zod para Git, processos, GitHub e agentes
+  └── @cactos-ide/shared-types: modelos TypeScript e schemas Zod para Git, processos, GitHub e agentes
 
 Rust/Tauri
   ├── commands: API mínima exposta ao frontend

@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Workflow IDE",
+  "productName": "Cactos IDE",
   "version": "0.1.0",
   "identifier": "dev.workflowide.desktop",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Workflow IDE",
+        "title": "Cactos IDE",
         "width": 1440,
         "height": 920,
         "minWidth": 1000,
@@ -31,6 +31,6 @@
     "category": "DeveloperTool",
     "shortDescription": "IDE local-first para desenvolvimento com múltiplos agentes",
     "longDescription": "Uma IDE desktop espacial para projetos, agentes, terminais, Git e workflows de desenvolvimento.",
-    "copyright": "Copyright © 2026 Workflow IDE contributors"
+    "copyright": "Copyright © 2026 Cactos IDE contributors"
   }
 }

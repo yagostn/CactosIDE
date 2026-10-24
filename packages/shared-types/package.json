@@ -1,5 +1,5 @@
 {
-  "name": "@workflow-ide/shared-types",
+  "name": "@cactos-ide/shared-types",
   "version": "0.1.0",
   "private": true,
   "type": "module",

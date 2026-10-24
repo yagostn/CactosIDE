@@ -17,7 +17,7 @@ import {
   SquareTerminal,
   X,
 } from 'lucide-react';
-import type { PanelKind } from '@workflow-ide/shared-types';
+import type { PanelKind } from '@cactos-ide/shared-types';
 
 export function CanvasNode({ data, id }: NodeProps) {
   const kind = (data.kind as PanelKind | 'project') ?? 'agent';
@@ -137,9 +137,6 @@ function AgentNodeCard({
   const [size, setSize] = useState<AgentSize>((data.size as AgentSize) ?? 'standard');
   const [prompt, setPrompt] = useState('');
   const [mode, setMode] = useState('Implementar');
-  const [messages, setMessages] = useState<Array<{ sender: string; text: string }>>([
-    ...(Array.isArray(data.initialMessages) ? (data.initialMessages as Array<{ sender: string; text: string }>) : []),
-  ]);
 
   const accentColorClass =
     provider === 'google' ? 'bg-tool-gemini' : provider === 'codex' ? 'bg-tool-codex' : 'bg-tool-claude';
@@ -169,11 +166,9 @@ function AgentNodeCard({
   const handleSend = (textToSend?: string) => {
     const text = textToSend ?? prompt;
     if (!text.trim()) return;
-    setMessages((prev) => [
-      ...prev,
-      { sender: 'Você', text: text.trim() },
-      { sender: title, text: `Processando "${text.trim()}": executando tarefa no workspace.` },
-    ]);
+    window.dispatchEvent(new CustomEvent('cactos-ide:open-agent-chat', {
+      detail: { provider, prompt: text.trim() },
+    }));
     setPrompt('');
   };
 
@@ -268,44 +263,26 @@ function AgentNodeCard({
       ) : (
         <div className="nodrag nowheel flex min-h-0 flex-1 cursor-default flex-col">
           <div className="min-h-0 flex-1 select-text overflow-y-auto px-3 py-2 text-[11.5px]">
-            {messages.length === 0 ? (
-              <div className="flex h-full flex-col items-center justify-center gap-3 py-6 text-center text-faint">
-                <div className="flex size-10 items-center justify-center rounded-xl border border-border bg-background">
-                  <img alt={title} draggable={false} className="shrink-0 object-contain size-5" src={logoSrc} />
-                </div>
-                <div>
-                  <div className="text-[13px] font-medium text-foreground">{title}</div>
-                  <div className="mt-0.5 text-[11px]">Pronto para trabalhar · respostas simuladas</div>
-                </div>
-                <div className="flex flex-wrap justify-center gap-1.5">
-                  {quickChips.map((chip) => (
-                    <button
-                      key={chip}
-                      onClick={() => handleSend(chip)}
-                      className="rounded-full border border-border px-2.5 py-1 text-[10.5px] text-muted-foreground transition-colors hover:border-faint hover:text-foreground cursor-pointer active:scale-95"
-                    >
-                      {chip}
-                    </button>
-                  ))}
-                </div>
+            <div className="flex h-full flex-col items-center justify-center gap-3 py-6 text-center text-faint">
+              <div className="flex size-10 items-center justify-center rounded-xl border border-border bg-background">
+                <img alt={title} draggable={false} className="shrink-0 object-contain size-5" src={logoSrc} />
               </div>
-            ) : (
-              <div className="space-y-2.5">
-                {messages.map((msg, idx) => (
-                  <div
-                    key={idx}
-                    className={`rounded-lg p-2 ${
-                      msg.sender === 'Você'
-                        ? 'bg-hover/60 ml-4 text-foreground'
-                        : 'bg-background/80 mr-4 border border-border/50 text-muted-foreground'
-                    }`}
+              <div>
+                <div className="text-[13px] font-medium text-foreground">{title}</div>
+                <div className="mt-0.5 text-[11px]">Inicie uma sessão real pela aba Chat.</div>
+              </div>
+              <div className="flex flex-wrap justify-center gap-1.5">
+                {quickChips.map((chip) => (
+                  <button
+                    key={chip}
+                    onClick={() => handleSend(chip)}
+                    className="rounded-full border border-border px-2.5 py-1 text-[10.5px] text-muted-foreground transition-colors hover:border-faint hover:text-foreground cursor-pointer active:scale-95"
                   >
-                    <div className="text-[10px] font-medium text-faint">{msg.sender}</div>
-                    <div className="mt-1 text-[11.5px] leading-relaxed">{msg.text}</div>
-                  </div>
+                    {chip}
+                  </button>
                 ))}
               </div>
-            )}
+            </div>
           </div>
 
           {/* Prompt Bar */}

@@ -5,15 +5,15 @@
 - Inspeção de ambiente: Node.js `v24.21.0`, pnpm `10.28.0`, Git `2.54.0`, macOS arm64.
 - Rust stable instalado: `rustc 1.99.1`.
 - Dependências JavaScript instaladas com pnpm `10.28.0`; lockfile gerado.
-- `pnpm --filter @workflow-ide/desktop test`: passou, 2 testes.
-- `pnpm --filter @workflow-ide/desktop lint`: passou.
-- `pnpm --filter @workflow-ide/desktop build`: passou.
+- `pnpm --filter @cactos-ide/desktop test`: passou, 2 testes.
+- `pnpm --filter @cactos-ide/desktop lint`: passou.
+- `pnpm --filter @cactos-ide/desktop build`: passou.
 - `cargo fmt --check`: passou após aplicar formatação.
 - `cargo check`: passou.
 - `cargo clippy -- -D warnings`: passou.
 - Validação após restauração de workspace: TypeScript, 2 testes Vitest, `cargo fmt --check` e `cargo check` passaram.
-- `pnpm --filter @workflow-ide/desktop tauri build --bundles app`: passou; `.app` macOS gerado.
-- `pnpm --filter @workflow-ide/desktop tauri build`: compilou o binário e o `.app`, mas falhou ao gerar `.dmg` porque `hdiutil` retornou `Dispositivo não configurado`.
+- `pnpm --filter @cactos-ide/desktop tauri build --bundles app`: passou; `.app` macOS gerado.
+- `pnpm --filter @cactos-ide/desktop tauri build`: compilou o binário e o `.app`, mas falhou ao gerar `.dmg` porque `hdiutil` retornou `Dispositivo não configurado`.
 - Fase 02: `@tauri-apps/plugin-dialog` `2.8.3` instalado; `open({ directory: true })` integrado.
 - Validação da Fase 02: TypeScript, ESLint, 2 testes Vitest, Vite build, `cargo fmt --check`, `cargo check`, Clippy e bundle `.app` passaram.
 - Fase 04: `cargo test` passou com 2 testes de segurança de caminhos; Clippy passou.
@@ -47,7 +47,7 @@
 - Fase 07: bundle Tauri `.app` macOS passou após integrar sincronização remota; artefato gerado com 17,88 MiB. O aviso de chunk JavaScript acima de 500 kB permanece.
 - Fase 07: `gh` versão `2.101.0` detectado e autenticado pelo keyring; `gh repo list` real retornou repositório, enquanto `gh pr list` confirmou que o projeto local atual não possui remote. A integração foi compilada, mas criação de PR ainda não foi declarada como teste real.
 - Fase 07: bundle Tauri `.app` macOS passou após integrar GitHub; artefato gerado com 18,00 MiB. O aviso de chunk JavaScript acima de 500 kB permanece.
-- Fase 07: `@workflow-ide/shared-types` passou a exportar schemas Zod; frontend passou com ESLint, 5 testes Vitest e build TypeScript. A inclusão dos schemas aumentou o bundle e gerou avisos de comentários PURE removidos pelo Rollup.
+- Fase 07: `@cactos-ide/shared-types` passou a exportar schemas Zod; frontend passou com ESLint, 5 testes Vitest e build TypeScript. A inclusão dos schemas aumentou o bundle e gerou avisos de comentários PURE removidos pelo Rollup.
 - Fase 07: bundle Tauri `.app` macOS passou após integrar os contratos Zod; artefato gerado com 18,03 MiB.
 - Fase 07: `cargo test` passou com 11 testes Rust; o novo teste assíncrono aplicou todas as migrations em SQLite `:memory:` e confirmou `projects`, `editor_states`, `terminals`, `git_worktrees` e `processes`. O watcher também foi validado contra diretórios ignorados e arquivo-fonte monitorável.
 - Fase 07: `cargo fmt --check`, `cargo check` e `cargo clippy -- -D warnings` passaram. Frontend passou com ESLint, 5 testes Vitest e build TypeScript/Vite; permanecem os avisos conhecidos de comentários PURE do Zod e chunk JavaScript acima de 500 kB.
@@ -76,11 +76,11 @@
 - Fase 09: bundle `.app` atualizado foi aberto pela janela Tauri; ao limpar o prompt e clicar em `Retomar`, a UI exibiu `Digite uma instrução explícita antes de retomar a sessão.` e não iniciou novo processo.
 - Fase 09: host de permissões Claude integrado com migration `0010_claude_permissions.sql`, `can_use_tool`/`control_response`, persistência por sessão, validação de alvo e fechamento do stdin no evento `result`. `cargo test` passou com 20 testes, `cargo clippy -- -D warnings`, `cargo fmt --check`, ESLint, 7 testes Vitest e build TypeScript/Vite passaram.
 - Fase 09: prova direta com Claude Code `2.1.309` em projeto temporário confirmou que `Write` emite `control_request` e não cria o arquivo quando negado. Na prova positiva, a aprovação criou somente `permission-proof.txt` com conteúdo `OK\n`, emitiu `result` e encerrou com código 0. A validação visual deste novo fluxo na janela Tauri ainda está pendente.
-- Fase 09: bundle macOS atualizado com o host de permissões foi gerado com sucesso em `apps/desktop/src-tauri/target/release/bundle/macos/Workflow IDE.app` (19,33 MiB).
+- Fase 09: bundle macOS atualizado com o host de permissões foi gerado com sucesso em `apps/desktop/src-tauri/target/release/bundle/macos/Cactos IDE.app` (19,33 MiB).
 - Fase 09: a janela Tauri permitiu selecionar Claude Code, solicitar `workspace-write`, exibir e aprovar a autorização inicial e iniciar uma sessão real marcada `running · workspace-write`. O serviço encerrou antes do pedido `Write` com `You've hit your weekly limit · resets Oct 25 at 2am (America/Maceio)`; por isso, a aprovação visual da ferramenta continua pendente. Nenhum `claude-ui-permission-proof.txt` foi criado no repositório.
 - Fase 09: instalação do `@google/gemini-cli 0.65.0` em `~/.local/bin/gemini`; `gemini --version` detectado com sucesso.
 - Fase 09: adaptador Gemini CLI implementado com `gemini_adapter` e `gemini_args` no backend Rust e seleção no `AgentsPanel` e `runtime.ts`; `cargo test` passou com 21 testes, incluindo restrição de parâmetros read-only (`--approval-mode plan`); `cargo clippy -- -D warnings`, `cargo fmt --check`, ESLint, 7 testes Vitest e build TypeScript/Vite passaram sem erros.
-- Fase 09: novo bundle macOS `.app` gerado com sucesso em `apps/desktop/src-tauri/target/release/bundle/macos/Workflow IDE.app` (19,31 MiB).
+- Fase 09: novo bundle macOS `.app` gerado com sucesso em `apps/desktop/src-tauri/target/release/bundle/macos/Cactos IDE.app` (19,31 MiB).
 - Fase 09/10: comandos Rust de persistência de conexões de workspace (`workspace_connections`) e remoção de painéis validados com teste unitário `persiste_e_remove_conexoes_e_paineis_de_workspace` (22 testes aprovados no `cargo test`).
 - Fase 09/10: componentes `NotesPane`, `TasksPane` e `BrowserPane` integrados no `RightPanel`; `App.tsx` e `Sidebar.tsx` conectados dinamicamente ao SQLite; Vitest (7 testes), ESLint (0 erros) e TypeScript/Vite build aprovados.
-- Fase 09/10: novo bundle `.app` release macOS gerado em `apps/desktop/src-tauri/target/release/bundle/macos/Workflow IDE.app` (19,46 MiB).
+- Fase 09/10: novo bundle `.app` release macOS gerado em `apps/desktop/src-tauri/target/release/bundle/macos/Cactos IDE.app` (19,46 MiB).

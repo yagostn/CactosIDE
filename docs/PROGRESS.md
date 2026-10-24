@@ -44,7 +44,7 @@ Fase 09 — Adaptadores adicionais: em andamento. As fundações de terminal, ed
 - Identificação de arquivos em conflito pelo status porcelain (`U`, `AA` e `DD`) e revisão direcionada no editor/diff existente.
 - Sincronização Git remota com estado upstream/ahead/behind, `fetch --all --prune`, `pull --ff-only` e `push origin branch` mediante ação explícita.
 - Integração GitHub via `gh` CLI oficial: detecção de instalação/autenticação, listagem de repositórios, listagem de pull requests e formulário de criação com confirmação.
-- Contratos compartilhados em `@workflow-ide/shared-types` para processos, Git e GitHub, com schemas Zod aplicados às respostas da ponte Tauri.
+- Contratos compartilhados em `@cactos-ide/shared-types` para processos, Git e GitHub, com schemas Zod aplicados às respostas da ponte Tauri.
 - Testes de integração base para o runtime: todas as migrations são aplicadas em SQLite `:memory:` e o file watcher filtra diretórios gerados ou internos (`.git`, `node_modules` e `target`).
 - Agent Runtime inicial: backend detecta `codex`, `claude` e `gemini` via `--version`, expõe versão, fornecedor, protocolo e capacidades; painel Agents mostra o estado de cada CLI sem simular sessões.
 - Primeira sessão real de Codex: `codex exec --json` em modo `read-only`, eventos JSONL persistidos em `agent_messages`, estados em `agent_sessions`, streaming Tauri, retomada por `external_session_id` e cancelamento controlado pelo backend; o painel Agents inicia, retoma e acompanha a sessão.
@@ -58,7 +58,8 @@ Fase 09 — Adaptadores adicionais: em andamento. As fundações de terminal, ed
 - Fluxo visual de aprovação integrado ao painel Agents: o usuário pode solicitar escrita, decidir uma aprovação pendente e reutilizar o ID aprovado na próxima inicialização Codex.
 - Auditoria das operações da UI integrada ao backend para gravação de arquivos, processos, Git, worktrees e criação de pull requests, sem persistir conteúdo de arquivos, mensagens de commit ou comandos completos.
 - Ferramentas de agente `agent_write_file` e `agent_execute_command` com identidade de sessão, validação de sandbox, escopo do Permission Engine, aprovação vinculada ao alvo e execução real sem shell intermediário.
-- Migration `0010_claude_permissions.sql` vincula cada aprovação Claude ao `request_id`, `tool_use_id`, ferramenta e entrada originais; alvos fora do projeto e ferramentas não habilitadas são negados automaticamente. `Bash` permanece indisponível para o Claude.
+- Migration `0010_claude_permissions.sql` vincula cada aprovação Claude ao `request_id`, `tool_use_id` e ferramenta; a entrada de `Edit`/`Write` é persistida sem conteúdo dos arquivos. Alvos fora do projeto e ferramentas não habilitadas são negados automaticamente. `Bash` permanece indisponível para o Claude.
+- Host de permissões Claude endurecido: aprovações são expiradas no encerramento/reinicialização da sessão, decisões concorrentes usam atualização condicional e eventos `Edit`/`Write` persistem apenas caminho e nomes de campos, sem conteúdo dos arquivos.
 - Processos do Agent Runtime carregam `agent_session_id` no SQLite e nos contratos compartilhados, preservando a proveniência de processos iniciados por ferramentas.
 - Fundação do Message Bus e Context Manager: migration `0009_messaging_context.sql`, mensagens JSON com correlação/deduplicação/limites de entrega e contexto persistido por escopo com proveniência.
 - Painel Agents conectado ao Message Bus para selecionar sessões ativas, enfileirar mensagens `MESSAGE` e consultar o histórico persistido.

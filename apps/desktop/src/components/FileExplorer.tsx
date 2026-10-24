@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { ArrowLeft, ChevronRight, FileCode2, Folder, FolderOpen, RefreshCw } from 'lucide-react';
-import type { Project } from '@workflow-ide/shared-types';
+import type { Project } from '@cactos-ide/shared-types';
 import { isTauriRuntime, listDirectory, type FileChangeEvent, type FileEntry } from '../lib/runtime';
 
 type FileExplorerProps = { project: Project | null; onOpenFile: (relativePath: string) => void };

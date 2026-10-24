@@ -1,15 +1,15 @@
 {
-  "name": "workflow-ide",
+  "name": "cactos-ide",
   "version": "0.1.0",
   "private": true,
-  "description": "IDE desktop local-first para desenvolvimento de software com múltiplos agentes.",
+  "description": "Cactos IDE: IDE desktop local-first para desenvolvimento de software com múltiplos agentes.",
   "license": "MIT",
   "packageManager": "pnpm@10.28.0",
   "scripts": {
-    "dev": "pnpm --filter @workflow-ide/desktop dev",
-    "build": "pnpm --filter @workflow-ide/desktop build",
-    "test": "pnpm --filter @workflow-ide/desktop test",
-    "lint": "pnpm --filter @workflow-ide/desktop lint",
+    "dev": "pnpm --filter @cactos-ide/desktop dev",
+    "build": "pnpm --filter @cactos-ide/desktop build",
+    "test": "pnpm --filter @cactos-ide/desktop test",
+    "lint": "pnpm --filter @cactos-ide/desktop lint",
     "format": "prettier --write ."
   },
   "devDependencies": {

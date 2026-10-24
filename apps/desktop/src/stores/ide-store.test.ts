@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { Project } from '@workflow-ide/shared-types';
+import type { Project } from '@cactos-ide/shared-types';
 import { useIdeStore } from './ide-store';
 
 const project: Project = {

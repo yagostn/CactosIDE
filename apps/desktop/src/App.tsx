@@ -1,11 +1,15 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { listen } from '@tauri-apps/api/event';
 import {
   addEdge,
   Background,
   Controls,
+  MiniMap,
   ReactFlow,
+  Panel,
   useEdgesState,
   useNodesState,
+  useReactFlow,
   type Connection,
   type Edge,
   type EdgeChange,
@@ -14,29 +18,32 @@ import {
   type OnNodeDrag,
 } from '@xyflow/react';
 import {
-  Bell,
-  Bug,
-  Check,
-  ChevronRight,
-  Command,
+  Activity,
   FolderOpen,
-  History,
+  FolderTree,
+  Globe,
+  GitBranch,
   LayoutGrid,
-  MessageSquare,
   PanelLeft,
   PanelRight,
-  Pause,
-  Play,
   Plus,
   Search,
-  Settings,
-  Square,
+  ScanSearch,
+  SlidersHorizontal,
   SquareTerminal,
+  Trash2,
   X,
+  ListTodo,
+  Users,
+  type LucideIcon,
 } from 'lucide-react';
-import type { PanelKind, Project, Workspace } from '@workflow-ide/shared-types';
+import type { AgentSessionRecord, PanelKind, Project, Workspace } from '@cactos-ide/shared-types';
 import { CanvasNode } from './components/CanvasNode';
+import { ChatWorkspace } from './components/ChatWorkspace';
+import { ConsoleWorkspace } from './components/ConsoleWorkspace';
+import { applySavedAppearance, SettingsDialog } from './components/SettingsDialog';
 import { HomeView, type TemplatePreset } from './components/HomeView';
+import { CenterWorkspace, type CenterMode, type CenterTab } from './components/CenterWorkspace';
 import { RightPanel, type RightTool } from './components/RightPanel';
 import { Sidebar } from './components/Sidebar';
 import {
@@ -52,10 +59,40 @@ import {
   saveWorkspaceConnection,
   saveWorkspacePanel,
   touchProject,
+  isTauriRuntime,
+  listAgentSessions,
+  loadEditorState,
+  saveEditorState,
+  parseAgentEvent,
+  selectDirectory,
+  startProcess,
+  runtimeErrorMessage,
 } from './lib/runtime';
 import { useIdeStore } from './stores/ide-store';
+import { readStoredPreferences } from './lib/preferences-storage';
 
 export type ViewMode = 'home' | 'canvas' | 'console' | 'chat';
+type CanvasPreferences = { snapToGrid: boolean; minimap: boolean };
+type ChatLaunchIntent = { id: number; provider: 'codex' | 'claude' | 'gemini'; prompt: string };
+
+const HEADER_TOOL_ITEMS: Array<{ tool: RightTool; label: string; icon: LucideIcon; shortcut?: string; secondary?: boolean }> = [
+  { tool: 'explorer', label: 'Explorador de arquivos', icon: FolderTree },
+  { tool: 'git', label: 'Controle de versão', icon: GitBranch },
+  { tool: 'agents', label: 'Agentes', icon: Users },
+  { tool: 'tasks', label: 'Tarefas', icon: ListTodo },
+  { tool: 'inspector', label: 'Controles e ferramentas', icon: SlidersHorizontal },
+  { tool: 'processes', label: 'Monitoramento', icon: Activity, secondary: true },
+  { tool: 'browser', label: 'Navegador', icon: Globe, secondary: true },
+];
+
+function getCanvasPreferences(): CanvasPreferences {
+  try {
+    const preferences = JSON.parse(readStoredPreferences() ?? '{}') as Partial<CanvasPreferences>;
+    return { snapToGrid: preferences.snapToGrid ?? true, minimap: preferences.minimap ?? true };
+  } catch {
+    return { snapToGrid: true, minimap: true };
+  }
+}
 
 const DEMO_PROJECTS: Project[] = [
   { id: 'p_finance', name: 'Sistema Financeiro', path: '~/demo/projeto', createdAt: '', updatedAt: '' },
@@ -71,6 +108,10 @@ const DEMO_WORKSPACES: Workspace[] = [
   { id: 'ws_e2e', projectId: 'p_finance', name: 'Testes E2E', layout: 'default', createdAt: '', updatedAt: '' },
   { id: 'ws_bugs', projectId: 'p_finance', name: 'Correção de Bugs', layout: 'default', createdAt: '', updatedAt: '' },
 ];
+
+function demoWorkspacesForProject(projectId: string): Workspace[] {
+  return DEMO_WORKSPACES.filter((workspace) => workspace.projectId === projectId);
+}
 
 const LOVABLE_INITIAL_NODES: Node[] = [
   {
@@ -174,15 +215,36 @@ export function App() {
   const [viewMode, setViewMode] = useState<ViewMode>('canvas');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [rightPanelOpen, setRightPanelOpen] = useState(true);
-  const [nodes, setNodes, onNodesChangeState] = useNodesState(LOVABLE_INITIAL_NODES);
-  const [edges, setEdges, onEdgesChangeState] = useEdgesState(LOVABLE_INITIAL_EDGES);
+  const [nodes, setNodes, onNodesChangeState] = useNodesState(isTauriRuntime ? [] : LOVABLE_INITIAL_NODES);
+  const [edges, setEdges, onEdgesChangeState] = useEdgesState(isTauriRuntime ? [] : LOVABLE_INITIAL_EDGES);
+  const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>([]);
   const [commandOpen, setCommandOpen] = useState(false);
   const [commandQuery, setCommandQuery] = useState('');
   const [newProjectOpen, setNewProjectOpen] = useState(false);
   const [newWorkspaceOpen, setNewWorkspaceOpen] = useState(false);
-  const [workspaceOptions, setWorkspaceOptions] = useState<Workspace[]>(DEMO_WORKSPACES);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [chatIntent, setChatIntent] = useState<ChatLaunchIntent | null>(null);
+  const [activeCenterTab, setActiveCenterTab] = useState<CenterTab>({ kind: 'mode', id: 'canvas' });
+  const [openFiles, setOpenFiles] = useState<string[]>([]);
+  const [activeFile, setActiveFile] = useState<string | null>(null);
+  const [diffOriginal, setDiffOriginal] = useState<string | null>(null);
+  const [dirtyFiles, setDirtyFiles] = useState<Record<string, boolean>>({});
+  const [editorStateHydrated, setEditorStateHydrated] = useState(false);
+  const [mountedModes, setMountedModes] = useState<Set<CenterMode>>(() => new Set(['home', 'canvas']));
+  const [runDialogOpen, setRunDialogOpen] = useState(false);
+  const [runCommand, setRunCommand] = useState('pnpm dev');
+  const [runError, setRunError] = useState('');
+  const [canvasPreferences, setCanvasPreferences] = useState<CanvasPreferences>(getCanvasPreferences);
+  const [agentSessions, setAgentSessions] = useState<AgentSessionRecord[]>([]);
+  const [workspaceOptions, setWorkspaceOptions] = useState<Workspace[]>(isTauriRuntime ? [] : DEMO_WORKSPACES);
+  const [workspacesByProject, setWorkspacesByProject] = useState<Record<string, Workspace[]>>(() => {
+    if (isTauriRuntime) return {};
+    return DEMO_PROJECTS.reduce<Record<string, Workspace[]>>((result, project) => {
+      result[project.id] = demoWorkspacesForProject(project.id);
+      return result;
+    }, {});
+  });
   const [activeTool, setActiveTool] = useState<RightTool>('agents');
-  const [isRunning, setIsRunning] = useState(false);
 
   const setProjects = useIdeStore((state) => state.setProjects);
   const projects = useIdeStore((state) => state.projects);
@@ -190,6 +252,17 @@ export function App() {
   const setActiveProject = useIdeStore((state) => state.setActiveProject);
   const activeWorkspace = useIdeStore((state) => state.activeWorkspace);
   const setActiveWorkspace = useIdeStore((state) => state.setActiveWorkspace);
+  const terminalCount = nodes.filter((node) => node.data.kind === 'terminal').length;
+
+  const ensureModeMounted = useCallback((mode: CenterMode) => {
+    setMountedModes((current) => current.has(mode) ? current : new Set([...current, mode]));
+  }, []);
+
+  const selectMode = useCallback((mode: CenterMode) => {
+    ensureModeMounted(mode);
+    setViewMode(mode);
+    setActiveCenterTab({ kind: 'mode', id: mode });
+  }, [ensureModeMounted]);
 
   const removeNode = useCallback(
     (nodeId: string) => {
@@ -204,8 +277,14 @@ export function App() {
     (changes: NodeChange<Node>[]) => {
       onNodesChangeState(changes);
       for (const change of changes) {
+        if (change.type === 'select') {
+          setSelectedNodeIds((current) => change.selected
+            ? [...new Set([...current, change.id])]
+            : current.filter((id) => id !== change.id));
+        }
         if (change.type === 'remove') {
           void deleteWorkspacePanel(change.id);
+          setSelectedNodeIds((current) => current.filter((id) => id !== change.id));
         }
       }
     },
@@ -254,8 +333,8 @@ export function App() {
         kind,
         x: Math.round(node.position.x),
         y: Math.round(node.position.y),
-        width: 380,
-        height: 280,
+        width: Number(node.measured?.width ?? node.width ?? 380),
+        height: Number(node.measured?.height ?? node.height ?? 280),
         data: (existing?.data as Record<string, unknown>) ?? {},
       });
     },
@@ -264,15 +343,46 @@ export function App() {
 
   const handleApplyTemplate = useCallback(
     (template: TemplatePreset) => {
-      let presetNodes: Node[] = [];
-      let presetEdges: Edge[] = [];
+      const kindsByTemplate: Record<TemplatePreset, string[]> = {
+        empty: [], fullstack: ['project', 'agent', 'terminal', 'git'],
+        review: ['project', 'agent', 'git'], bugfix: ['project', 'agent', 'terminal'],
+        tests: ['project', 'agent', 'terminal'], deploy: ['project', 'terminal', 'git'],
+        multiagent: ['project', 'agent', 'terminal'],
+        workspace_complete: ['project', 'agent', 'terminal', 'git', 'browser', 'tasks', 'note'],
+      };
+      const presetNodes = template === 'empty'
+        ? []
+        : LOVABLE_INITIAL_NODES.filter((node) => kindsByTemplate[template].includes(String(node.data.kind)));
+      const presetIds = new Set(presetNodes.map((node) => node.id));
+      const presetEdges = template === 'empty'
+        ? []
+        : LOVABLE_INITIAL_EDGES.filter((edge) => presetIds.has(edge.source) && presetIds.has(edge.target));
 
-      switch (template) {
-        case 'fullstack':
-        default:
-          presetNodes = LOVABLE_INITIAL_NODES;
-          presetEdges = LOVABLE_INITIAL_EDGES;
-          break;
+      if (activeWorkspace) {
+        void (async () => {
+          await Promise.all([
+            ...nodes.map((node) => deleteWorkspacePanel(node.id)),
+            ...edges.map((edge) => deleteWorkspaceConnection(edge.id)),
+          ]);
+          await Promise.all(presetNodes.map((node) => saveWorkspacePanel({
+            id: node.id,
+            workspaceId: activeWorkspace.id,
+            title: String(node.data.title ?? 'Painel'),
+            kind: (node.data.kind as PanelKind) ?? 'note',
+            x: node.position.x,
+            y: node.position.y,
+            width: Number(node.style?.width ?? 380),
+            height: Number(node.style?.height ?? 280),
+            data: node.data as Record<string, unknown>,
+          })));
+          await Promise.all(presetEdges.map((edge) => saveWorkspaceConnection({
+            id: edge.id,
+            workspaceId: activeWorkspace.id,
+            sourcePanelId: edge.source,
+            targetPanelId: edge.target,
+            ...(typeof edge.label === 'string' ? { label: edge.label } : {}),
+          })));
+        })();
       }
 
       setNodes(
@@ -285,46 +395,234 @@ export function App() {
         })),
       );
       setEdges(presetEdges);
-      setViewMode('canvas');
+      selectMode('canvas');
     },
-    [removeNode, setEdges, setNodes],
+    [activeWorkspace, edges, nodes, removeNode, selectMode, setEdges, setNodes],
   );
+
+  const activateWorkspace = useCallback(async (workspace: Workspace) => {
+    setActiveWorkspace(workspace);
+    selectMode('canvas');
+    if (!isTauriRuntime) {
+      const sampleNodes = workspace.id === 'ws_api' ? LOVABLE_INITIAL_NODES : [];
+      const sampleIds = new Set(sampleNodes.map((node) => node.id));
+      setNodes(sampleNodes.map((node) => ({ ...node, data: { ...node.data, onDelete: removeNode } })));
+      setEdges(workspace.id === 'ws_api' ? LOVABLE_INITIAL_EDGES.filter((edge) => sampleIds.has(edge.source) && sampleIds.has(edge.target)) : []);
+      return;
+    }
+    try {
+      const [panels, connections] = await Promise.all([
+        loadWorkspacePanels(workspace.id),
+        loadWorkspaceConnections(workspace.id),
+      ]);
+      setNodes(panels.map((panel) => ({
+        id: panel.id,
+        type: 'canvas',
+        position: { x: panel.x, y: panel.y },
+        style: { width: panel.width, height: panel.height },
+        data: { ...panel.data, kind: panel.kind, title: panel.title, onDelete: removeNode },
+      })));
+      setEdges(connections.map((connection) => ({
+        id: connection.id,
+        source: connection.sourcePanelId,
+        target: connection.targetPanelId,
+        label: connection.label,
+        animated: true,
+      })));
+    } catch {
+      setNodes([]);
+      setEdges([]);
+    }
+  }, [removeNode, selectMode, setActiveWorkspace, setEdges, setNodes]);
+
+  const addCanvasPanel = useCallback((kind: PanelKind) => {
+    const titles: Record<PanelKind, string> = {
+      agent: 'Novo agente', terminal: 'Terminal', editor: 'Editor', note: 'Nota',
+      git: 'Git', browser: 'Browser', tasks: 'Tarefas',
+    };
+    const id = `panel-${crypto.randomUUID()}`;
+    const position = { x: 80 + (nodes.length % 4) * 460, y: 80 + Math.floor(nodes.length / 4) * 320 };
+    const data = { kind, title: titles[kind], onDelete: removeNode };
+    const node: Node = { id, type: 'canvas', position, style: { width: 380, height: 280 }, data };
+    setNodes((current) => [...current, node]);
+    if (activeWorkspace) {
+      void saveWorkspacePanel({
+        id, workspaceId: activeWorkspace.id, title: titles[kind], kind,
+        x: position.x, y: position.y, width: 380, height: 280, data,
+      });
+    }
+  }, [activeWorkspace, nodes.length, removeNode, setNodes]);
+
+  const autoLayoutCanvas = useCallback(() => {
+    const columns = Math.max(1, Math.ceil(Math.sqrt(nodes.length)));
+    const laidOut = nodes.map((node, index) => {
+      const position = { x: (index % columns) * 480, y: Math.floor(index / columns) * 320 };
+      if (activeWorkspace) {
+        const kind = (node.data.kind as PanelKind) ?? 'note';
+        void saveWorkspacePanel({
+          id: node.id, workspaceId: activeWorkspace.id,
+          title: String(node.data.title ?? 'Painel'), kind,
+          x: position.x, y: position.y,
+          width: Number(node.measured?.width ?? node.width ?? 380),
+          height: Number(node.measured?.height ?? node.height ?? 280),
+          data: node.data as Record<string, unknown>,
+        });
+      }
+      return { ...node, position };
+    });
+    setNodes(laidOut);
+  }, [activeWorkspace, nodes, setNodes]);
 
   const activateProject = useCallback(
     async (project: Project) => {
       setActiveProject(project);
       await touchProject(project.id);
       const loaded = await listWorkspaces(project.id);
-      const availableWorkspaces = loaded.length > 0 ? loaded : DEMO_WORKSPACES;
+      const availableWorkspaces = loaded.length > 0 ? loaded : isTauriRuntime ? [] : demoWorkspacesForProject(project.id);
+      setWorkspacesByProject((current) => ({ ...current, [project.id]: availableWorkspaces }));
       setWorkspaceOptions(availableWorkspaces);
       const chosen = availableWorkspaces[0] ?? null;
       setActiveWorkspace(chosen);
-      if (chosen && loaded.length > 0) {
+      if (chosen) {
         const panels = await loadWorkspacePanels(chosen.id);
         const conns = await loadWorkspaceConnections(chosen.id);
-        if (panels.length > 0) {
-          setNodes(
-            panels.map((p) => ({
-              id: p.id,
-              type: 'canvas',
-              position: { x: p.x, y: p.y },
-              data: { ...p.data, kind: p.kind, title: p.title, onDelete: removeNode },
-            })),
-          );
-          setEdges(
-            conns.map((c) => ({
-              id: c.id,
-              source: c.sourcePanelId,
-              target: c.targetPanelId,
-              label: c.label,
-              animated: true,
-            })),
-          );
-        }
+        setNodes(panels.map((p) => ({
+          id: p.id,
+          type: 'canvas',
+          position: { x: p.x, y: p.y },
+          style: { width: p.width, height: p.height },
+          data: { ...p.data, kind: p.kind, title: p.title, onDelete: removeNode },
+        })));
+        setEdges(conns.map((c) => ({
+          id: c.id,
+          source: c.sourcePanelId,
+          target: c.targetPanelId,
+          label: c.label,
+          animated: true,
+        })));
+      } else {
+        setNodes([]);
+        setEdges([]);
       }
     },
     [removeNode, setActiveProject, setActiveWorkspace, setEdges, setNodes],
   );
+
+  const openEditorFile = useCallback((filePath: string, original: string | null = null) => {
+    setOpenFiles((current) => current.includes(filePath) ? current : [...current, filePath]);
+    setActiveFile(filePath);
+    setDiffOriginal(original);
+    setActiveCenterTab({ kind: 'file', id: filePath });
+  }, []);
+
+  const focusEditor = useCallback(() => {
+    if (activeFile) {
+      setActiveCenterTab({ kind: 'file', id: activeFile });
+      return;
+    }
+    if (openFiles[0]) setActiveCenterTab({ kind: 'file', id: openFiles[0] });
+  }, [activeFile, openFiles]);
+
+  const closeEditorFile = useCallback((filePath: string) => {
+    if (dirtyFiles[filePath] && !window.confirm(`O arquivo ${filePath} tem alterações não salvas. Fechar mesmo assim?`)) return;
+    setOpenFiles((current) => {
+      const next = current.filter((path) => path !== filePath);
+      if (activeFile === filePath) {
+        const nextActive = next[next.length - 1] ?? null;
+        setActiveFile(nextActive);
+        setDiffOriginal(null);
+        setActiveCenterTab(nextActive ? { kind: 'file', id: nextActive } : { kind: 'mode', id: viewMode === 'home' ? 'canvas' : viewMode });
+      }
+      return next;
+    });
+    setDirtyFiles((current) => {
+      if (!(filePath in current)) return current;
+      const next = { ...current };
+      delete next[filePath];
+      return next;
+    });
+  }, [activeFile, dirtyFiles, viewMode]);
+
+  const handleToolChange = useCallback((tool: RightTool) => {
+    setActiveTool(tool);
+    setRightPanelOpen(true);
+    if (tool === 'code') focusEditor();
+  }, [focusEditor]);
+
+  useEffect(() => {
+    applySavedAppearance();
+    const updatePreferences = (event: Event) => {
+      const customEvent = event as CustomEvent<CanvasPreferences>;
+      setCanvasPreferences({ snapToGrid: customEvent.detail.snapToGrid, minimap: customEvent.detail.minimap });
+    };
+    window.addEventListener('cactos-ide:preferences', updatePreferences);
+    return () => window.removeEventListener('cactos-ide:preferences', updatePreferences);
+  }, []);
+
+  useEffect(() => {
+    window.dispatchEvent(new Event('cactos-ide:layout-changed'));
+  }, [sidebarCollapsed, rightPanelOpen, viewMode]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setEditorStateHydrated(false);
+    setOpenFiles([]);
+    setActiveFile(null);
+    setDiffOriginal(null);
+    setDirtyFiles({});
+    if (!activeWorkspace) {
+      setEditorStateHydrated(true);
+      return () => { cancelled = true; };
+    }
+    void loadEditorState(activeWorkspace.id).then((state) => {
+      if (cancelled) return;
+      setOpenFiles(state?.openFiles ?? []);
+      setActiveFile(state?.activeFile ?? null);
+      setActiveCenterTab(state?.activeFile ? { kind: 'file', id: state.activeFile } : { kind: 'mode', id: viewMode === 'home' ? 'canvas' : viewMode });
+      setEditorStateHydrated(true);
+    }).catch(() => {
+      if (!cancelled) setEditorStateHydrated(true);
+    });
+    return () => { cancelled = true; };
+  }, [activeWorkspace?.id]);
+
+  useEffect(() => {
+    if (!activeWorkspace || !editorStateHydrated) return;
+    void saveEditorState(activeWorkspace.id, { openFiles, activeFile });
+  }, [activeFile, activeWorkspace?.id, editorStateHydrated, openFiles]);
+
+  useEffect(() => {
+    const openAgentChat = (event: Event) => {
+      const detail = (event as CustomEvent<{ provider: string; prompt: string }>).detail;
+      const provider = detail.provider === 'google' ? 'gemini' : detail.provider === 'anthropic' ? 'claude' : 'codex';
+      setChatIntent({ id: Date.now(), provider, prompt: detail.prompt });
+      selectMode('chat');
+    };
+    window.addEventListener('cactos-ide:open-agent-chat', openAgentChat);
+    return () => window.removeEventListener('cactos-ide:open-agent-chat', openAgentChat);
+  }, [selectMode]);
+
+  useEffect(() => {
+    if (!activeProject || !isTauriRuntime) {
+      setAgentSessions([]);
+      return;
+    }
+    let disposed = false;
+    const refreshSessions = () => {
+      void listAgentSessions(activeProject.path).then((sessions) => {
+        if (!disposed) setAgentSessions(sessions);
+      }).catch(() => { if (!disposed) setAgentSessions([]); });
+    };
+    refreshSessions();
+    let unlistenEvent: (() => void) | undefined;
+    let unlistenExit: (() => void) | undefined;
+    void listen<unknown>('agent-event', (event) => {
+      const parsed = parseAgentEvent(event.payload);
+      if (parsed.eventType.includes('thread.started')) refreshSessions();
+    }).then((cleanup) => { if (disposed) cleanup(); else unlistenEvent = cleanup; });
+    void listen('agent-session-exit', refreshSessions).then((cleanup) => { if (disposed) cleanup(); else unlistenExit = cleanup; });
+    return () => { disposed = true; unlistenEvent?.(); unlistenExit?.(); };
+  }, [activeProject?.path]);
 
   useEffect(() => {
     let cancelled = false;
@@ -332,328 +630,278 @@ export function App() {
       await initializeRuntime();
       const list = await listProjects();
       if (!cancelled) {
-        const effectiveProjects = list.length > 0 ? list : DEMO_PROJECTS;
+        const effectiveProjects = list.length > 0 ? list : isTauriRuntime ? [] : DEMO_PROJECTS;
         setProjects(effectiveProjects);
+        const workspaceEntries = await Promise.all(effectiveProjects.map(async (project) => {
+          const loaded = await listWorkspaces(project.id);
+          return [project.id, loaded.length > 0 ? loaded : isTauriRuntime ? [] : demoWorkspacesForProject(project.id)] as const;
+        }));
+        const loadedWorkspacesByProject = Object.fromEntries(workspaceEntries);
+        setWorkspacesByProject(loadedWorkspacesByProject);
         const defaultProj = effectiveProjects[0];
-        setActiveProject(defaultProj);
-        setWorkspaceOptions(DEMO_WORKSPACES);
-        setActiveWorkspace(DEMO_WORKSPACES[0]);
+        setActiveProject(defaultProj ?? null);
+        if (defaultProj) {
+          const availableWorkspaces = loadedWorkspacesByProject[defaultProj.id] ?? [];
+          if (cancelled) return;
+          setWorkspaceOptions(availableWorkspaces);
+          const defaultWorkspace = availableWorkspaces[0] ?? null;
+          setActiveWorkspace(defaultWorkspace);
+          if (defaultWorkspace && isTauriRuntime) {
+            const [panels, connections] = await Promise.all([
+              loadWorkspacePanels(defaultWorkspace.id),
+              loadWorkspaceConnections(defaultWorkspace.id),
+            ]);
+            if (cancelled) return;
+            setNodes(panels.map((panel) => ({
+              id: panel.id,
+              type: 'canvas',
+              position: { x: panel.x, y: panel.y },
+              style: { width: panel.width, height: panel.height },
+              data: { ...panel.data, kind: panel.kind, title: panel.title, onDelete: removeNode },
+            })));
+            setEdges(connections.map((connection) => ({
+              id: connection.id,
+              source: connection.sourcePanelId,
+              target: connection.targetPanelId,
+              label: connection.label,
+              animated: true,
+            })));
+          }
+        } else {
+          setWorkspaceOptions([]);
+          setActiveWorkspace(null);
+          setNodes([]);
+          setEdges([]);
+        }
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [setActiveProject, setActiveWorkspace, setEdges, setNodes, setProjects, removeNode]);
 
-  // Keyboard shortcut Ctrl+K
+  // Atalhos globais da IDE
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      const modifier = e.ctrlKey || e.metaKey;
+      if (!modifier) return;
+      if (e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setCommandOpen((prev) => !prev);
+      } else if (e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        setSidebarCollapsed((current) => !current);
+      } else if (e.key.toLowerCase() === 'p') {
+        e.preventDefault();
+        setCommandOpen(true);
+      } else if (e.key.toLowerCase() === 'w' && activeFile) {
+        e.preventDefault();
+        closeEditorFile(activeFile);
+      } else if (e.key === 'Tab' && openFiles.length > 1) {
+        e.preventDefault();
+        const activeIndex = activeFile ? openFiles.indexOf(activeFile) : -1;
+        const nextFile = openFiles[(activeIndex + 1) % openFiles.length];
+        setActiveFile(nextFile);
+        setDiffOriginal(null);
+        setActiveCenterTab({ kind: 'file', id: nextFile });
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [activeFile, closeEditorFile, openFiles]);
 
   const handleCreatedWorkspace = (workspace: Workspace) => {
     setWorkspaceOptions((prev) => [...prev, workspace]);
-    setActiveWorkspace(workspace);
+    setWorkspacesByProject((current) => ({ ...current, [workspace.projectId]: [...(current[workspace.projectId] ?? []), workspace] }));
     setNewWorkspaceOpen(false);
-    setViewMode('canvas');
+    void activateWorkspace(workspace);
   };
 
   const nodeTypes = useMemo(() => ({ canvas: CanvasNode }), []);
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-background text-foreground font-sans">
-      {/* 1. HEADER (44px, matching Lovable 100%) */}
-      <header className="chrome-glass relative z-20 flex h-11 shrink-0 items-center gap-2 border-b border-border px-2">
-        {/* Toggle sidebar */}
-        <button
-          onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
-          aria-label="Alternar sidebar"
-          className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-all duration-150 hover:bg-hover hover:text-foreground active:scale-95 cursor-pointer disabled:pointer-events-none disabled:opacity-35"
-        >
-          <PanelLeft className="size-4" />
-        </button>
-
-        {/* Logo / Brand */}
-        <button
-          onClick={() => setViewMode('home')}
-          aria-label="Início"
-          title="Início"
-          className="flex items-center gap-2 rounded-lg py-1 pl-1 pr-2 transition-colors hover:bg-hover cursor-pointer"
-        >
-          <div className="flex size-6 items-center justify-center rounded-lg bg-gradient-to-br from-primary to-primary/50 shadow-md shadow-primary/30">
-            <div className="size-2.5 rotate-45 rounded-[2px] border-[1.5px] border-primary-foreground" />
-          </div>
-          <span className="text-[13px] font-semibold tracking-tight text-foreground">
-            Workflow IDE
-          </span>
-        </button>
-
-        {/* Breadcrumb */}
-        <div className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-          <span className="truncate">{activeProject?.name ?? 'Sistema Financeiro'}</span>
-          <ChevronRight className="size-3 text-faint" />
-          <span className="truncate text-foreground">
-            {activeWorkspace?.name ?? 'Desenvolvimento de API'}
-          </span>
-          <span className="ml-2 hidden items-center gap-1 text-[10.5px] text-faint md:flex">
-            <Check className="size-3 text-ok" />
-            Salvo localmente
-          </span>
+      {/* 1. HEADER: marca à esquerda e uma única toolbar global à direita */}
+      <header className="cactos-app-header chrome-glass relative z-20 shrink-0 border-b border-border px-2">
+        <div className="cactos-header-left">
+          <img src="/brand/cactos-wordmark-green.png" alt="Cactos IDE" className="cactos-header-wordmark" />
+          <button
+            onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+            aria-label="Alternar sidebar esquerda"
+            title="Alternar sidebar esquerda (⌘/Ctrl + B)"
+            className="cactos-header-icon-button"
+          >
+            <PanelLeft className="size-4" />
+          </button>
         </div>
 
-        {/* Header Right Actions */}
-        <div className="ml-auto flex items-center gap-1">
-          {/* Segmented View Switcher: Canvas | Console | Chat */}
-          <div
-            role="group"
-            aria-label="Modo de visualização"
-            className="mr-2 flex h-8 items-center gap-0.5 rounded-lg border border-border bg-background/50 p-0.5 text-[11.5px]"
-          >
+        <div className="cactos-header-tools" aria-label="Ferramentas da IDE">
+          {HEADER_TOOL_ITEMS.map(({ tool, label, icon: Icon, shortcut, secondary }) => (
             <button
-              onClick={() => setViewMode('canvas')}
-              title="Modo Canvas"
-              className={`flex h-full items-center gap-1.5 rounded-md px-2.5 transition-all duration-150 cursor-pointer ${
-                viewMode === 'canvas'
-                  ? 'seg-active text-foreground'
-                  : 'text-faint hover:text-foreground'
-              }`}
+              key={tool}
+              type="button"
+              className={`header-tool-button ${secondary ? 'header-tool-secondary' : ''} ${activeTool === tool && rightPanelOpen ? 'is-active' : ''}`}
+              onClick={() => handleToolChange(tool)}
+              title={`${label}${shortcut ? ` · ${shortcut}` : ''}`}
+              aria-label={label}
             >
-              <LayoutGrid className="size-3.5" />
-              Canvas
+              <Icon className="size-3.5" />
             </button>
-            <button
-              onClick={() => {
-                setViewMode('console');
-                setActiveTool('terminal');
-                setRightPanelOpen(true);
-              }}
-              title="Modo Console"
-              className={`flex h-full items-center gap-1.5 rounded-md px-2.5 transition-all duration-150 cursor-pointer ${
-                viewMode === 'console'
-                  ? 'seg-active text-foreground'
-                  : 'text-faint hover:text-foreground'
-              }`}
-            >
-              <SquareTerminal className="size-3.5" />
-              Console
-            </button>
-            <button
-              onClick={() => {
-                setViewMode('chat');
-                setActiveTool('agents');
-                setRightPanelOpen(true);
-              }}
-              title="Modo Chat (estilo T3 Code)"
-              className={`flex h-full items-center gap-1.5 rounded-md px-2.5 transition-all duration-150 cursor-pointer ${
-                viewMode === 'chat'
-                  ? 'seg-active text-foreground'
-                  : 'text-faint hover:text-foreground'
-              }`}
-            >
-              <MessageSquare className="size-3.5" />
-              Chat
-            </button>
-          </div>
-
-          {/* Local Demo Pill */}
-          <span
-            className="mr-2 hidden items-center gap-1.5 rounded-full border border-border px-2 py-0.5 text-[10px] text-faint lg:flex"
-            title="Tudo é simulado"
-          >
-            <span className="size-1.5 rounded-full bg-ok" />
-            Demo
-          </span>
-
-          {/* Executar Button */}
-          <button
-            onClick={() => setIsRunning(!isRunning)}
-            className="btn-primary-glow flex h-7 items-center gap-1.5 rounded-md px-3 text-xs font-medium text-primary-foreground cursor-pointer"
-          >
-            {isRunning ? (
-              <>
-                <Pause className="size-3.5 fill-current" />
-                Pausar
-              </>
-            ) : (
-              <>
-                <Play className="size-3.5 fill-current" />
-                Executar
-              </>
-            )}
-          </button>
-
-          {/* Controls: Pause / Stop / Bug */}
-          <div className="flex items-center gap-0.5 rounded-lg border border-border bg-background/40 p-0.5">
-            <button
-              disabled={!isRunning}
-              onClick={() => setIsRunning(false)}
-              aria-label="Pausar"
-              className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-all duration-150 hover:bg-hover hover:text-foreground active:scale-95 disabled:pointer-events-none disabled:opacity-35 cursor-pointer"
-            >
-              <Pause className="size-3.5" />
-            </button>
-            <button
-              disabled={!isRunning}
-              onClick={() => setIsRunning(false)}
-              aria-label="Parar"
-              className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-all duration-150 hover:bg-hover hover:text-foreground active:scale-95 disabled:pointer-events-none disabled:opacity-35 cursor-pointer"
-            >
-              <Square className="size-3.5" />
-            </button>
-            <button
-              aria-label="Simular erro"
-              onClick={() => {
-                setActiveTool('agents');
-                setRightPanelOpen(true);
-              }}
-              className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-all duration-150 hover:bg-hover hover:text-foreground active:scale-95 disabled:pointer-events-none disabled:opacity-35 cursor-pointer"
-            >
-              <Bug className="size-3.5" />
-            </button>
-          </div>
-
-          <div className="mx-1 h-4 w-px bg-border" />
-
-          {/* Bell / Activity Center */}
-          <button
-            aria-label="Central de atividades"
-            onClick={() => setViewMode('home')}
-            className="relative flex size-7 items-center justify-center rounded text-muted-foreground hover:bg-hover hover:text-foreground cursor-pointer"
-          >
-            <Bell className="size-3.5" />
-            <span className="absolute right-0.5 top-0.5 min-w-3.5 rounded-full bg-primary px-0.5 text-center text-[8.5px] font-semibold leading-3.5 text-primary-foreground">
-              4
-            </span>
-          </button>
-
-          {/* History */}
-          <button
-            aria-label="Histórico de execuções"
-            onClick={() => {
-              setActiveTool('git');
-              setRightPanelOpen(true);
-            }}
-            className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-all duration-150 hover:bg-hover hover:text-foreground active:scale-95 disabled:pointer-events-none disabled:opacity-35 cursor-pointer"
-          >
-            <History className="size-3.5" />
-          </button>
-
-          {/* Command Palette */}
-          <button
-            aria-label="Command Palette (Ctrl+K)"
-            onClick={() => setCommandOpen(true)}
-            className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-all duration-150 hover:bg-hover hover:text-foreground active:scale-95 disabled:pointer-events-none disabled:opacity-35 cursor-pointer"
-          >
-            <Command className="size-3.5" />
-          </button>
-
-          {/* Settings */}
-          <button
-            aria-label="Configurações"
-            onClick={() => {
-              setActiveTool('inspector');
-              setRightPanelOpen(true);
-            }}
-            className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-all duration-150 hover:bg-hover hover:text-foreground active:scale-95 disabled:pointer-events-none disabled:opacity-35 cursor-pointer"
-          >
-            <Settings className="size-3.5" />
-          </button>
-
-          {/* Right Panel Toggle */}
-          <button
-            onClick={() => setRightPanelOpen(!rightPanelOpen)}
-            aria-label="Alternar painel direito"
-            className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-all duration-150 hover:bg-hover hover:text-foreground active:scale-95 disabled:pointer-events-none disabled:opacity-35 cursor-pointer"
-          >
+          ))}
+          <button type="button" className={`cactos-header-icon-button ${rightPanelOpen ? 'is-active' : ''}`} onClick={() => setRightPanelOpen((current) => !current)} aria-label="Alternar sidebar direita" title="Alternar sidebar direita">
             <PanelRight className="size-4" />
           </button>
         </div>
       </header>
 
       {/* 2. MAIN BODY (Sidebar + Main View + Right Panel) */}
-      <div className="relative flex min-h-0 flex-1">
+      <div className="relative flex min-h-0 min-w-0 flex-1">
         {/* Sidebar */}
         <Sidebar
           collapsed={sidebarCollapsed}
           onToggle={() => setSidebarCollapsed(!sidebarCollapsed)}
           viewMode={viewMode}
-          onGoHome={() => setViewMode('home')}
-          projects={projects.length > 0 ? projects : DEMO_PROJECTS}
-          activeProject={activeProject ?? DEMO_PROJECTS[0]}
+          onGoHome={() => selectMode('home')}
+          onOpenTasks={() => handleToolChange('tasks')}
+          projects={projects}
+          activeProject={activeProject}
           onProjectSelect={(proj) => {
             void activateProject(proj);
-            setViewMode('canvas');
+            selectMode('canvas');
           }}
-          workspaces={workspaceOptions}
-          activeWorkspace={activeWorkspace ?? DEMO_WORKSPACES[0]}
-          onWorkspaceSelect={(ws) => {
-            setActiveWorkspace(ws);
-            setViewMode('canvas');
+          workspacesByProject={workspacesByProject}
+          activeWorkspace={activeWorkspace}
+          onWorkspaceSelect={(ws, project) => {
+            void (async () => {
+              if (activeProject?.id !== project.id) await activateProject(project);
+              await activateWorkspace(ws);
+            })();
           }}
-          onCreateWorkspace={() => setNewWorkspaceOpen(true)}
+          onCreateWorkspace={(project) => {
+            if (project && activeProject?.id !== project.id) {
+              void activateProject(project).then(() => setNewWorkspaceOpen(true));
+            } else {
+              setNewWorkspaceOpen(true);
+            }
+          }}
           onOpenNewProject={() => setNewProjectOpen(true)}
           onOpenCommandPalette={() => setCommandOpen(true)}
           onOpenSettings={() => {
-            setActiveTool('inspector');
-            setRightPanelOpen(true);
+            setSettingsOpen(true);
           }}
-          runningAgentsCount={4}
+          agentSessions={agentSessions}
+          terminalCount={terminalCount}
+          onOpenAgents={() => handleToolChange('agents')}
+          onOpenTerminal={() => handleToolChange('terminal')}
         />
 
-        {/* Center Canvas / Home */}
-        {viewMode === 'home' ? (
-          <HomeView
-            projects={projects.length > 0 ? projects : DEMO_PROJECTS}
-            workspaces={workspaceOptions}
-            activeProject={activeProject ?? DEMO_PROJECTS[0]}
-            onSelectWorkspace={(ws, proj) => {
-              setActiveProject(proj);
-              setActiveWorkspace(ws);
-              setViewMode('canvas');
-            }}
-            onOpenNewProject={() => setNewProjectOpen(true)}
-            onApplyTemplate={handleApplyTemplate}
-          />
-        ) : (
-          <main className="relative min-w-0 flex-1 overflow-hidden bg-background">
-            {/* React Flow Workspace */}
-            <div className="relative h-full w-full">
-              <ReactFlow
-                nodes={nodes}
-                edges={edges}
-                onNodesChange={onNodesChange}
-                onEdgesChange={onEdgesChange}
-                onConnect={onConnect}
-                onNodeDragStop={onNodeDragStop}
-                nodeTypes={nodeTypes}
-                defaultViewport={{ x: -100, y: -40, zoom: 0.68 }}
-                minZoom={0.2}
-                maxZoom={2}
-                defaultEdgeOptions={{ animated: true }}
-              >
-                <Background gap={18} size={1} color="oklch(30% .01 260)" />
-                <Controls showInteractive={false} position="bottom-left" />
-              </ReactFlow>
-            </div>
-          </main>
-        )}
+        <CenterWorkspace
+          project={activeProject}
+          activeTab={activeCenterTab}
+          openFiles={openFiles}
+          activeFile={activeFile}
+          diffOriginal={diffOriginal}
+          dirtyFiles={dirtyFiles}
+          onSelectMode={(mode) => selectMode(mode)}
+          onSelectFile={(filePath) => {
+            setActiveFile(filePath);
+            setDiffOriginal(null);
+            setActiveCenterTab({ kind: 'file', id: filePath });
+          }}
+          onCloseFile={closeEditorFile}
+          onDirtyChange={(filePath, dirty) => setDirtyFiles((current) => current[filePath] === dirty ? current : { ...current, [filePath]: dirty })}
+          onExitDiff={() => setDiffOriginal(null)}
+          modeContent={{
+            ...(mountedModes.has('home') ? { home: <HomeView
+              projects={projects}
+              workspaces={workspaceOptions}
+              activeProject={activeProject}
+              onSelectWorkspace={(ws, proj) => {
+                setActiveProject(proj);
+                void activateWorkspace(ws);
+                selectMode('canvas');
+              }}
+              onOpenNewProject={() => setNewProjectOpen(true)}
+              onApplyTemplate={handleApplyTemplate}
+            /> } : {}),
+            ...(mountedModes.has('chat') ? { chat: <ChatWorkspace
+              key={chatIntent?.id ?? 'new-chat'}
+              project={activeProject}
+              workspace={activeWorkspace}
+              initialProvider={chatIntent?.provider}
+              initialPrompt={chatIntent?.prompt}
+            /> } : {}),
+            ...(mountedModes.has('console') ? { console: <ConsoleWorkspace project={activeProject} /> } : {}),
+            ...(mountedModes.has('canvas') ? { canvas: <main className="relative h-full min-w-0 overflow-hidden bg-background">
+              <div className="relative h-full w-full">
+                <ReactFlow
+                  nodes={nodes}
+                  edges={edges}
+                  onNodesChange={onNodesChange}
+                  onEdgesChange={onEdgesChange}
+                  onConnect={onConnect}
+                  onNodeDragStop={onNodeDragStop}
+                  onNodeDoubleClick={(_event, node) => {
+                    const kind = node.data.kind as PanelKind | undefined;
+                    const toolByKind: Record<string, RightTool> = {
+                      project: 'explorer', editor: 'code', agent: 'cli', terminal: 'terminal',
+                      git: 'git', browser: 'browser', note: 'notes', tasks: 'tasks',
+                    };
+                    handleToolChange(toolByKind[kind ?? ''] ?? 'inspector');
+                  }}
+                  nodeTypes={nodeTypes}
+                  fitView
+                  fitViewOptions={{ padding: 0.28, minZoom: 0.2, maxZoom: 0.7 }}
+                  snapToGrid={canvasPreferences.snapToGrid}
+                  snapGrid={[18, 18]}
+                  minZoom={0.2}
+                  maxZoom={2}
+                  defaultEdgeOptions={{ animated: true }}
+                >
+                  <CanvasInitialFit key={activeWorkspace?.id ?? activeProject?.id ?? 'empty'} nodeCount={nodes.length} />
+                  <Panel position="top-left" className="!m-3">
+                    <CanvasToolbar
+                      selectedCount={selectedNodeIds.length}
+                      onAdd={addCanvasPanel}
+                      onAutoLayout={autoLayoutCanvas}
+                      onDeleteSelected={() => {
+                        for (const id of selectedNodeIds) removeNode(id);
+                        setSelectedNodeIds([]);
+                      }}
+                    />
+                  </Panel>
+                  <Background gap={18} size={1} color="oklch(30% .01 260)" />
+                  {canvasPreferences.minimap && <MiniMap pannable zoomable position="bottom-right" />}
+                  <Controls showInteractive={false} position="bottom-left" />
+                </ReactFlow>
+              </div>
+            </main> } : {}),
+          }}
+        />
 
-        {/* Right Panel */}
+        {/* Sidebar direita global, preservada ao alternar os modos */}
         <RightPanel
           open={rightPanelOpen}
           onClose={() => setRightPanelOpen(false)}
-          project={activeProject ?? DEMO_PROJECTS[0]}
-          workspace={activeWorkspace ?? DEMO_WORKSPACES[0]}
+          project={activeProject}
+          workspace={activeWorkspace}
           activeTool={activeTool}
-          onToolChange={setActiveTool}
+          activeFile={activeFile}
+          onOpenFile={openEditorFile}
+          onOpenDiff={(filePath, original) => openEditorFile(filePath, original)}
+          onFocusEditor={focusEditor}
         />
       </div>
+
+      <footer className="density-secondary chrome-glass flex h-7 shrink-0 items-center gap-3 border-t border-border px-2 text-[10px] text-faint">
+        <span className="flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-ok" />Pronto</span>
+        <span className="h-3 w-px bg-border" />
+        <span>{activeProject?.name ?? 'Nenhum projeto'}</span>
+        <span className="h-3 w-px bg-border" />
+        <span className="flex items-center gap-1"><SquareTerminal className="size-3" />Terminais: {terminalCount}</span>
+        <span className="ml-auto">{nodes.length} nós · {edges.length} conexões</span>
+        <span className="hidden md:inline">Ctrl+K comandos · arraste para organizar</span>
+      </footer>
 
       {/* 3. MODALS (Command Palette, New Project, New Workspace) */}
       {/* Command Palette */}
@@ -683,7 +931,7 @@ export function App() {
             <div className="mt-2 space-y-1 text-xs">
               <button
                 onClick={() => {
-                  setViewMode('home');
+                  selectMode('home');
                   setCommandOpen(false);
                 }}
                 className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-muted-foreground hover:bg-hover hover:text-foreground cursor-pointer"
@@ -693,7 +941,7 @@ export function App() {
               </button>
               <button
                 onClick={() => {
-                  setViewMode('canvas');
+                  selectMode('canvas');
                   setCommandOpen(false);
                 }}
                 className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-muted-foreground hover:bg-hover hover:text-foreground cursor-pointer"
@@ -703,8 +951,7 @@ export function App() {
               </button>
               <button
                 onClick={() => {
-                  setActiveTool('agents');
-                  setRightPanelOpen(true);
+                  handleToolChange('agents');
                   setCommandOpen(false);
                 }}
                 className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-muted-foreground hover:bg-hover hover:text-foreground cursor-pointer"
@@ -774,12 +1021,28 @@ export function App() {
               </div>
               <div>
                 <label className="block mb-1 text-faint">Caminho no Sistema</label>
-                <input
-                  name="ppath"
-                  required
-                  placeholder="~/Developer/meu-projeto"
-                  className="w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-foreground outline-none focus:border-primary"
-                />
+                <div className="flex gap-2">
+                  <input
+                    name="ppath"
+                    required
+                    placeholder="~/Developer/meu-projeto"
+                    className="min-w-0 flex-1 rounded-md border border-border bg-background px-2.5 py-1.5 text-foreground outline-none focus:border-primary"
+                  />
+                  <button
+                    type="button"
+                    onClick={async (event) => {
+                      const form = event.currentTarget.form;
+                      const selected = await selectDirectory();
+                      if (selected) {
+                        const pathInput = form?.elements.namedItem('ppath') as HTMLInputElement | null;
+                        if (pathInput) pathInput.value = selected;
+                      }
+                    }}
+                    className="rounded-md border border-border px-2.5 text-[11px] text-muted-foreground hover:bg-hover hover:text-foreground"
+                  >
+                    Procurar…
+                  </button>
+                </div>
               </div>
             </div>
             <div className="mt-4 flex justify-end gap-2">
@@ -862,6 +1125,130 @@ export function App() {
           </form>
         </div>
       )}
+      {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
+      {runDialogOpen && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-black/65 p-4 backdrop-blur-sm" onMouseDown={(event) => { if (event.target === event.currentTarget) setRunDialogOpen(false); }}>
+          <form
+            onSubmit={async (event) => {
+              event.preventDefault();
+              if (!activeProject || !runCommand.trim()) return;
+              setRunError('');
+              try {
+                if (!isTauriRuntime) throw new Error('Execute processos pela janela desktop da Cactos IDE.');
+                await startProcess(activeProject.path, runCommand.trim());
+                setRunDialogOpen(false);
+                handleToolChange('processes');
+              } catch (caught) {
+                setRunError(runtimeErrorMessage(caught, 'Não foi possível iniciar o processo.'));
+              }
+            }}
+            className="w-[min(480px,calc(100vw-32px))] rounded-xl border border-border bg-card p-5 shadow-2xl"
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <div className="mb-1 text-sm font-semibold">Executar processo</div>
+            <p className="mb-4 text-[11px] text-faint">O comando roda no diretório do projeto, sem shell intermediário.</p>
+            <label className="block text-[11px] text-muted-foreground" htmlFor="run-command">Comando</label>
+            <input id="run-command" autoFocus value={runCommand} onChange={(event) => setRunCommand(event.target.value)} placeholder="pnpm dev" className="mt-1 h-9 w-full rounded-md border border-border bg-background px-2.5 font-mono text-[12px] outline-none focus:border-primary" />
+            {runError && <p role="alert" className="mt-2 text-[11px] text-err">{runError}</p>}
+            {!activeProject && <p className="mt-2 text-[11px] text-warn">Selecione um projeto antes de executar.</p>}
+            {!isTauriRuntime && <p className="mt-2 text-[11px] text-faint">Execução de processos exige a janela Tauri.</p>}
+            <div className="mt-4 flex justify-end gap-2">
+              <button type="button" onClick={() => setRunDialogOpen(false)} className="rounded-md px-3 py-1.5 text-xs text-muted-foreground hover:bg-hover">Cancelar</button>
+              <button type="submit" disabled={!isTauriRuntime || !activeProject || !runCommand.trim()} className="btn-primary-glow rounded-md px-3 py-1.5 text-xs font-medium text-primary-foreground disabled:opacity-40">Executar</button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
+}
+
+function CanvasToolbar({
+  selectedCount,
+  onAdd,
+  onAutoLayout,
+  onDeleteSelected,
+}: {
+  selectedCount: number;
+  onAdd: (kind: PanelKind) => void;
+  onAutoLayout: () => void;
+  onDeleteSelected: () => void;
+}) {
+  const { fitView } = useReactFlow();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const panelTypes: Array<{ kind: PanelKind; title: string }> = [
+    { kind: 'agent', title: 'Agente' },
+    { kind: 'terminal', title: 'Terminal' },
+    { kind: 'editor', title: 'Editor' },
+    { kind: 'git', title: 'Git' },
+    { kind: 'browser', title: 'Browser' },
+    { kind: 'note', title: 'Nota' },
+    { kind: 'tasks', title: 'Tarefas' },
+  ];
+
+  return (
+    <div className="relative flex h-9 items-center gap-1 rounded-lg border border-border bg-surface/95 p-1 shadow-lg backdrop-blur">
+      <button
+        onClick={() => setMenuOpen((open) => !open)}
+        aria-label="Adicionar painel ao canvas"
+        title="Adicionar painel"
+        className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-hover hover:text-foreground"
+      >
+        <Plus className="size-4" />
+      </button>
+      <span className="mx-0.5 h-5 w-px bg-border" />
+      <button
+        onClick={onAutoLayout}
+        aria-label="Organizar painéis"
+        title="Organizar painéis"
+        className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-hover hover:text-foreground"
+      >
+        <LayoutGrid className="size-3.5" />
+      </button>
+      <button
+        onClick={() => void fitView({ padding: 0.28, duration: 250, maxZoom: 0.7 })}
+        aria-label="Enquadrar todos os painéis"
+        title="Enquadrar todos os painéis"
+        className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-hover hover:text-foreground"
+      >
+        <ScanSearch className="size-3.5" />
+      </button>
+      <button
+        onClick={onDeleteSelected}
+        disabled={selectedCount === 0}
+        aria-label="Excluir painéis selecionados"
+        title={selectedCount ? 'Excluir seleção' : 'Selecione um painel para excluir'}
+        className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-hover hover:text-foreground disabled:opacity-35"
+      >
+        <Trash2 className="size-3.5" />
+      </button>
+      {menuOpen && (
+        <div className="absolute left-0 top-full z-30 mt-1 min-w-40 rounded-lg border border-border bg-card p-1 shadow-xl">
+          {panelTypes.map(({ kind, title }) => (
+            <button
+              key={kind}
+              onClick={() => { onAdd(kind); setMenuOpen(false); }}
+              className="flex w-full items-center rounded-md px-2 py-1.5 text-left text-xs text-muted-foreground hover:bg-hover hover:text-foreground"
+            >
+              {title}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CanvasInitialFit({ nodeCount }: { nodeCount: number }) {
+  const { fitView } = useReactFlow();
+  const hasFitted = useRef(false);
+  useEffect(() => {
+    if (nodeCount === 0 || hasFitted.current) return;
+    hasFitted.current = true;
+    const timer = window.setTimeout(() => {
+      void fitView({ padding: 0.28, maxZoom: 0.7, duration: 200 });
+    }, 160);
+    return () => window.clearTimeout(timer);
+  }, [fitView, nodeCount]);
+  return null;
 }

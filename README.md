@@ -1,4 +1,4 @@
-# Workflow IDE
+# Cactos IDE
 
 IDE desktop local-first para desenvolvimento de software com múltiplos agentes, canvas espacial, terminais reais e integração progressiva com Git.
 
@@ -17,7 +17,7 @@ Pré-requisitos para a shell desktop:
 ```bash
 pnpm install
 pnpm dev
-pnpm --filter @workflow-ide/desktop tauri dev
+pnpm --filter @cactos-ide/desktop tauri dev
 ```
 
 O primeiro comando executa o frontend no navegador. O segundo executa a janela Tauri quando Rust e as ferramentas nativas estiverem instalados.

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { Play, RefreshCw, RotateCcw, Square } from 'lucide-react';
-import type { Project } from '@workflow-ide/shared-types';
+import type { Project } from '@cactos-ide/shared-types';
 import { checkProcessHealth, isTauriRuntime, listProcesses, restartProcess, startProcess, stopProcess, type ProcessRecord } from '../lib/runtime';
 
 type ProcessOutput = { processId: string; stream: string; data: string };

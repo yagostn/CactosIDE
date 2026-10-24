@@ -7,7 +7,7 @@
 .monaco-frame { min-height: 0; flex: 1; height: 100%; width: 100%; }
 .terminal-frame { min-height: 0; flex: 1; height: 100%; width: 100%; padding: 8px 6px; }
 .terminal-frame .xterm { height: 100%; }
-.terminal-panel { min-height: 0; display: flex; flex: 1; flex-direction: column; background: var(--background); }
+.terminal-panel { min-width: 0; min-height: 0; width: 100%; height: 100%; display: flex; flex: 1; flex-direction: column; background: var(--background); }
 .terminal-toolbar { display: flex; align-items: center; gap: 7px; min-height: 30px; padding: 0 10px; color: var(--muted-foreground); border-bottom: 1px solid var(--border); font-size: 10px; }
 .editor-panel { min-height: 0; display: flex; flex-direction: column; flex: 1; height: 100%; }
 .editor-toolbar { display: flex; align-items: center; gap: 6px; min-height: 38px; padding: 4px 10px; border-bottom: 1px solid var(--border); }

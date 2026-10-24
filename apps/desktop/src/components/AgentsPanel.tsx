@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { Bot, CheckCircle2, CircleOff, MessageSquare, RefreshCw, Send, Square } from 'lucide-react';
-import type { Project } from '@workflow-ide/shared-types';
+import type { Project } from '@cactos-ide/shared-types';
 import { detectAgents, dispatchAgentMessage, getPermissionPolicy, isTauriRuntime, listAgentMessages, listAgentSessions, listApprovals, parseAgentEvent, resolveApproval, resumeAgentSession, runtimeErrorMessage, sendAgentMessage, setPermissionProfile, setPermissionScope, startAgentSession, stopAgentSession, type AgentAdapterInfo, type AgentEvent, type AgentSessionRecord, type ApprovalRecord, type MessageBusRecord, type PermissionPolicy } from '../lib/runtime';
 
 export function AgentsPanel({ project }: { project: Project | null }) {
@@ -64,7 +64,7 @@ export function AgentsPanel({ project }: { project: Project | null }) {
       const parsed = parseAgentEvent(event.payload);
       setEvents((current) => [...current.slice(-39), parsed]);
     }).then((unlisten) => { unlistenEvent = unlisten; });
-    void listen<{ sessionId: string }>('agent-session-exit', () => { void Promise.all([refreshSessions(), refreshMessages()]); }).then((unlisten) => { unlistenExit = unlisten; });
+    void listen<{ sessionId: string }>('agent-session-exit', () => { void Promise.all([refreshSessions(), refreshMessages(), refreshPermissions()]); }).then((unlisten) => { unlistenExit = unlisten; });
     void listen('approval-requested', () => { void refreshPermissions(); }).then((unlisten) => { unlistenApproval = unlisten; });
     return () => { unlistenEvent?.(); unlistenExit?.(); unlistenApproval?.(); };
   }, [refreshMessages, refreshPermissions, refreshSessions]);

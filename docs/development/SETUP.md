@@ -7,7 +7,7 @@ xcode-select --install
 curl --proto '=https' --tlsv1.2 https://sh.rustup.rs -sSf | sh
 corepack enable
 pnpm install
-pnpm --filter @workflow-ide/desktop tauri dev
+pnpm --filter @cactos-ide/desktop tauri dev
 ```
 
 O instalador Rust deve ser executado de acordo com a política do ambiente. Não inclua tokens ou credenciais em arquivos de configuração.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { agentAdapterInfoSchema, approvalRecordSchema, gitStatusSchema, githubPullRequestSchema, permissionPolicySchema, processRecordSchema } from '@workflow-ide/shared-types';
+import { agentAdapterInfoSchema, approvalRecordSchema, gitStatusSchema, githubPullRequestSchema, permissionPolicySchema, processRecordSchema } from '@cactos-ide/shared-types';
 
 describe('contratos compartilhados do runtime', () => {
   it('aceita status Git com upstream e conflito', () => {

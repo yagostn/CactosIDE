@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ArrowDown, ArrowUp, Check, FileDiff, GitCommitHorizontal, Minus, RefreshCw } from 'lucide-react';
-import type { Project } from '@workflow-ide/shared-types';
+import type { Project } from '@cactos-ide/shared-types';
 import { gitBranches, gitCheckout, gitCommit, gitCreateWorktree, gitDiff, gitFetch, gitHistory, gitPull, gitPush, gitShowFile, gitStage, gitStatus, gitUnstage, gitWorktrees, githubAuthStatus, githubCreatePullRequest, githubPullRequests, githubRepositories, type GitBranch, type GitCommit, type GitHubAuthStatus, type GitHubPullRequest, type GitHubRepository, type GitStatus, type GitWorktree } from '../lib/runtime';
 
 function formatCommitDate(value: string): string {

@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { Project, Workspace } from '@workflow-ide/shared-types';
+import type { Project, Workspace } from '@cactos-ide/shared-types';
 
 type IdeStore = {
   projects: Project[];

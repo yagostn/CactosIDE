@@ -750,6 +750,96 @@ fn claude_tool_target(
         .into_owned())
 }
 
+fn redact_claude_tool_input(tool_name: &str, input: &serde_json::Value) -> serde_json::Value {
+    if !matches!(tool_name, "Edit" | "Write") {
+        return input.clone();
+    }
+    serde_json::json!({
+        "file_path": input.get("file_path").and_then(serde_json::Value::as_str),
+        "redacted": true,
+        "fields": input.as_object().map(|fields| fields.keys().cloned().collect::<Vec<_>>()).unwrap_or_default(),
+    })
+}
+
+fn redact_claude_permission_event(event: &serde_json::Value) -> serde_json::Value {
+    let mut redacted = event.clone();
+    if let Some(request) = redacted.get_mut("request") {
+        let tool_name = request
+            .get("tool_name")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        if let Some(input) = request.get("input") {
+            let safe_input = redact_claude_tool_input(&tool_name, input);
+            request["input"] = safe_input;
+        }
+    }
+    if let Some(content) = redacted
+        .get_mut("message")
+        .and_then(|message| message.get_mut("content"))
+        .and_then(serde_json::Value::as_array_mut)
+    {
+        for block in content {
+            if block.get("type").and_then(serde_json::Value::as_str) != Some("tool_use") {
+                continue;
+            }
+            let tool_name = block
+                .get("name")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            if let Some(input) = block.get("input") {
+                let safe_input = redact_claude_tool_input(&tool_name, input);
+                block["input"] = safe_input;
+            }
+        }
+    }
+    redacted
+}
+
+async fn expire_claude_approvals(
+    database: &SqlitePool,
+    session_id: Option<&str>,
+) -> Result<u64, AppError> {
+    let decided_at = Utc::now().to_rfc3339();
+    let mut transaction = database.begin().await?;
+    let approvals = if let Some(session_id) = session_id {
+        sqlx::query_as::<_, (String, String, String)>(
+            "SELECT id, project_path, target FROM approvals WHERE session_id = ? AND action LIKE 'claude.tool.%' AND status = 'pending'",
+        )
+        .bind(session_id)
+        .fetch_all(&mut *transaction)
+        .await?
+    } else {
+        sqlx::query_as::<_, (String, String, String)>(
+            "SELECT a.id, a.project_path, a.target FROM approvals a JOIN agent_sessions s ON s.id = a.session_id WHERE a.action LIKE 'claude.tool.%' AND a.status = 'pending' AND s.status != 'running'",
+        )
+        .fetch_all(&mut *transaction)
+        .await?
+    };
+    for (approval_id, project_path, target) in &approvals {
+        sqlx::query("UPDATE approvals SET status = 'expired', decided_at = ?, decided_by = 'system' WHERE id = ? AND status = 'pending'")
+            .bind(&decided_at)
+            .bind(approval_id)
+            .execute(&mut *transaction)
+            .await?;
+        sqlx::query("UPDATE claude_permission_requests SET status = 'expired', resolved_at = ? WHERE approval_id = ? AND status = 'pending'")
+            .bind(&decided_at)
+            .bind(approval_id)
+            .execute(&mut *transaction)
+            .await?;
+        sqlx::query("INSERT INTO audit_events (id, project_path, actor_type, actor_id, action, target, outcome, details, created_at) VALUES (?, ?, 'system', NULL, 'claude.permission.expire', ?, 'expired', '{}', ?)")
+            .bind(Uuid::new_v4().to_string())
+            .bind(project_path)
+            .bind(target)
+            .bind(&decided_at)
+            .execute(&mut *transaction)
+            .await?;
+    }
+    transaction.commit().await?;
+    Ok(approvals.len() as u64)
+}
+
 async fn handle_claude_permission_request(
     app: &AppHandle,
     database: &SqlitePool,
@@ -832,7 +922,7 @@ async fn handle_claude_permission_request(
         .bind(request_id)
         .bind(tool_use_id)
         .bind(tool_name)
-        .bind(serde_json::to_string(&input)?)
+        .bind(serde_json::to_string(&redact_claude_tool_input(tool_name, &input))?)
         .bind(&now)
         .execute(&mut *transaction)
         .await?;
@@ -994,6 +1084,11 @@ fn spawn_agent_output_reader(
                         tracing::warn!(%error, session_id = %session_id, "falha ao mediar permissão do Claude");
                     }
                 }
+                let event = if stdin.is_some() {
+                    redact_claude_permission_event(&event)
+                } else {
+                    event
+                };
                 if let Err(error) = persist_agent_event(&app, &database, &session_id, event).await {
                     tracing::warn!(%error, session_id = %session_id, "falha ao persistir evento do agente");
                 }
@@ -1060,6 +1155,11 @@ fn spawn_agent_exit_watcher(
                     .bind(&database_session_id)
                     .execute(&database)
                     .await;
+                if let Err(error) =
+                    expire_claude_approvals(&database, Some(&database_session_id)).await
+                {
+                    tracing::warn!(%error, session_id = %database_session_id, "falha ao expirar aprovações Claude pendentes");
+                }
                 if next_status == "completed" {
                     tokio::time::sleep(Duration::from_millis(250)).await;
                     let project_path = sqlx::query_scalar::<_, String>(
@@ -2411,6 +2511,17 @@ async fn resolve_approval(
     .fetch_optional(&database)
     .await?;
     let claude_stdin = if let Some((session_id, _, _)) = &claude_request {
+        let session_status =
+            sqlx::query_scalar::<_, String>("SELECT status FROM agent_sessions WHERE id = ?")
+                .bind(session_id)
+                .fetch_optional(&database)
+                .await?;
+        if session_status.as_deref() != Some("running") {
+            expire_claude_approvals(&database, Some(session_id)).await?;
+            return Err(AppError::Permission(
+                "a sessão Claude encerrou; a aprovação foi expirada".into(),
+            ));
+        }
         let sessions = state.agents.lock().map_err(|_| {
             AppError::Terminal("não foi possível acessar as sessões de agentes".into())
         })?;
@@ -2429,12 +2540,17 @@ async fn resolve_approval(
     };
     let decided_at = Utc::now().to_rfc3339();
     let mut transaction = database.begin().await?;
-    sqlx::query("UPDATE approvals SET status = ?, decided_at = ?, decided_by = 'user' WHERE id = ? AND status = 'pending'")
+    let updated = sqlx::query("UPDATE approvals SET status = ?, decided_at = ?, decided_by = 'user' WHERE id = ? AND status = 'pending'")
         .bind(decision)
         .bind(&decided_at)
         .bind(&approval_id)
         .execute(&mut *transaction)
         .await?;
+    if updated.rows_affected() != 1 {
+        return Err(AppError::Permission(
+            "aprovação já foi resolvida por outra ação".into(),
+        ));
+    }
     if claude_request.is_some() {
         sqlx::query("UPDATE claude_permission_requests SET status = ?, resolved_at = ? WHERE approval_id = ? AND status = 'pending'")
             .bind(decision)
@@ -2445,14 +2561,31 @@ async fn resolve_approval(
     }
     transaction.commit().await?;
     if let (Some((_, request_id, _)), Some(stdin)) = (&claude_request, claude_stdin) {
-        write_claude_input(
+        if let Err(error) = write_claude_input(
             &stdin,
             &claude_permission_response(
                 request_id,
                 decision == "approved",
-                Some("Ferramenta negada pelo usuário no Workflow IDE."),
+                Some("Ferramenta negada pelo usuário na Cactos IDE."),
             ),
-        )?;
+        ) {
+            let expired_at = Utc::now().to_rfc3339();
+            let mut transaction = database.begin().await?;
+            sqlx::query("UPDATE approvals SET status = 'expired', decided_at = ?, decided_by = 'system' WHERE id = ? AND status = 'approved'")
+                .bind(&expired_at)
+                .bind(&approval_id)
+                .execute(&mut *transaction)
+                .await?;
+            sqlx::query("UPDATE claude_permission_requests SET status = 'expired', resolved_at = ? WHERE approval_id = ? AND status = 'approved'")
+                .bind(&expired_at)
+                .bind(&approval_id)
+                .execute(&mut *transaction)
+                .await?;
+            transaction.commit().await?;
+            return Err(AppError::Permission(format!(
+                "a sessão Claude encerrou antes de receber a decisão: {error}"
+            )));
+        }
     }
     record_audit_event(
         &database,
@@ -2494,6 +2627,7 @@ async fn initialize_runtime(
         .connect_with(options)
         .await?;
     sqlx::migrate!().run(&database).await?;
+    expire_claude_approvals(&database, None).await?;
     sqlx::query(
         "UPDATE terminals SET status = 'interrupted', ended_at = ? WHERE status = 'running'",
     )
@@ -2541,6 +2675,7 @@ async fn touch_project(project_id: String, state: State<'_, AppState>) -> Result
     .bind(Utc::now().to_rfc3339())
     .execute(&database)
     .await?;
+    expire_claude_approvals(&database, None).await?;
     Ok(())
 }
 
@@ -4227,7 +4362,7 @@ async fn save_editor_state(
 
 pub fn run() {
     tracing_subscriber::fmt()
-        .with_env_filter("workflow_ide=info")
+        .with_env_filter("cactos_ide=info")
         .with_target(false)
         .compact()
         .init();
@@ -4304,7 +4439,7 @@ pub fn run() {
             save_editor_state
         ])
         .run(tauri::generate_context!())
-        .expect("erro ao executar Workflow IDE");
+        .expect("erro ao executar Cactos IDE");
 }
 
 #[cfg(test)]
@@ -4312,7 +4447,7 @@ mod tests {
     use super::*;
 
     fn test_root(name: &str) -> PathBuf {
-        std::env::temp_dir().join(format!("workflow-ide-{name}-{}", Uuid::new_v4()))
+        std::env::temp_dir().join(format!("cactos-ide-{name}-{}", Uuid::new_v4()))
     }
 
     #[test]
@@ -4334,7 +4469,7 @@ mod tests {
         let outside = root
             .parent()
             .unwrap()
-            .join(format!("workflow-ide-outside-{}", Uuid::new_v4()));
+            .join(format!("cactos-ide-outside-{}", Uuid::new_v4()));
         fs::create_dir_all(&root).expect("criar raiz de teste");
         fs::create_dir_all(&outside).expect("criar diretório externo");
         fs::write(outside.join("secret.txt"), "segredo").expect("criar arquivo externo");
@@ -4347,7 +4482,7 @@ mod tests {
 
     #[test]
     fn filtra_diretorios_ignorados_pelo_watcher() {
-        let root = PathBuf::from("/tmp/workflow-ide-project");
+        let root = PathBuf::from("/tmp/cactos-ide-project");
         assert!(is_ignored_watch_path(&root, &root.join(".git/index")));
         assert!(is_ignored_watch_path(
             &root,
@@ -4377,13 +4512,13 @@ mod tests {
     #[test]
     fn interpreta_historico_de_commits() {
         let history = parse_git_history(
-            "0123456789012345678901234567890123456789\t0123456\tWorkflow IDE\t2026-10-23T12:00:00-03:00\tfeat: histórico\n",
+            "0123456789012345678901234567890123456789\t0123456\tCactos IDE\t2026-10-23T12:00:00-03:00\tfeat: histórico\n",
         );
         assert_eq!(history.len(), 1);
         assert_eq!(history[0].hash, "0123456789012345678901234567890123456789");
         assert_eq!(history[0].short_hash, "0123456");
         assert_eq!(history[0].subject, "feat: histórico");
-        assert_eq!(history[0].author, "Workflow IDE");
+        assert_eq!(history[0].author, "Cactos IDE");
     }
 
     #[test]
@@ -4408,7 +4543,7 @@ mod tests {
             "test-agent",
             "test",
             "Agente de teste",
-            "definitely-not-installed-workflow-ide-agent",
+            "definitely-not-installed-cactos-ide-agent",
             &["headless", "streaming-events"],
             "test protocol",
         );
@@ -4803,10 +4938,10 @@ mod tests {
         run_git(project_path, &["init"]).expect("inicializar git");
         run_git(
             project_path,
-            &["config", "user.email", "workflow-ide@test.invalid"],
+            &["config", "user.email", "cactos-ide@test.invalid"],
         )
         .expect("configurar email de teste");
-        run_git(project_path, &["config", "user.name", "Workflow IDE Test"])
+        run_git(project_path, &["config", "user.name", "Cactos IDE Test"])
             .expect("configurar nome de teste");
         fs::write(root.join("README.md"), "# teste\n").expect("criar arquivo");
 

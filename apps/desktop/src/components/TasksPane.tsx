@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { CheckSquare, Square, Plus, Trash2, LayoutGrid, CheckCircle2 } from 'lucide-react';
-import type { Project, SharedContextRecord } from '@workflow-ide/shared-types';
+import type { Project, SharedContextRecord } from '@cactos-ide/shared-types';
 import { listSharedContext, saveSharedContext } from '../lib/runtime';
 
 type Task = {
@@ -32,7 +32,9 @@ export function TasksPane({ project, onAddNodeToCanvas }: TasksPaneProps) {
     }
     try {
       const items = await listSharedContext(project.path, 'project');
-      const record = items.find((item) => item.kind === 'artifact' && item.title === 'Workflow IDE Tasks');
+      const record = items.find(
+        (item) => item.kind === 'artifact' && (item.title === 'Cactos IDE Tasks' || item.title === 'Workflow IDE Tasks'),
+      );
       if (record) {
         setTasksRecord(record);
         try {
@@ -63,7 +65,7 @@ export function TasksPane({ project, onAddNodeToCanvas }: TasksPaneProps) {
         scopeType: 'project',
         scopeId: null,
         kind: 'artifact',
-        title: 'Workflow IDE Tasks',
+        title: 'Cactos IDE Tasks',
         content: JSON.stringify(updated),
         sourceRefs: '[]',
       });

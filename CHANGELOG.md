@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Fundação do monorepo Workflow IDE.
+- Fundação do monorepo Cactos IDE.
 - Canvas espacial com nós, conexões, painel contextual e persistência de posições.
 - Runtime Tauri 2 com SQLite/WAL, projetos e workspaces.
 - Seletor nativo de diretórios, explorer real e Monaco Editor com leitura e gravação segura de arquivos.

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ExternalLink, Globe, LayoutGrid, RefreshCw, ArrowLeft, ArrowRight } from 'lucide-react';
-import type { Project } from '@workflow-ide/shared-types';
+import type { Project } from '@cactos-ide/shared-types';
 
 type BrowserPaneProps = {
   project: Project | null;
@@ -45,8 +45,8 @@ export function BrowserPane({ project, onAddNodeToCanvas }: BrowserPaneProps) {
   };
 
   return (
-    <section className="browser-panel" style={{ display: 'flex', flexDirection: 'column', height: '100%', background: '#1c1c1c' }}>
-      <header className="browser-toolbar" style={{ display: 'flex', flexDirection: 'column', gap: '6px', padding: '8px 10px', background: '#202020', borderBottom: '1px solid #363636' }}>
+    <section className="browser-panel" style={{ display: 'flex', flexDirection: 'column', height: '100%', background: 'var(--background)' }}>
+      <header className="browser-toolbar" style={{ display: 'flex', flexDirection: 'column', gap: '6px', padding: '8px 10px', background: 'var(--sidebar)', borderBottom: '1px solid var(--border)' }}>
         <form onSubmit={handleNavigate} style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
           <button type="button" className="icon-button" style={{ width: '25px', height: '25px' }} title="Voltar" disabled>
             <ArrowLeft size={13} />
@@ -58,14 +58,14 @@ export function BrowserPane({ project, onAddNodeToCanvas }: BrowserPaneProps) {
             <RefreshCw size={13} />
           </button>
 
-          <div style={{ flex: 1, display: 'flex', alignItems: 'center', background: '#272727', border: '1px solid #3e3e3e', borderRadius: '4px', padding: '0 8px' }}>
-            <Globe size={13} style={{ color: '#888', marginRight: '6px' }} />
+          <div style={{ flex: 1, display: 'flex', alignItems: 'center', background: 'var(--background)', border: '1px solid var(--border)', borderRadius: '4px', padding: '0 8px' }}>
+            <Globe size={13} style={{ color: 'var(--muted-foreground)', marginRight: '6px' }} />
             <input
               type="text"
               value={url}
               onChange={(e) => setUrl(e.target.value)}
               placeholder="http://localhost:5173"
-              style={{ flex: 1, background: 'transparent', border: 0, outline: 'none', color: '#eee', fontSize: '11px', height: '26px' }}
+              style={{ flex: 1, background: 'transparent', border: 0, outline: 'none', color: 'var(--foreground)', fontSize: '11px', height: '26px' }}
             />
           </div>
 
@@ -81,7 +81,7 @@ export function BrowserPane({ project, onAddNodeToCanvas }: BrowserPaneProps) {
         </form>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
-          <span style={{ fontSize: '9px', color: '#777' }}>{project ? project.name : 'Local'} '·' Portas:</span>
+          <span style={{ fontSize: '9px', color: 'var(--muted-foreground)' }}>{project ? project.name : 'Local'} · Portas:</span>
           {commonPorts.map((port) => (
             <button
               key={port}
@@ -91,9 +91,9 @@ export function BrowserPane({ project, onAddNodeToCanvas }: BrowserPaneProps) {
                 fontSize: '9px',
                 padding: '1px 6px',
                 borderRadius: '3px',
-                background: currentUrl.includes(`:${port}`) ? '#2563eb' : '#2b2b2b',
-                color: currentUrl.includes(`:${port}`) ? '#fff' : '#aaa',
-                border: '1px solid #3d3d3d',
+                background: currentUrl.includes(`:${port}`) ? 'var(--primary)' : 'var(--surface)',
+                color: currentUrl.includes(`:${port}`) ? 'var(--primary-foreground)' : 'var(--muted-foreground)',
+                border: '1px solid var(--border)',
                 cursor: 'pointer',
               }}
             >
@@ -107,7 +107,7 @@ export function BrowserPane({ project, onAddNodeToCanvas }: BrowserPaneProps) {
         <iframe
           key={key}
           src={currentUrl}
-          title="Workflow IDE Local Preview"
+          title="Cactos IDE Local Preview"
           sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
           style={{ width: '100%', height: '100%', border: 0, background: '#fff' }}
         />

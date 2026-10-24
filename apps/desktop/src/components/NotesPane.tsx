@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { NotebookPen, Plus, RefreshCw, Trash2, LayoutGrid, Check, FileText } from 'lucide-react';
-import type { Project, SharedContextRecord } from '@workflow-ide/shared-types';
+import type { Project, SharedContextRecord } from '@cactos-ide/shared-types';
 import { deleteSharedContext, listSharedContext, saveSharedContext } from '../lib/runtime';
 
 type NotesPaneProps = {
