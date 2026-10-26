@@ -8,10 +8,8 @@ import {
   Globe2,
   ListTodo,
   Maximize2,
-  Mic,
   Minimize2,
   NotebookPen,
-  Paperclip,
   Send,
   Square,
   SquareTerminal,
@@ -36,10 +34,83 @@ export function CanvasNode({ data, id }: NodeProps) {
       return <BrowserNodeCard data={data} id={id} onDelete={onDelete} />;
     case 'tasks':
       return <TasksNodeCard data={data} id={id} onDelete={onDelete} />;
+    case 'external-task':
+      return <ExternalTaskNodeCard data={data} id={id} onDelete={onDelete} />;
     case 'note':
     default:
       return <NoteNodeCard data={data} id={id} onDelete={onDelete} />;
   }
+}
+
+function ExternalTaskNodeCard({
+  data,
+  id,
+  onDelete,
+}: {
+  data: Record<string, unknown>;
+  id: string;
+  onDelete?: (id: string) => void;
+}) {
+  const provider = String(data.provider ?? 'external');
+  const title = String(data.title ?? 'Tarefa externa');
+  const externalId = String(data.externalId ?? '');
+  const status = String(data.status ?? 'unknown');
+  const url = typeof data.externalUrl === 'string' ? data.externalUrl : null;
+  return (
+    <div className="group relative w-[300px] overflow-hidden rounded-xl border border-primary/40 bg-surface text-xs shadow-lg">
+      <Handle type="target" position={Position.Left} className="react-flow__handle" />
+      <div className="flex items-center gap-2 border-b border-border/40 px-3 py-2">
+        <ListTodo className="size-3.5 text-primary" />
+        <span className="font-medium text-foreground">{title}</span>
+        {onDelete && (
+          <button
+            type="button"
+            onClick={() => onDelete(id)}
+            className="nodrag ml-auto rounded p-0.5 text-faint hover:bg-hover hover:text-foreground"
+            title="Remover vínculo"
+          >
+            <X className="size-3" />
+          </button>
+        )}
+      </div>
+      <div className="space-y-1.5 p-3 text-[11px] text-muted-foreground">
+        <div className="flex justify-between gap-2">
+          <span>Origem</span>
+          <span className="font-medium text-foreground">
+            {provider} {externalId && `#${externalId}`}
+          </span>
+        </div>
+        <div className="flex justify-between gap-2">
+          <span>Status</span>
+          <span className="text-primary">{status}</span>
+        </div>
+        {url && (
+          <a
+            href={url}
+            target="_blank"
+            rel="noreferrer"
+            className="nodrag inline-flex text-primary hover:underline"
+          >
+            Abrir tarefa original
+          </a>
+        )}
+        <button
+          type="button"
+          className="nodrag inline-flex items-center gap-1 rounded border border-border px-2 py-1 text-[11px] text-foreground hover:bg-hover"
+          title="Adicionar tarefa ao workflow ativo"
+          onClick={(event) => {
+            event.stopPropagation();
+            window.dispatchEvent(
+              new CustomEvent('cactos-ide:add-task-to-workflow', { detail: data }),
+            );
+          }}
+        >
+          <GitBranch className="size-3" /> Adicionar ao workflow
+        </button>
+      </div>
+      <Handle type="source" position={Position.Right} className="react-flow__handle" />
+    </div>
+  );
 }
 
 // 1. PROJECT NODE (Matching Lovable 100%)
@@ -52,10 +123,10 @@ function ProjectNodeCard({
   id: string;
   onDelete?: (id: string) => void;
 }) {
-  const title = String(data.title ?? 'Sistema Financeiro');
-  const path = String(data.path ?? '~/demo/projeto');
-  const branch = String(data.branch ?? 'main');
-  const files = String(data.files ?? '128');
+  const title = String(data.title ?? 'Projeto');
+  const path = String(data.path ?? 'Caminho ainda não informado');
+  const branch = String(data.branch ?? 'Não consultada');
+  const files = String(data.files ?? 'Não consultados');
 
   return (
     <div className="group relative w-[220px] overflow-hidden rounded-xl border border-border/60 bg-surface text-xs shadow-[0_12px_30px_-20px_rgb(0_0_0/0.5)] transition-all duration-200 hover:-translate-y-px hover:border-border">
@@ -66,7 +137,7 @@ function ProjectNodeCard({
         </div>
         <div className="min-w-0 flex-1">
           <div className="truncate font-medium text-foreground">{title}</div>
-          <div className="truncate text-[10px] text-faint">Project</div>
+          <div className="truncate text-[11px] text-faint">Project</div>
         </div>
         {onDelete && (
           <button
@@ -86,11 +157,11 @@ function ProjectNodeCard({
       <div className="space-y-1 px-2.5 py-2 text-[11px]">
         <div className="flex justify-between gap-2">
           <span className="text-faint">Caminho</span>
-          <span className="truncate text-muted-foreground font-mono text-[10.5px]">{path}</span>
+          <span className="truncate text-muted-foreground font-mono text-[11px]">{path}</span>
         </div>
         <div className="flex justify-between gap-2">
           <span className="text-faint">Branch</span>
-          <span className="truncate text-muted-foreground font-mono text-[10.5px]">{branch}</span>
+          <span className="truncate text-muted-foreground font-mono text-[11px]">{branch}</span>
         </div>
         <div className="flex justify-between gap-2">
           <span className="text-faint">Arquivos</span>
@@ -98,7 +169,7 @@ function ProjectNodeCard({
         </div>
       </div>
 
-      <div className="flex items-center justify-between border-t border-border/70 px-2.5 py-1.5 text-[10px] text-muted-foreground">
+      <div className="flex items-center justify-between border-t border-border/70 px-2.5 py-1.5 text-[11px] text-muted-foreground">
         <span className="flex items-center gap-1.5">
           <span className="inline-block size-1.5 shrink-0 rounded-full bg-faint" />
           Idle
@@ -121,80 +192,87 @@ function AgentNodeCard({
   id: string;
   onDelete?: (id: string) => void;
 }) {
-  const title = String(data.title ?? 'Claude Arquiteto');
-  const provider = (data.provider as string) ?? (title.toLowerCase().includes('gemini') ? 'google' : title.toLowerCase().includes('codex') ? 'codex' : 'anthropic');
-  const subtitle = String(
-    data.subtitle ??
-      (provider === 'google'
-        ? 'gemini-sim-pro · QA · Sistema Financeiro'
-        : provider === 'codex'
-          ? title.toLowerCase().includes('frontend')
-            ? 'codex-sim-2 · Frontend · Sistema Financeiro'
-            : 'codex-sim-2 · Backend · Sistema Financeiro'
-          : 'claude-sim-4 · Arquiteto · Sistema Financeiro'),
-  );
+  const title = String(data.title ?? 'Agente');
+  const provider = typeof data.provider === 'string' ? data.provider : '';
+  const subtitle = String(data.subtitle ?? (provider || 'Agente ainda não configurado'));
 
   const [size, setSize] = useState<AgentSize>((data.size as AgentSize) ?? 'standard');
   const [prompt, setPrompt] = useState('');
-  const [mode, setMode] = useState('Implementar');
 
   const accentColorClass =
-    provider === 'google' ? 'bg-tool-gemini' : provider === 'codex' ? 'bg-tool-codex' : 'bg-tool-claude';
+    provider === 'google'
+      ? 'bg-tool-gemini'
+      : provider === 'codex'
+        ? 'bg-tool-codex'
+        : provider === 'anthropic'
+          ? 'bg-tool-claude'
+          : 'bg-muted-foreground';
 
   const logoSrc =
     provider === 'google'
       ? '/logos/gemini.svg'
       : provider === 'codex'
         ? '/logos/openai_dark.svg'
-        : '/logos/claude-ai-icon.svg';
+        : provider === 'anthropic'
+          ? '/logos/claude-ai-icon.svg'
+          : null;
 
   const statusDotClass =
-    title.toLowerCase().includes('backend')
+    data.status === 'running'
       ? 'bg-run animate-pulse-dot'
-      : title.toLowerCase().includes('qa')
+      : data.status === 'failed'
         ? 'bg-err'
-        : title.toLowerCase().includes('arquiteto')
-          ? 'bg-warn animate-pulse-dot'
+        : data.status === 'completed'
+          ? 'bg-ok'
           : 'bg-muted-foreground';
 
-  const quickChips = [
-    'Planejar a próxima tarefa',
-    'Revisar alterações',
-    'Escrever testes',
-  ];
+  const quickChips = ['Planejar a próxima tarefa', 'Revisar alterações', 'Escrever testes'];
 
   const handleSend = (textToSend?: string) => {
     const text = textToSend ?? prompt;
     if (!text.trim()) return;
-    window.dispatchEvent(new CustomEvent('cactos-ide:open-agent-chat', {
-      detail: { provider, prompt: text.trim() },
-    }));
+    window.dispatchEvent(
+      new CustomEvent('cactos-ide:open-agent-chat', {
+        detail: { provider, prompt: text.trim() },
+      }),
+    );
     setPrompt('');
   };
 
-  const widthClass = size === 'compact' ? 'w-[260px]' : size === 'expanded' ? 'w-[540px]' : 'w-[420px]';
-  const heightClass = size === 'compact' ? 'h-[140px]' : size === 'expanded' ? 'h-[480px]' : 'h-[380px]';
+  const widthClass =
+    size === 'compact' ? 'w-[260px]' : size === 'expanded' ? 'w-[540px]' : 'w-[420px]';
+  const heightClass =
+    size === 'compact' ? 'h-[140px]' : size === 'expanded' ? 'h-[480px]' : 'h-[380px]';
 
   return (
     <div
       className={`group relative flex flex-col overflow-hidden rounded-2xl border border-border/60 bg-surface text-xs shadow-[0_24px_60px_-30px_rgb(0_0_0/0.6)] transition-[border-color,box-shadow,transform] duration-200 hover:border-border ${widthClass} ${heightClass}`}
     >
-      <div className={`pointer-events-none absolute left-3 top-0 h-px w-8 rounded-full opacity-70 ${accentColorClass}`} />
+      <div
+        className={`pointer-events-none absolute left-3 top-0 h-px w-8 rounded-full opacity-70 ${accentColorClass}`}
+      />
       <Handle type="target" position={Position.Left} className="react-flow__handle" />
 
       {/* Header */}
       <div className="drag-handle flex cursor-grab items-center gap-2 border-b border-border/40 px-3 py-2 active:cursor-grabbing">
         <div className="flex size-6 shrink-0 items-center justify-center rounded border border-border bg-background">
-          <img alt={title} draggable={false} className="shrink-0 object-contain size-3.5" src={logoSrc} />
+          {logoSrc ? (
+            <img
+              alt={title}
+              draggable={false}
+              className="shrink-0 object-contain size-3.5"
+              src={logoSrc ?? undefined}
+            />
+          ) : (
+            <AtSign className="size-3.5 text-faint" />
+          )}
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5 truncate font-medium text-foreground">
             {title}
             <span className={`inline-block size-1.5 shrink-0 rounded-full ${statusDotClass}`} />
           </div>
-          <div className="truncate text-[10px] text-faint">
-            {subtitle}
-          </div>
+          <div className="truncate text-[11px] text-faint">{subtitle}</div>
         </div>
 
         {/* Size buttons */}
@@ -205,7 +283,9 @@ function AgentNodeCard({
             aria-label="Compacto"
             title="Compacto"
             className={`nodrag flex size-6 items-center justify-center rounded transition-colors cursor-pointer ${
-              size === 'compact' ? 'bg-hover text-foreground' : 'text-faint hover:bg-hover hover:text-foreground'
+              size === 'compact'
+                ? 'bg-hover text-foreground'
+                : 'text-faint hover:bg-hover hover:text-foreground'
             }`}
           >
             <Minimize2 className="size-3" />
@@ -216,7 +296,9 @@ function AgentNodeCard({
             aria-label="Padrão"
             title="Padrão"
             className={`nodrag flex size-6 items-center justify-center rounded transition-colors cursor-pointer ${
-              size === 'standard' ? 'bg-hover text-foreground' : 'text-faint hover:bg-hover hover:text-foreground'
+              size === 'standard'
+                ? 'bg-hover text-foreground'
+                : 'text-faint hover:bg-hover hover:text-foreground'
             }`}
           >
             <Square className="size-3" />
@@ -227,7 +309,9 @@ function AgentNodeCard({
             aria-label="Expandido"
             title="Expandido"
             className={`nodrag flex size-6 items-center justify-center rounded transition-colors cursor-pointer ${
-              size === 'expanded' ? 'bg-hover text-foreground' : 'text-faint hover:bg-hover hover:text-foreground'
+              size === 'expanded'
+                ? 'bg-hover text-foreground'
+                : 'text-faint hover:bg-hover hover:text-foreground'
             }`}
           >
             <Maximize2 className="size-3" />
@@ -255,17 +339,26 @@ function AgentNodeCard({
           <p className="line-clamp-2 text-[11px] text-muted-foreground">
             Pronto para receber instruções. Conectado ao workspace.
           </p>
-          <div className="mt-2 flex items-center gap-1.5 text-[10px]">
+          <div className="mt-2 flex items-center gap-1.5 text-[11px]">
             <span className="size-1.5 rounded-full bg-ok" />
             <span>Ocioso</span>
           </div>
         </div>
       ) : (
         <div className="nodrag nowheel flex min-h-0 flex-1 cursor-default flex-col">
-          <div className="min-h-0 flex-1 select-text overflow-y-auto px-3 py-2 text-[11.5px]">
+          <div className="min-h-0 flex-1 select-text overflow-y-auto px-3 py-2 text-[12px]">
             <div className="flex h-full flex-col items-center justify-center gap-3 py-6 text-center text-faint">
               <div className="flex size-10 items-center justify-center rounded-xl border border-border bg-background">
-                <img alt={title} draggable={false} className="shrink-0 object-contain size-5" src={logoSrc} />
+                {logoSrc ? (
+                  <img
+                    alt={title}
+                    draggable={false}
+                    className="shrink-0 object-contain size-5"
+                    src={logoSrc}
+                  />
+                ) : (
+                  <AtSign className="size-5 text-faint" />
+                )}
               </div>
               <div>
                 <div className="text-[13px] font-medium text-foreground">{title}</div>
@@ -276,7 +369,7 @@ function AgentNodeCard({
                   <button
                     key={chip}
                     onClick={() => handleSend(chip)}
-                    className="rounded-full border border-border px-2.5 py-1 text-[10.5px] text-muted-foreground transition-colors hover:border-faint hover:text-foreground cursor-pointer active:scale-95"
+                    className="rounded-full border border-border px-2.5 py-1 text-[11px] text-muted-foreground transition-colors hover:border-faint hover:text-foreground cursor-pointer active:scale-95"
                   >
                     {chip}
                   </button>
@@ -302,42 +395,12 @@ function AgentNodeCard({
                 className="block w-full resize-none bg-transparent px-2.5 pt-2 text-[12px] text-foreground outline-none placeholder:text-faint"
               />
               <div className="flex items-center gap-1 px-1.5 pb-1.5">
-                <button
-                  type="button"
-                  className="rounded p-1 text-faint transition-colors hover:bg-hover hover:text-foreground cursor-pointer"
-                  title="Anexar arquivo"
-                >
-                  <Paperclip className="size-3.5" />
-                </button>
-                <button
-                  type="button"
-                  className="rounded p-1 text-faint transition-colors hover:bg-hover hover:text-foreground cursor-pointer"
-                  title="Mencionar agente"
-                >
-                  <AtSign className="size-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMode(mode === 'Implementar' ? 'Planejar' : 'Implementar')}
-                  className="rounded-full border border-border px-2 py-0.5 text-[10px] text-muted-foreground transition-colors hover:bg-hover cursor-pointer"
-                  title="Modo de trabalho"
-                >
-                  {mode}
-                </button>
-                <button
-                  type="button"
-                  aria-label="Mensagem de voz"
-                  title="Mensagem de voz"
-                  className="flex items-center gap-1 rounded p-1 hover:bg-hover text-faint hover:text-foreground cursor-pointer"
-                >
-                  <Mic className="size-3.5" />
-                </button>
                 <div className="flex-1" />
                 <button
                   type="button"
                   onClick={() => handleSend()}
                   disabled={!prompt.trim()}
-                  className="flex items-center gap-1 rounded-md bg-primary px-2 py-1 text-[10.5px] text-primary-foreground disabled:opacity-40 transition-all cursor-pointer"
+                  className="flex items-center gap-1 rounded-md bg-primary px-2 py-1 text-[11px] text-primary-foreground disabled:opacity-40 transition-all cursor-pointer"
                 >
                   <Send className="size-3" />
                   Enviar
@@ -363,36 +426,9 @@ function TerminalNodeCard({
   id: string;
   onDelete?: (id: string) => void;
 }) {
-  const title = String(data.title ?? 'Terminal Testes');
-  const [command, setCommand] = useState('');
-  const [lines, setLines] = useState<string[]>([
-    'Terminal simulado. Digite "help" para ver comandos.',
-  ]);
-
-  const handleCommandSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!command.trim()) return;
-    const cmd = command.trim();
-    if (cmd === 'help') {
-      setLines((prev) => [
-        ...prev,
-        `❯ ${cmd}`,
-        'Comandos disponíveis: help, test, status, run, clear',
-      ]);
-    } else if (cmd === 'clear') {
-      setLines(['Terminal simulado. Digite "help" para ver comandos.']);
-    } else if (cmd === 'test') {
-      setLines((prev) => [
-        ...prev,
-        `❯ ${cmd}`,
-        'Executando testes no workspace...',
-        '✓ 14 testes passaram com sucesso (1.2s)',
-      ]);
-    } else {
-      setLines((prev) => [...prev, `❯ ${cmd}`, `Executando: ${cmd}`]);
-    }
-    setCommand('');
-  };
+  const title = String(data.title ?? 'Terminal');
+  const cwd = String(data.cwd ?? data.projectPath ?? 'Diretório do projeto');
+  const shell = String(data.shell ?? 'Shell nativo');
 
   return (
     <div className="group relative flex h-[320px] w-[520px] flex-col overflow-hidden rounded-2xl border border-border/60 bg-surface text-xs shadow-[0_24px_60px_-30px_rgb(0_0_0/0.6)] transition-[border-color,box-shadow,transform] duration-200 hover:border-border">
@@ -403,7 +439,9 @@ function TerminalNodeCard({
         <SquareTerminal className="size-3.5 text-tool-terminal" />
         <div className="min-w-0 flex-1 truncate">
           <span className="font-medium text-foreground">{title}</span>
-          <span className="ml-1.5 text-[10px] text-faint">zsh · ~/demo/sistema-financeiro · Local</span>
+          <span className="ml-1.5 text-[11px] text-faint">
+            {shell} · {cwd}
+          </span>
         </div>
         <span className="inline-block size-1.5 shrink-0 rounded-full bg-faint" />
         <button
@@ -431,22 +469,13 @@ function TerminalNodeCard({
       </div>
 
       <div className="nodrag nowheel flex min-h-0 flex-1 cursor-default flex-col">
-        <div className="min-h-0 flex-1 select-text overflow-y-auto bg-background px-3 py-2 font-mono leading-relaxed" style={{ fontSize: '11px' }}>
-          {lines.map((l, i) => (
-            <div key={i} className={l.startsWith('❯') ? 'text-foreground font-semibold' : 'text-faint'}>
-              {l}
-            </div>
-          ))}
-          <form onSubmit={handleCommandSubmit} className="mt-1 flex items-center">
-            <span className="text-tool-terminal">❯&nbsp;</span>
-            <input
-              spellCheck={false}
-              aria-label="Comando para Terminal"
-              className="flex-1 bg-transparent text-foreground caret-foreground outline-none font-mono"
-              value={command}
-              onChange={(e) => setCommand(e.target.value)}
-            />
-          </form>
+        <div
+          className="flex min-h-0 flex-1 items-center justify-center bg-background px-3 py-2 text-center"
+          style={{ fontSize: '11px' }}
+        >
+          <div className="max-w-[280px] text-faint">
+            Abra o modo Terminal para iniciar uma sessão PTY real neste workspace.
+          </div>
         </div>
       </div>
 
@@ -466,9 +495,9 @@ function GitNodeCard({
   onDelete?: (id: string) => void;
 }) {
   const title = String(data.title ?? 'Git');
-  const branch = String(data.branch ?? 'feature/auth');
-  const pending = String(data.pending ?? '4');
-  const lastCommit = String(data.lastCommit ?? 'feat: sessão');
+  const branch = String(data.branch ?? 'Não consultada');
+  const pending = String(data.pending ?? 'Não consultadas');
+  const lastCommit = String(data.lastCommit ?? 'Não consultado');
 
   return (
     <div className="group relative w-[220px] overflow-hidden rounded-xl border border-border/60 bg-surface text-xs shadow-[0_12px_30px_-20px_rgb(0_0_0/0.5)] transition-all duration-200 hover:-translate-y-px hover:border-border">
@@ -479,7 +508,7 @@ function GitNodeCard({
         </div>
         <div className="min-w-0 flex-1">
           <div className="truncate font-medium text-foreground">{title}</div>
-          <div className="truncate text-[10px] text-faint">Git</div>
+          <div className="truncate text-[11px] text-faint">Git</div>
         </div>
         {onDelete && (
           <button
@@ -498,7 +527,7 @@ function GitNodeCard({
       <div className="space-y-1 px-2.5 py-2 text-[11px]">
         <div className="flex justify-between gap-2">
           <span className="text-faint">Branch</span>
-          <span className="truncate text-muted-foreground font-mono text-[10.5px]">{branch}</span>
+          <span className="truncate text-muted-foreground font-mono text-[11px]">{branch}</span>
         </div>
         <div className="flex justify-between gap-2">
           <span className="text-faint">Pendentes</span>
@@ -506,11 +535,13 @@ function GitNodeCard({
         </div>
         <div className="flex justify-between gap-2">
           <span className="text-faint">Último</span>
-          <span className="truncate text-muted-foreground font-mono text-[10.5px]">{lastCommit}</span>
+          <span className="truncate text-muted-foreground font-mono text-[11px]">
+            {lastCommit}
+          </span>
         </div>
       </div>
 
-      <div className="flex items-center justify-between border-t border-border/70 px-2.5 py-1.5 text-[10px] text-muted-foreground">
+      <div className="flex items-center justify-between border-t border-border/70 px-2.5 py-1.5 text-[11px] text-muted-foreground">
         <span className="flex items-center gap-1.5">
           <span className="inline-block size-1.5 shrink-0 rounded-full bg-faint" />
           Idle
@@ -532,7 +563,7 @@ function NoteNodeCard({
   onDelete?: (id: string) => void;
 }) {
   const title = String(data.title ?? 'Nota Técnica');
-  const [content, setContent] = useState(String(data.description ?? 'Arquitetura e requisitos do módulo...'));
+  const [content, setContent] = useState(String(data.description ?? ''));
 
   return (
     <div className="group relative w-[260px] overflow-hidden rounded-xl border border-border/60 bg-surface text-xs shadow-lg transition-all duration-200 hover:border-border">
@@ -581,11 +612,7 @@ function TasksNodeCard({
   onDelete?: (id: string) => void;
 }) {
   const title = String(data.title ?? 'Tarefas');
-  const [items, setItems] = useState([
-    { id: 1, text: 'Definir endpoints de autenticação', done: true },
-    { id: 2, text: 'Configurar middleware de sessão', done: false },
-    { id: 3, text: 'Escrever suíte de testes E2E', done: false },
-  ]);
+  const [items, setItems] = useState<Array<{ id: number; text: string; done: boolean }>>([]);
 
   const toggle = (taskId: number) => {
     setItems((prev) => prev.map((t) => (t.id === taskId ? { ...t, done: !t.done } : t)));
@@ -599,7 +626,7 @@ function TasksNodeCard({
       <div className="drag-handle flex cursor-grab items-center gap-2 border-b border-border/40 px-3 py-2 active:cursor-grabbing">
         <ListTodo className="size-3.5 text-tool-board" />
         <span className="font-medium text-foreground">{title}</span>
-        <span className="ml-auto font-mono text-[10px] text-faint">
+        <span className="ml-auto font-mono text-[11px] text-faint">
           {items.filter((i) => i.done).length}/{items.length}
         </span>
         {onDelete && (
@@ -655,7 +682,7 @@ function BrowserNodeCard({
   onDelete?: (id: string) => void;
 }) {
   const title = String(data.title ?? 'Navegador');
-  const url = String(data.url ?? 'http://localhost:3000');
+  const url = String(data.url ?? 'URL ainda não configurada');
 
   return (
     <div className="group relative flex h-[340px] w-[480px] flex-col overflow-hidden rounded-2xl border border-border/60 bg-surface text-xs shadow-lg transition-all duration-200 hover:border-border">
@@ -665,7 +692,7 @@ function BrowserNodeCard({
       <div className="drag-handle flex cursor-grab items-center gap-2 border-b border-border/40 bg-background/50 px-3 py-2 active:cursor-grabbing">
         <Globe2 className="size-3.5 text-tool-browser" />
         <span className="font-medium text-foreground">{title}</span>
-        <div className="flex-1 rounded border border-border/60 bg-background px-2 py-0.5 font-mono text-[10.5px] text-muted-foreground truncate">
+        <div className="flex-1 rounded border border-border/60 bg-background px-2 py-0.5 font-mono text-[11px] text-muted-foreground truncate">
           {url}
         </div>
         {onDelete && (
@@ -686,7 +713,7 @@ function BrowserNodeCard({
         <div>
           <Globe2 className="mx-auto size-8 text-faint/50" />
           <p className="mt-2 text-xs text-muted-foreground">Pré-visualização da Aplicação</p>
-          <span className="text-[10px] text-faint">{url}</span>
+          <span className="text-[11px] text-faint">{url}</span>
         </div>
       </div>
 

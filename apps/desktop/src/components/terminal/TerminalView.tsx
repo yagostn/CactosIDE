@@ -4,28 +4,63 @@ import { FitAddon } from '@xterm/addon-fit';
 import { Terminal } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
 import type { Project } from '@cactos-ide/shared-types';
-import { readStoredPreferences } from '../lib/preferences-storage';
-import { createTerminal, isTauriRuntime, listTerminals, resizeTerminal, terminateTerminal, type TerminalRecord, writeTerminal } from '../lib/runtime';
+import { attachTerminal, createSshTerminal, createTerminal, isTauriRuntime, listTerminals, resizeTerminal, takeTerminalBuffer, terminateTerminal, type TerminalRecord, writeTerminal } from '../../lib/runtime';
+import { isMac } from '../../lib/platform';
+import { readTerminalPreferences, resolveTerminalTheme } from '../../lib/terminal-theme';
+import { terminalStatusTone } from '../../lib/terminal-status';
+import { TerminalToolbar } from './TerminalToolbar';
 
-type TerminalPaneProps = { project: Project | null };
+export type TerminalViewProps = {
+  project: Project | null;
+  workspaceId?: string | null;
+  sshConnectionId?: string | null;
+  preferredSessionId?: string | null;
+  reuseRunning?: boolean;
+  /** 'tab' = apenas o PTY e uma barra mínima; 'panel' = painel lateral com histórico. */
+  variant?: 'tab' | 'panel';
+  onSessionId?: (sessionId: string | null) => void;
+  onShell?: (shell: string) => void;
+};
+/** O FitAddon lança quando o renderer ainda não mediu a célula (contêiner oculto ou recém-criado). */
+function safeFit(fit: FitAddon) {
+  try {
+    fit.fit();
+  } catch {
+    // Tenta de novo no próximo resize/layout.
+  }
+}
+
 type TerminalOutput = { sessionId: string; data: string };
+type TerminalExit = { sessionId: string; code: number | null };
 
-export function TerminalPane({ project }: TerminalPaneProps) {
+export function TerminalView({ project, workspaceId = null, sshConnectionId = null, preferredSessionId = null, reuseRunning = true, variant = 'panel', onSessionId, onShell }: TerminalViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<Terminal | null>(null);
   const sessionRef = useRef<string | null>(null);
+  const [sessionId, setSessionId] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [status, setStatus] = useState('Aguardando projeto');
+  const [shell, setShell] = useState('');
   const [records, setRecords] = useState<TerminalRecord[]>([]);
+  const [reconnectAttempt, setReconnectAttempt] = useState(0);
+  const [background, setBackground] = useState(() => resolveTerminalTheme(readTerminalPreferences()).background ?? '#0a0b0d');
+  const onSessionIdRef = useRef(onSessionId);
+  const onShellRef = useRef(onShell);
+  const projectPath = project?.path ?? null;
+  const remoteTerminal = Boolean(sshConnectionId || projectPath?.startsWith('ssh://'));
+  const hasTarget = Boolean(projectPath || sshConnectionId);
+
+  useEffect(() => { onSessionIdRef.current = onSessionId; onShellRef.current = onShell; }, [onSessionId, onShell]);
 
   useEffect(() => {
-    if (!project) { setRecords([]); return; }
-    void listTerminals(project.path).then(setRecords).catch(() => setRecords([]));
-  }, [project?.path]);
+    const terminalProjectPath = sshConnectionId ? `ssh://${sshConnectionId}` : projectPath;
+    if (!terminalProjectPath || variant === 'tab') { setRecords([]); return; }
+    void listTerminals(terminalProjectPath, workspaceId).then(setRecords).catch(() => setRecords([]));
+  }, [projectPath, sshConnectionId, workspaceId, variant]);
 
   useEffect(() => {
-    if (!containerRef.current || !project) {
-      setStatus(project ? 'Terminal indisponível' : 'Adicione um projeto para abrir um terminal');
+    if (!containerRef.current || !hasTarget) {
+      setStatus(hasTarget ? 'Terminal indisponível' : 'Adicione um projeto ou conexão SSH para abrir um terminal');
       return;
     }
     if (!isTauriRuntime) {
@@ -33,66 +68,158 @@ export function TerminalPane({ project }: TerminalPaneProps) {
       return;
     }
     const preferences = readTerminalPreferences();
-    const styles = getComputedStyle(document.documentElement);
-    const terminal = new Terminal({ convertEol: true, cursorBlink: true, fontSize: 12, fontFamily: preferences.fontFamily, scrollback: preferences.scrollback, theme: { background: styles.getPropertyValue('--background').trim() || '#0b0e12', foreground: styles.getPropertyValue('--foreground').trim() || '#d9dee5', cursor: styles.getPropertyValue('--primary').trim() || '#51c98a' } });
+    const terminal = new Terminal({
+      convertEol: true,
+      cursorBlink: preferences.cursorBlink,
+      fontSize: preferences.fontSize,
+      lineHeight: preferences.lineHeight,
+      fontFamily: preferences.fontFamily,
+      scrollback: preferences.scrollback,
+      theme: resolveTerminalTheme(preferences),
+    });
     const fit = new FitAddon();
     terminal.loadAddon(fit);
     terminal.open(containerRef.current);
-    fit.fit();
+    safeFit(fit);
     terminalRef.current = terminal;
     setStatus('Iniciando shell…');
     let disposed = false;
     let unlistenOutput: (() => void) | undefined;
     let unlistenExit: (() => void) | undefined;
+
+    // Copiar/colar no padrão de cada SO: ⌘C/⌘V no macOS, Ctrl+Shift+C/V nos demais.
+    // Ctrl+C sem Shift continua enviando SIGINT ao processo.
+    terminal.attachCustomKeyEventHandler((event) => {
+      if (event.type !== 'keydown') return true;
+      const copy = isMac ? event.metaKey && event.key === 'c' : event.ctrlKey && event.shiftKey && event.key.toLowerCase() === 'c';
+      const paste = isMac ? event.metaKey && event.key === 'v' : event.ctrlKey && event.shiftKey && event.key.toLowerCase() === 'v';
+      if (copy && terminal.hasSelection()) {
+        void navigator.clipboard?.writeText(terminal.getSelection());
+        return false;
+      }
+      if (paste) {
+        void navigator.clipboard?.readText().then((text) => text && terminal.paste(text));
+        return false;
+      }
+      return true;
+    });
+
     const start = async () => {
       try {
-        const session = await createTerminal(project.path, terminal.rows, terminal.cols);
-        if (disposed) { await terminateTerminal(session.id); return; }
+        const terminalProjectPath = sshConnectionId ? `ssh://${sshConnectionId}` : projectPath!;
+        const terminalRecords = await listTerminals(terminalProjectPath, workspaceId);
+        const existing = preferredSessionId
+          ? terminalRecords.find((record) => record.id === preferredSessionId && record.status === 'running')
+          : reuseRunning ? terminalRecords.find((record) => record.status === 'running') : undefined;
+        let session;
+        let created = false;
+        try {
+          session = existing ? await attachTerminal(existing.id) : null;
+        } catch {
+          session = null;
+        }
+        if (!session) {
+          created = true;
+          session = sshConnectionId
+            ? await createSshTerminal(sshConnectionId, terminal.rows, terminal.cols, workspaceId)
+            : await createTerminal(projectPath!, terminal.rows, terminal.cols, workspaceId);
+        }
+        if (disposed) { if (created) await terminateTerminal(session.id); return; }
         sessionRef.current = session.id;
+        setSessionId(session.id);
+        onSessionIdRef.current?.(session.id);
         setStatus(session.shell);
-        void listTerminals(project.path).then(setRecords).catch(() => undefined);
+        setShell(session.shell);
+        onShellRef.current?.(session.shell);
+        if (variant === 'panel') void listTerminals(terminalProjectPath, workspaceId).then(setRecords).catch(() => undefined);
         unlistenOutput = await listen<TerminalOutput>('terminal-output', (event) => { if (event.payload.sessionId === session.id) terminal.write(event.payload.data); });
-        unlistenExit = await listen<TerminalOutput>('terminal-exit', (event) => { if (event.payload.sessionId === session.id) { setStatus('Encerrado'); void listTerminals(project.path).then(setRecords).catch(() => undefined); } });
+        unlistenExit = await listen<TerminalExit>('terminal-exit', (event) => {
+          if (event.payload.sessionId !== session.id) return;
+          const { code } = event.payload;
+          setStatus(code === null ? 'Encerrado · código indisponível' : `Encerrado · código ${code}`);
+          sessionRef.current = null;
+          setSessionId(null);
+          onSessionIdRef.current?.(null);
+          if (variant === 'panel') void listTerminals(terminalProjectPath, workspaceId).then(setRecords).catch(() => undefined);
+        });
+        if (disposed) { unlistenOutput(); unlistenExit(); return; }
+        const replay = await takeTerminalBuffer(session.id);
+        if (replay) terminal.write(replay);
         terminal.onData((data) => { void writeTerminal(session.id, data); });
         terminal.onResize(({ rows, cols }) => { void resizeTerminal(session.id, rows, cols); });
         await resizeTerminal(session.id, terminal.rows, terminal.cols);
         terminal.focus();
       } catch (caught: unknown) {
-        setError(caught instanceof Error ? caught.message : 'Não foi possível abrir o terminal.');
+        setError(caught instanceof Error ? caught.message : typeof caught === 'string' ? caught : 'Não foi possível abrir o terminal.');
         setStatus('Erro');
       }
     };
     void start();
+
     const fitTerminal = () => {
       if (!containerRef.current || containerRef.current.clientWidth === 0 || containerRef.current.clientHeight === 0) return;
       requestAnimationFrame(() => {
         if (disposed) return;
-        fit.fit();
+        safeFit(fit);
         if (sessionRef.current) void resizeTerminal(sessionRef.current, terminal.rows, terminal.cols);
       });
+    };
+    const applyPreferences = () => {
+      const next = readTerminalPreferences();
+      const theme = resolveTerminalTheme(next);
+      terminal.options.theme = theme;
+      terminal.options.fontSize = next.fontSize;
+      terminal.options.lineHeight = next.lineHeight;
+      terminal.options.fontFamily = next.fontFamily;
+      terminal.options.cursorBlink = next.cursorBlink;
+      terminal.options.scrollback = next.scrollback;
+      setBackground(theme.background ?? '#0a0b0d');
+      fitTerminal();
     };
     const observer = new ResizeObserver(fitTerminal);
     observer.observe(containerRef.current);
     window.addEventListener('cactos-ide:layout-changed', fitTerminal);
-    return () => { disposed = true; observer.disconnect(); window.removeEventListener('cactos-ide:layout-changed', fitTerminal); unlistenOutput?.(); unlistenExit?.(); if (sessionRef.current) void terminateTerminal(sessionRef.current); terminal.dispose(); terminalRef.current = null; sessionRef.current = null; };
-  }, [project]);
-
-  return <section className="terminal-panel"><header className="terminal-toolbar"><span className="status-dot green" />{status}<span className="status-spacer" />{error && <span className="terminal-error">{error}</span>}<details className="terminal-history"><summary>Histórico · {records.length}</summary><div className="terminal-history-list">{records.slice(0, 6).map((record) => <div className="terminal-history-item" key={record.id}><span>{record.shell}</span><span className={`terminal-record-status ${record.status}`}>{terminalStatusLabel(record.status)}</span></div>)}{records.length === 0 && <span className="muted-text">Nenhuma sessão persistida.</span>}</div></details></header><div className="terminal-frame" ref={containerRef} /></section>;
-}
-
-function readTerminalPreferences(): { fontFamily: string; scrollback: number } {
-  try {
-    const preferences = JSON.parse(readStoredPreferences() ?? '{}') as Record<string, unknown>;
-    const font = typeof preferences.terminalFont === 'string' ? preferences.terminalFont : 'Geist Mono';
-    return {
-      fontFamily: font === 'SF Mono' ? 'SFMono-Regular, Menlo, monospace' : font === 'JetBrains Mono' ? 'JetBrains Mono, monospace' : font === 'Menlo' ? 'Menlo, monospace' : 'Geist Mono, monospace',
-      scrollback: typeof preferences.scrollback === 'number' ? preferences.scrollback : 5000,
+    window.addEventListener('cactos-ide:preferences', applyPreferences);
+    return () => {
+      disposed = true;
+      observer.disconnect();
+      window.removeEventListener('cactos-ide:layout-changed', fitTerminal);
+      window.removeEventListener('cactos-ide:preferences', applyPreferences);
+      unlistenOutput?.();
+      unlistenExit?.();
+      terminal.dispose();
+      terminalRef.current = null;
+      sessionRef.current = null;
+      setSessionId(null);
     };
-  } catch {
-    return { fontFamily: 'Geist Mono, monospace', scrollback: 5000 };
-  }
-}
+    // preferredSessionId e callbacks são lidos apenas ao iniciar a sessão.
+  }, [projectPath, sshConnectionId, workspaceId, reconnectAttempt, reuseRunning, hasTarget, variant]);
 
-function terminalStatusLabel(status: string): string {
-  return { running: 'em execução', exited: 'encerrado', terminated: 'interrompido', interrupted: 'interrompido ao fechar' }[status] ?? status;
+  const ended = !sessionId && (status.startsWith('Encerrado') || status === 'Erro');
+  const reconnect = () => { setError(''); setStatus('Reconectando…'); setReconnectAttempt((attempt) => attempt + 1); };
+  const terminate = () => {
+    const activeSessionId = sessionRef.current;
+    if (!activeSessionId) return;
+    void terminateTerminal(activeSessionId).then(() => { setStatus('Encerrando…'); setSessionId(null); onSessionIdRef.current?.(null); });
+  };
+
+  return (
+    <section className={`terminal-panel cx-terminal cx-terminal--${variant}`} style={{ ['--terminal-bg' as string]: background }}>
+      <TerminalToolbar
+        variant={variant}
+        status={status}
+        tone={terminalStatusTone(status, Boolean(sessionId), Boolean(error))}
+        shell={shell}
+        cwd={projectPath ?? undefined}
+        error={error}
+        live={Boolean(sessionId)}
+        canRestart={ended && (variant === 'tab' || remoteTerminal)}
+        records={records}
+        onRestart={reconnect}
+        onTerminate={terminate}
+        onClear={() => terminalRef.current?.clear()}
+      />
+      <div className="terminal-frame cx-terminal-frame" ref={containerRef} />
+    </section>
+  );
 }

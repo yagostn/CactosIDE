@@ -19,14 +19,42 @@
         "minWidth": 1000,
         "minHeight": 680,
         "resizable": true,
-        "fullscreen": false
+        "fullscreen": false,
+        "backgroundColor": "#131418",
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": { "x": 16, "y": 16 }
       }
     ],
-    "security": { "csp": null }
+    "security": {
+      "csp": {
+        "default-src": ["'self'", "customprotocol:", "asset:"],
+        "connect-src": ["ipc:", "http://ipc.localhost", "http://127.0.0.1:*", "http://localhost:*", "https:"],
+        "font-src": ["'self'", "data:"],
+        "img-src": ["'self'", "asset:", "http://asset.localhost", "blob:", "data:", "https://avatars.githubusercontent.com"],
+        "style-src": ["'self'", "'unsafe-inline'"],
+        "script-src": ["'self'"],
+        "frame-src": ["'self'", "http:", "https:"],
+        "object-src": ["'none'"],
+        "base-uri": ["'self'"]
+      },
+      "devCsp": {
+        "default-src": ["'self'", "customprotocol:", "asset:", "http://localhost:1420"],
+        "connect-src": ["ipc:", "http://ipc.localhost", "http://127.0.0.1:*", "http://localhost:*", "https:"],
+        "font-src": ["'self'", "data:", "http://localhost:1420"],
+        "img-src": ["'self'", "asset:", "http://asset.localhost", "http://localhost:1420", "blob:", "data:", "https://avatars.githubusercontent.com"],
+        "style-src": ["'self'", "'unsafe-inline'", "http://localhost:1420"],
+        "script-src": ["'self'", "http://localhost:1420", "'unsafe-eval'"],
+        "frame-src": ["'self'", "http:", "https:"],
+        "object-src": ["'none'"],
+        "base-uri": ["'self'"]
+      }
+    }
   },
   "bundle": {
     "active": true,
     "targets": "all",
+    "createUpdaterArtifacts": false,
     "icon": ["icons/icon.png"],
     "category": "DeveloperTool",
     "shortDescription": "IDE local-first para desenvolvimento com múltiplos agentes",

@@ -1,0 +1,753 @@
+import './styles.css';
+
+type User = { id: string; name: string; email: string; role: string; emailVerified: boolean };
+type Artifact = {
+  platform: string;
+  arch: string;
+  kind: string | null;
+  sha256: string;
+  size: number | null;
+};
+
+const apiBase = (import.meta.env.VITE_CACTOS_API_URL ?? '').replace(/\/$/, '');
+const configuredWhatsAppUrl = readWhatsAppUrl(import.meta.env.VITE_CACTOS_WHATSAPP_URL ?? '');
+const app = document.querySelector<HTMLDivElement>('#app');
+if (!app) throw new Error('Container da landing não encontrado.');
+const root = app;
+
+const state: {
+  user: User | null;
+  artifacts: Artifact[];
+  message: string;
+  error: string;
+  adminOtp: string;
+  adminFilters: { periodDays: string; platform: string; version: string };
+  adminUserQuery: string;
+} = {
+  user: null,
+  artifacts: [],
+  message: '',
+  error: '',
+  adminOtp: '',
+  adminFilters: { periodDays: '30', platform: '', version: '' },
+  adminUserQuery: '',
+};
+let sessionHeartbeatTimer: number | null = null;
+
+function apiUrl(path: string) {
+  return `${apiBase}${path}`;
+}
+
+function readWhatsAppUrl(value: string): string {
+  try {
+    const url = new URL(value.trim());
+    if (
+      url.protocol !== 'https:' ||
+      !['wa.me', 'api.whatsapp.com'].includes(url.hostname.toLowerCase())
+    )
+      return '';
+    return url.toString();
+  } catch {
+    return '';
+  }
+}
+
+async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const response = await fetch(apiUrl(path), {
+    ...options,
+    credentials: 'include',
+    headers: {
+      'content-type': 'application/json',
+      ...(state.adminOtp && path.startsWith('/api/admin/')
+        ? { 'x-cactos-admin-otp': state.adminOtp }
+        : {}),
+      ...(options.headers ?? {}),
+    },
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    if (body.error === 'admin_mfa_required' || body.error === 'admin_mfa_rate_limited')
+      state.adminOtp = '';
+    const error = new Error(body.message ?? 'Não foi possível concluir a solicitação.');
+    (error as Error & { code?: string }).code = body.error;
+    throw error;
+  }
+  return body as T;
+}
+
+function stopSessionHeartbeat() {
+  if (sessionHeartbeatTimer === null) return;
+  window.clearInterval(sessionHeartbeatTimer);
+  sessionHeartbeatTimer = null;
+}
+
+function startSessionHeartbeat() {
+  if (sessionHeartbeatTimer !== null) return;
+  const beat = async () => {
+    if (!state.user) return;
+    try {
+      await request('/api/auth/heartbeat', { method: 'POST', body: '{}' });
+    } catch (error) {
+      if ((error as Error & { code?: string }).code !== 'unauthorized') return;
+      state.user = null;
+      state.adminOtp = '';
+      stopSessionHeartbeat();
+      renderRoute();
+    }
+  };
+  void beat();
+  sessionHeartbeatTimer = window.setInterval(() => void beat(), 15 * 60_000);
+}
+
+function detectedPlatform() {
+  const value = navigator.userAgent.toLowerCase();
+  if (value.includes('mac')) return 'macos';
+  if (value.includes('win')) return 'windows';
+  return 'linux';
+}
+
+function render() {
+  const platform = detectedPlatform();
+  const configuredApi = Boolean(apiBase);
+  root.innerHTML = `
+    <div class="site-shell">
+      <header class="topbar">
+        <a class="brand" href="#inicio" aria-label="Cactos IDE início"><img class="brand-mark-image" src="/brand/cactos-mark-green.png" alt="" aria-hidden="true" /><span>cactos</span></a>
+        <nav class="topnav" aria-label="Navegação principal"><a href="#produto">Produto</a><a href="#como-funciona">Como funciona</a><a href="/docs">Documentação</a><a href="#faq">FAQ</a></nav>
+        <div class="top-actions"><button class="link-button" data-action="login">Entrar</button><button class="button button-small" data-action="download">Baixar a IDE</button></div>
+      </header>
+
+      <main>
+        <section class="hero" id="inicio">
+          <div class="hero-copy"><span class="eyebrow">CACTOS IDE · DESKTOP LOCAL-FIRST</span><h1>Seu projeto.<br /><em>Mais espaço</em> para pensar.</h1><p>Canvas, Terminal e Chat no mesmo workspace, com agentes reais, permissões claras e o código permanecendo no ambiente que você escolheu.</p><div class="hero-actions"><button class="button" data-action="download">Baixar para ${platform === 'macos' ? 'macOS' : platform === 'windows' ? 'Windows' : 'Linux'}</button><button class="button button-quiet" data-action="learn">Conhecer o produto <span>→</span></button></div><small class="hero-note">Downloads exigem uma conta Cactos. A seleção de plataforma pode ser alterada.</small></div>
+          <div class="hero-orbit" aria-label="Visão ilustrativa dos modos da Cactos IDE"><div class="orbit-ring ring-one"></div><div class="orbit-ring ring-two"></div><div class="orbit-center"><span>cactos</span><small>IDE</small></div><div class="orbit-node node-canvas"><b>Canvas</b><small>orquestre ideias</small></div><div class="orbit-node node-terminal"><b>Terminal</b><small>execute de verdade</small></div><div class="orbit-node node-chat"><b>Chat</b><small>converse com contexto</small></div></div>
+        </section>
+
+        <section class="trust-row"><span>PARA QUEM CONSTRÓI SOFTWARE</span><span>LOCAL-FIRST</span><span>AGENTES COM PERMISSÃO</span><span>MAC · WINDOWS · LINUX</span></section>
+
+        <section class="section" id="produto"><div class="section-heading"><span class="eyebrow">TRÊS MODOS · UM WORKSPACE</span><h2>Menos troca de contexto.<br /><em>Mais trabalho que chega ao fim.</em></h2></div><div class="feature-grid"><article class="feature-card feature-green"><span class="feature-number">01</span><h3>Canvas</h3><p>Distribua tarefas, dependências e resultados em um espaço visual. O fluxo encaminha contexto autorizado entre agentes — sem automação mágica.</p><span class="feature-link">Organize o trabalho <b>↗</b></span></article><article class="feature-card feature-dark"><span class="feature-number">02</span><h3>Terminal</h3><p>PTY nativo, processos longos, abas e resize. O shell roda no projeto e no host que você selecionou.</p><span class="feature-link">Execute no ambiente certo <b>↗</b></span></article><article class="feature-card feature-light"><span class="feature-number">03</span><h3>Chat</h3><p>Converse com agentes conectados, escolha modelo e permissões disponíveis e preserve o histórico ao mudar de modo.</p><span class="feature-link">Mantenha o contexto <b>↗</b></span></article></div></section>
+
+        <section class="section workflow-section" id="como-funciona"><div class="workflow-copy"><span class="eyebrow">FLUXO DE TRABALHO</span><h2>Da ideia ao diff.<br /><em>Com rastreabilidade.</em></h2><p>Você define o fluxo. A Cactos valida capacidades reais, protege arquivos concorrentes e pausa quando uma decisão precisa ser sua.</p><button class="button button-dark" data-action="download">Começar com a Cactos <span>→</span></button></div><div class="workflow-list"><div><span>01</span><b>Defina o objetivo</b><small>Projeto, workspace, contexto e critério de sucesso.</small></div><div><span>02</span><b>Escolha os agentes</b><small>Apenas CLIs detectados e habilitados por você.</small></div><div><span>03</span><b>Revise o resultado</b><small>Diffs, artefatos, aprovações e histórico local.</small></div></div></section>
+
+        <section class="section privacy-section"><div><span class="eyebrow">PRIVACIDADE POR PADRÃO</span><h2>Seu código não é<br /><em>métrica de produto.</em></h2></div><p>Telemetria mínima e consentida mede adoção e saúde técnica. Código-fonte, prompts, chats, comandos, saída de terminal, tokens e chaves SSH não entram em analytics.</p></section>
+
+        <section class="section faq-section" id="faq"><div class="section-heading"><span class="eyebrow">PERGUNTAS FREQUENTES</span><h2>Clareza antes<br /><em>de instalar.</em></h2></div><div class="faq-list"><details><summary>A Cactos é open-source?</summary><p>Não. O produto pode ser gratuito em condições autorizadas, mas o código-fonte é privado e proprietário.</p></details><details><summary>Quais agentes são compatíveis?</summary><p>A IDE mostra apenas CLIs detectados e capacidades verificadas. Presença do executável não significa autenticação ativa.</p></details><details><summary>Preciso enviar meu código para usar?</summary><p>Não para o núcleo local. Integrações externas só recebem contexto quando uma funcionalidade específica e seu consentimento permitirem.</p></details></div></section>
+
+        <section class="download-panel" id="downloads"><div><span class="eyebrow">DOWNLOADS AUTENTICADOS</span><h2>Pronto para abrir<br /><em>um novo workspace?</em></h2><p>${state.user ? `Olá, ${escapeHtml(state.user.name)}. Escolha um instalador abaixo.` : 'Entre ou crie sua conta para acessar os instaladores.'}</p></div><div class="download-options">${state.user && state.artifacts.length ? state.artifacts.map((artifact) => `<button class="download-option" data-platform="${artifact.platform}" data-arch="${artifact.arch}"><b>${artifact.platform} · ${artifact.arch}</b><small>${artifact.kind ?? 'Instalador'} · SHA-256 ${artifact.sha256.slice(0, 12)}…</small></button>`).join('') : `<button class="button ${state.user ? 'button-dark' : ''}" data-action="${state.user ? 'load-downloads' : 'login'}">${state.user ? 'Carregar instaladores' : 'Entrar para baixar'} <span>→</span></button>`}</div></section>
+      </main>
+      <footer class="footer"><span class="brand"><img class="brand-mark-image" src="/brand/cactos-mark-green.png" alt="" aria-hidden="true" /><span>cactos</span></span><span>© 2026 Cactos IDE · Software proprietário</span><span><a href="/privacy">Privacidade</a> · <a href="/terms">Termos</a> · ${configuredWhatsAppUrl ? `<a href="${escapeHtml(configuredWhatsAppUrl)}" target="_blank" rel="noreferrer">WhatsApp</a>` : '<span title="Configure VITE_CACTOS_WHATSAPP_URL no deploy da landing">WhatsApp não configurado</span>'}</span></footer>
+    </div>
+    ${state.message || state.error ? `<div class="toast ${state.error ? 'toast-error' : ''}" role="status">${escapeHtml(state.error || state.message)}<button data-action="clear-toast" aria-label="Fechar">×</button></div>` : ''}
+    <dialog id="auth-dialog"><form method="dialog" class="auth-card" id="auth-form"><button class="dialog-close" value="cancel" aria-label="Fechar">×</button><span class="eyebrow">CONTA CACTOS</span><h2>${state.user ? 'Sua conta' : 'Entre para continuar'}</h2>${state.user ? `<p>Você está conectado como <strong>${escapeHtml(state.user.email)}</strong>.</p><button class="button button-dark" data-action="logout">Sair</button>` : `<div class="auth-tabs"><button type="button" class="auth-tab active" data-auth-tab="login">Entrar</button><button type="button" class="auth-tab" data-auth-tab="register">Criar conta</button></div><label>Nome<input name="name" autocomplete="name" placeholder="Seu nome" hidden /></label><label>E-mail<input name="email" type="email" autocomplete="email" required /></label><label>Senha<input name="password" type="password" autocomplete="current-password" minlength="8" required /></label><label class="legal-consent" hidden><input name="termsAccepted" type="checkbox" /> <span>Aceito os <a href="/terms" target="_blank" rel="noreferrer">Termos de Uso</a>.</span></label><label class="legal-consent" hidden><input name="privacyAccepted" type="checkbox" /> <span>Aceito a <a href="/privacy" target="_blank" rel="noreferrer">Política de Privacidade</a>.</span></label><button class="recovery-link" type="button" data-action="forgot-password">Esqueci minha senha</button><button class="button button-dark" type="submit">Entrar <span>→</span></button><button class="oauth-button" type="button" data-oauth="google">Continuar com Google</button><button class="oauth-button" type="button" data-oauth="github">Continuar com GitHub</button><small class="form-note">${configuredApi ? 'Sessão segura via cookie HttpOnly.' : 'API não configurada: defina VITE_CACTOS_API_URL para ativar a conta.'}</small>`}</form></dialog>
+  `;
+  bindEvents();
+}
+
+function escapeHtml(value: string) {
+  return value.replace(
+    /[&<>"']/g,
+    (character) =>
+      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' })[character] ??
+      character,
+  );
+}
+function showAuth() {
+  const dialog = document.querySelector<HTMLDialogElement>('#auth-dialog');
+  if (dialog && !dialog.open) dialog.showModal();
+}
+function setFeedback(message: string, error = false) {
+  state.message = error ? '' : message;
+  state.error = error ? message : '';
+  renderRoute();
+  if (!error)
+    window.setTimeout(() => {
+      state.message = '';
+      renderRoute();
+    }, 4500);
+}
+
+function renderVerify() {
+  const token = new URLSearchParams(window.location.search).get('token') ?? '';
+  root.innerHTML = `<div class="auth-page"><div class="auth-card"><span class="eyebrow">CONTA CACTOS</span><h1>Verificando seu e-mail</h1><p id="verification-status">Aguarde enquanto confirmamos o endereço.</p><a class="button button-dark" href="/">Voltar para a Cactos IDE</a></div></div>`;
+  const status = document.querySelector<HTMLParagraphElement>('#verification-status');
+  if (!token) {
+    if (status) status.textContent = 'O link não contém um token de verificação.';
+    return;
+  }
+  void request<{ message?: string }>(`/api/auth/verify?token=${encodeURIComponent(token)}`)
+    .then((result) => {
+      if (status) status.textContent = result.message ?? 'E-mail verificado. Você já pode entrar.';
+    })
+    .catch((error: Error) => {
+      if (status) status.textContent = error.message;
+    });
+}
+
+function renderPasswordReset() {
+  const token = new URLSearchParams(window.location.search).get('token') ?? '';
+  root.innerHTML = `<div class="auth-page"><form class="auth-card" id="reset-form"><span class="eyebrow">CONTA CACTOS</span><h1>Defina uma nova senha</h1><p>O token é de uso único e expira em uma hora.</p><input name="password" type="password" minlength="8" required placeholder="Nova senha" autocomplete="new-password" /><button class="button button-dark" type="submit">Salvar senha <span>→</span></button><a class="button button-quiet" href="/">Voltar para a Cactos IDE</a><p id="reset-status" role="status"></p></form></div>`;
+  const form = document.querySelector<HTMLFormElement>('#reset-form');
+  const status = document.querySelector<HTMLParagraphElement>('#reset-status');
+  form?.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const password = String(new FormData(form).get('password') ?? '');
+    void request<{ message?: string }>('/api/auth/password-reset/complete', {
+      method: 'POST',
+      body: JSON.stringify({ token, password }),
+    })
+      .then((result) => {
+        if (status) status.textContent = result.message ?? 'Senha alterada.';
+      })
+      .catch((error: Error) => {
+        if (status) status.textContent = error.message;
+      });
+  });
+}
+
+function renderDocs() {
+  root.innerHTML = `<div class="legal-page"><header class="topbar"><a class="brand" href="/"><img class="brand-mark-image" src="/brand/cactos-mark-green.png" alt="" aria-hidden="true" /><span>cactos</span></a><a class="link-button" href="/">Voltar à landing</a></header><main class="legal-content"><span class="eyebrow">CACTOS IDE · DOCUMENTAÇÃO</span><h1>Trabalhe no ambiente certo</h1><p>A Cactos IDE é uma aplicação desktop local-first. Projetos, arquivos, sessões de terminal e histórico de agentes permanecem no ambiente escolhido, salvo quando você aciona uma integração específica.</p><h2>Canvas, Terminal e Chat</h2><p>O Canvas organiza etapas e dependências; o Terminal usa PTY real local ou SSH; o Chat inicia CLIs detectados com as permissões escolhidas. Trocar de modo preserva o contexto do projeto e as sessões enquanto o processo existir.</p><h2>Agentes e compatibilidade</h2><p>Codex CLI, Claude Code e Gemini CLI possuem adapters testados no runtime. OpenCode, GitHub Copilot CLI, Cursor Agent e Kiro podem ser detectados, mas continuam sem execução automatizada até que um protocolo oficial seja validado. A presença de um executável não comprova autenticação.</p><h2>Ambientes e Remote SSH</h2><p>Em Configurações → Ambiente &amp; Ferramentas, a IDE detecta runtimes, SDKs, shells, manifestos e servidores LSP/DAP sem instalar nada. O Remote SSH executa o shell, Git, agentes e detecção no host remoto; o caminho e o host aparecem no contexto antes de executar ações.</p><h2>Permissões e privacidade</h2><p>Escrita, comandos sensíveis, publicação externa e ações de agentes exigem escopo ou confirmação conforme a política do projeto. A telemetria consentida mede somente adoção e saúde; código-fonte, prompts, chats, comandos, saída de terminal, tokens e chaves SSH não são analytics.</p><p><a class="button button-dark" href="/terms">Ler os Termos</a> <a class="button button-quiet" href="/privacy">Ler a Política de Privacidade</a></p></main></div>`;
+}
+
+type AdminFilters = { periodDays: number; platform: string; version: string };
+type AdminMetrics = {
+  generatedAt: string;
+  filters: AdminFilters;
+  onlineEstimate: { count: number; timeoutMinutes: number; note: string };
+  accounts: { total: number; newLast30Days: number };
+  activity: { dau: number; mau: number };
+  sessions: { active: number; users: number };
+  downloads: Array<{
+    platform: string | null;
+    arch: string | null;
+    version: string | null;
+    stage: string;
+    count: number;
+  }>;
+  funnel: Array<{ event_type: string; users: number; events: number }>;
+};
+type AdminHealth = {
+  generatedAt: string;
+  filters: AdminFilters;
+  windowHours: number;
+  note: string;
+  services: Array<{
+    source: string | null;
+    platform: string | null;
+    version: string | null;
+    samples: number;
+    averageDurationMs: number | null;
+    lastSeenAt: string | null;
+  }>;
+  errors: Array<{
+    errorCode: string | null;
+    source: string | null;
+    platform: string | null;
+    version: string | null;
+    count: number;
+    lastSeenAt: string | null;
+  }>;
+};
+type AdminUser = {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  email_verified: number;
+  created_at: string;
+  last_login_at: string | null;
+  blocked_at: string | null;
+};
+type AdminReleaseArtifact = {
+  platform: string;
+  arch: string;
+  kind: string;
+  version: string;
+  sha256: string;
+  size: number | null;
+  url: string;
+};
+type AdminRelease = {
+  configured: { version: string; artifacts: AdminReleaseArtifact[] } | null;
+  draft: {
+    id: string;
+    version: string;
+    changelog: string;
+    announcement: string;
+    manifest: { version: string; artifacts: AdminReleaseArtifact[] };
+    updatedAt: string;
+  } | null;
+  publication: { enabled: boolean; message: string };
+};
+
+function adminMetricsQuery(filters = state.adminFilters) {
+  const params = new URLSearchParams();
+  if (filters.periodDays) params.set('periodDays', filters.periodDays);
+  if (filters.platform.trim()) params.set('platform', filters.platform.trim());
+  if (filters.version.trim()) params.set('version', filters.version.trim());
+  const query = params.toString();
+  return query ? `?${query}` : '';
+}
+
+function downloadAdminAggregate(metrics: AdminMetrics) {
+  const payload = JSON.stringify(
+    {
+      generatedAt: metrics.generatedAt,
+      filters: metrics.filters,
+      accounts: metrics.accounts,
+      activity: metrics.activity,
+      sessions: metrics.sessions,
+      downloads: metrics.downloads,
+      funnel: metrics.funnel,
+    },
+    null,
+    2,
+  );
+  const url = URL.createObjectURL(new Blob([payload], { type: 'application/json' }));
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = `cactos-admin-metricas-${metrics.filters.periodDays}d.json`;
+  anchor.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+function renderAdmin() {
+  root.innerHTML = `<div class="admin-shell"><header class="topbar"><a class="brand" href="/"><img class="brand-mark-image" src="/brand/cactos-mark-green.png" alt="" aria-hidden="true" /><span>cactos</span></a><div class="top-actions"><a class="link-button" href="/">Voltar à landing</a>${state.user ? '<button class="button button-small" data-action="logout">Sair</button>' : ''}</div></header><main class="admin-main"><span class="eyebrow">CONSOLE PRIVADO · CACTOS</span><h1>Saúde do produto</h1><p class="admin-intro">Métricas agregadas de adoção e operação. Conteúdo privado de trabalho não entra neste painel.</p><div id="admin-content" class="admin-content">${state.user ? '<p class="admin-loading">Carregando métricas autorizadas…</p>' : '<div class="admin-empty"><h2>Login administrativo necessário</h2><p>Entre pela landing com uma conta autorizada e abra novamente /admin.</p><a class="button button-dark" href="/">Ir para login <span>→</span></a></div>'}</div></main></div>`;
+  document.querySelector('[data-action="logout"]')?.addEventListener('click', () => {
+    void request('/api/auth/logout', { method: 'POST', body: '{}' }).then(() => {
+      stopSessionHeartbeat();
+      state.user = null;
+      state.adminOtp = '';
+      renderAdmin();
+    });
+  });
+  if (!state.user) return;
+  void request<AdminMetrics>(`/api/admin/metrics${adminMetricsQuery()}`)
+    .then((metrics) => {
+      const content = document.querySelector<HTMLDivElement>('#admin-content');
+      if (!content) return;
+      content.innerHTML = `<section class="admin-card admin-filter-card"><form id="admin-metric-filters" class="admin-filter-form"><label>Período<select name="periodDays"><option value="1" ${state.adminFilters.periodDays === '1' ? 'selected' : ''}>Últimas 24 horas</option><option value="7" ${state.adminFilters.periodDays === '7' ? 'selected' : ''}>Últimos 7 dias</option><option value="30" ${state.adminFilters.periodDays === '30' ? 'selected' : ''}>Últimos 30 dias</option><option value="90" ${state.adminFilters.periodDays === '90' ? 'selected' : ''}>Últimos 90 dias</option></select></label><label>SO<input name="platform" value="${escapeHtml(state.adminFilters.platform)}" placeholder="macos / windows / linux" maxlength="40" /></label><label>Versão<input name="version" value="${escapeHtml(state.adminFilters.version)}" placeholder="0.1.0" maxlength="40" /></label><div class="admin-filter-actions"><button class="button button-dark button-small" type="submit">Aplicar filtros</button><button class="button button-quiet button-small" type="button" data-admin-export>Exportar JSON agregado</button></div></form><p class="form-note">Filtros de período, SO e versão se aplicam aos eventos consentidos; o total de contas e sessões é mostrado como visão operacional.</p></section><div id="admin-mfa-settings"></div><div class="metric-grid"><article><small>CONTAS</small><strong>${metrics.accounts.total}</strong><span>+${metrics.accounts.newLast30Days} no período</span></article><article><small>DAU / MAU</small><strong>${metrics.activity.dau} / ${metrics.activity.mau}</strong><span>usuários distintos com evento</span></article><article><small>ONLINE AGORA</small><strong>${metrics.onlineEstimate.count}</strong><span>${metrics.onlineEstimate.note}</span></article><article><small>SESSÕES ATIVAS</small><strong>${metrics.sessions.active}</strong><span>${metrics.sessions.users} contas com sessão válida</span></article></div><section class="admin-card"><div class="admin-card-heading"><div><small>FUNIL CONSENTIDO</small><h2>Adoção</h2></div><span>${new Date(metrics.generatedAt).toLocaleString('pt-BR')}</span></div><div class="funnel-list">${metrics.funnel.length ? metrics.funnel.map((item) => `<div><b>${escapeHtml(item.event_type)}</b><span>${item.users} usuários · ${item.events} eventos</span></div>`).join('') : '<p>Nenhum evento de produto registrado.</p>'}</div></section><section class="admin-card"><div class="admin-card-heading"><div><small>DOWNLOADS</small><h2>Solicitações e transferências</h2></div><span>Autorização não equivale a transferência concluída.</span></div><div class="funnel-list">${metrics.downloads.length ? metrics.downloads.map((item) => `<div><b>${escapeHtml(item.platform ?? 'desconhecida')} · ${escapeHtml(item.arch ?? 'desconhecida')} · ${escapeHtml(item.stage ?? 'estado desconhecido')}</b><span>${item.count} eventos · ${escapeHtml(item.version ?? 'sem versão')}</span></div>`).join('') : '<p>Nenhum evento de download registrado.</p>'}</div></section><div id="admin-health"><p class="admin-loading">Carregando saúde técnica…</p></div><div id="admin-releases"><p class="admin-loading">Carregando manifesto de releases…</p></div><div id="admin-management"><p class="admin-loading">Carregando gestão de contas…</p></div>`;
+      content
+        .querySelector<HTMLFormElement>('#admin-metric-filters')
+        ?.addEventListener('submit', (event) => {
+          event.preventDefault();
+          const form = event.currentTarget as HTMLFormElement;
+          const data = new FormData(form);
+          state.adminFilters = {
+            periodDays: String(data.get('periodDays') ?? '30'),
+            platform: String(data.get('platform') ?? ''),
+            version: String(data.get('version') ?? ''),
+          };
+          renderAdmin();
+        });
+      content
+        .querySelector<HTMLButtonElement>('[data-admin-export]')
+        ?.addEventListener('click', () => downloadAdminAggregate(metrics));
+      void loadAdminHealth(
+        document.querySelector<HTMLDivElement>('#admin-health'),
+        state.adminFilters,
+      );
+      void loadAdminManagement(
+        document.querySelector<HTMLDivElement>('#admin-management'),
+        state.adminUserQuery,
+      );
+      void loadAdminReleases(document.querySelector<HTMLDivElement>('#admin-releases'));
+      void loadAdminMfaSettings(document.querySelector<HTMLDivElement>('#admin-mfa-settings'));
+    })
+    .catch((error: Error & { code?: string }) => {
+      const content = document.querySelector<HTMLDivElement>('#admin-content');
+      if (!content) return;
+      if (error.code === 'admin_mfa_enrollment_required') {
+        content.innerHTML = '<div id="admin-mfa-settings"></div>';
+        void loadAdminMfaSettings(document.querySelector<HTMLDivElement>('#admin-mfa-settings'));
+      } else if (error.code === 'admin_mfa_required') {
+        content.innerHTML = `<div class="admin-empty"><h2>Confirmação MFA necessária</h2><p>${escapeHtml(error.message)}</p><form id="admin-mfa-form" class="admin-mfa-form"><input name="otp" autocomplete="one-time-code" maxlength="40" placeholder="Código autenticador ou recuperação" required /><button class="button button-dark" type="submit">Continuar</button></form></div>`;
+        document
+          .querySelector<HTMLFormElement>('#admin-mfa-form')
+          ?.addEventListener('submit', (event) => {
+            event.preventDefault();
+            const form = event.currentTarget as HTMLFormElement;
+            state.adminOtp = String(new FormData(form).get('otp') ?? '');
+            renderAdmin();
+          });
+      } else
+        content.innerHTML = `<div class="admin-empty"><h2>Acesso não disponível</h2><p>${escapeHtml(error.message)}</p><a class="button button-dark" href="/">Voltar</a></div>`;
+    });
+}
+
+type AdminMfaStatus = { required: boolean; enabled: boolean; encryptionAvailable: boolean; recoveryCodesRemaining: number };
+
+async function loadAdminMfaSettings(container: HTMLDivElement | null) {
+  if (!container) return;
+  try {
+    const status = await request<AdminMfaStatus>('/api/admin/mfa/status');
+    const heading = '<div class="admin-card-heading"><div><small>SEGURANÇA DA CONTA</small><h2>MFA individual</h2></div></div>';
+    if (!status.encryptionAvailable) {
+      container.innerHTML = `<section class="admin-card">${heading}<p>A chave de cifragem MFA não está configurada no servidor. Nenhum segredo será criado até a configuração segura.</p></section>`;
+      return;
+    }
+    if (!status.enabled) {
+      container.innerHTML = `<section class="admin-card">${heading}<p>${status.required ? 'A política exige MFA individual antes de abrir o console.' : 'Ative um autenticador TOTP para proteger sua conta administrativa.'}</p><form id="admin-mfa-enroll-form" class="admin-mfa-form"><label>Confirme sua senha<input name="password" type="password" autocomplete="current-password" required /></label><button class="button button-dark" type="submit">Configurar autenticador</button></form><p class="form-note" data-mfa-feedback role="status"></p></section>`;
+      container.querySelector<HTMLFormElement>('#admin-mfa-enroll-form')?.addEventListener('submit', (event) => {
+        event.preventDefault();
+        const form = event.currentTarget as HTMLFormElement;
+        const password = String(new FormData(form).get('password') ?? '');
+        const feedback = container.querySelector<HTMLElement>('[data-mfa-feedback]');
+        void request<{ secret: string; otpauthUrl: string }>('/api/admin/mfa/enroll', {
+          method: 'POST', body: JSON.stringify({ password }),
+        }).then((enrollment) => {
+          container.innerHTML = `<section class="admin-card">${heading}<p>Adicione esta chave manualmente ao seu autenticador. Ela é mostrada somente durante esta configuração.</p><code class="mfa-secret">${escapeHtml(enrollment.secret)}</code><form id="admin-mfa-confirm-form" class="admin-mfa-form"><label>Código de 6 dígitos do autenticador<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required /></label><button class="button button-dark" type="submit">Verificar e ativar</button></form><p class="form-note" data-mfa-feedback role="status"></p></section>`;
+          container.querySelector<HTMLFormElement>('#admin-mfa-confirm-form')?.addEventListener('submit', (confirmEvent) => {
+            confirmEvent.preventDefault();
+            const confirmForm = confirmEvent.currentTarget as HTMLFormElement;
+            const code = String(new FormData(confirmForm).get('code') ?? '');
+            void request<{ recoveryCodes: string[] }>('/api/admin/mfa/confirm', {
+              method: 'POST', body: JSON.stringify({ code }),
+            }).then((confirmed) => {
+              container.innerHTML = `<section class="admin-card">${heading}<h3>Fator ativado</h3><p>Guarde estes códigos em local seguro. Cada código pode ser usado uma única vez e não será exibido novamente.</p><div class="mfa-recovery-codes">${confirmed.recoveryCodes.map((recoveryCode) => `<code>${escapeHtml(recoveryCode)}</code>`).join('')}</div><label class="mfa-saved-confirmation"><input type="checkbox" data-mfa-saved /> Salvei meus códigos de recuperação</label><button class="button button-dark" type="button" data-mfa-continue disabled>Continuar para o console</button></section>`;
+              const saved = container.querySelector<HTMLInputElement>('[data-mfa-saved]');
+              const continueButton = container.querySelector<HTMLButtonElement>('[data-mfa-continue]');
+              saved?.addEventListener('change', () => { if (continueButton) continueButton.disabled = !saved.checked; });
+              continueButton?.addEventListener('click', () => { state.adminOtp = code; renderAdmin(); });
+            }).catch((error: Error) => {
+              const feedbackNode = container.querySelector<HTMLElement>('[data-mfa-feedback]');
+              if (feedbackNode) feedbackNode.textContent = error.message;
+            });
+          });
+        }).catch((error: Error) => { if (feedback) feedback.textContent = error.message; });
+      });
+      return;
+    }
+    container.innerHTML = `<section class="admin-card">${heading}<p>MFA ativo nesta conta. Códigos de recuperação restantes: ${status.recoveryCodesRemaining}.</p>${status.required ? '<p class="form-note">O MFA é obrigatório pela política do servidor e não pode ser desativado aqui.</p>' : '<form id="admin-mfa-disable-form" class="admin-mfa-form"><label>Senha<input name="password" type="password" autocomplete="current-password" required /></label><label>Código TOTP ou recuperação<input name="code" autocomplete="one-time-code" required /></label><button class="button button-quiet" type="submit">Desativar MFA</button></form>'}<p class="form-note" data-mfa-feedback role="status"></p></section>`;
+    container.querySelector<HTMLFormElement>('#admin-mfa-disable-form')?.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const form = event.currentTarget as HTMLFormElement;
+      const feedback = container.querySelector<HTMLElement>('[data-mfa-feedback]');
+      void request('/api/admin/mfa/disable', {
+        method: 'POST',
+        body: JSON.stringify({ password: new FormData(form).get('password'), code: new FormData(form).get('code') }),
+      }).then(() => { state.adminOtp = ''; renderAdmin(); }).catch((error: Error) => { if (feedback) feedback.textContent = error.message; });
+    });
+  } catch (error) {
+    container.innerHTML = `<section class="admin-card"><div class="admin-card-heading"><div><small>SEGURANÇA DA CONTA</small><h2>MFA individual</h2></div></div><p>${escapeHtml((error as Error).message)}</p></section>`;
+  }
+}
+
+async function loadAdminHealth(container: HTMLDivElement | null, filters = state.adminFilters) {
+  if (!container) return;
+  try {
+    const health = await request<AdminHealth>(`/api/admin/health${adminMetricsQuery(filters)}`);
+    const serviceRows = health.services
+      .map(
+        (item) =>
+          `<div><b>${escapeHtml(item.source ?? 'serviço desconhecido')} · ${escapeHtml(item.platform ?? 'plataforma desconhecida')}</b><span>${item.samples} sinais · ${item.averageDurationMs == null ? 'latência não informada' : `${item.averageDurationMs} ms médios`}</span></div>`,
+      )
+      .join('');
+    const errorRows = health.errors
+      .map(
+        (item) =>
+          `<div><b>${escapeHtml(item.errorCode ?? 'erro sem código')}</b><span>${item.count} ocorrências · ${escapeHtml(item.source ?? 'origem desconhecida')}</span></div>`,
+      )
+      .join('');
+    container.innerHTML = `<section class="admin-card"><div class="admin-card-heading"><div><small>SAÚDE TÉCNICA · ÚLTIMAS ${health.windowHours}H</small><h2>Disponibilidade e erros</h2></div><span>${new Date(health.generatedAt).toLocaleString('pt-BR')}</span></div><p class="form-note">${escapeHtml(health.note)}</p><div class="funnel-list">${serviceRows || '<p>Nenhum sinal de saúde recebido.</p>'}</div>${errorRows ? `<h3 class="admin-subheading">Erros sanitizados</h3><div class="funnel-list">${errorRows}</div>` : ''}</section>`;
+  } catch (error) {
+    container.innerHTML = `<section class="admin-card"><p class="form-note">Não foi possível carregar a saúde técnica: ${escapeHtml((error as Error).message)}</p></section>`;
+  }
+}
+
+async function loadAdminReleases(container: HTMLDivElement | null) {
+  if (!container) return;
+  try {
+    const release = await request<AdminRelease>('/api/admin/releases');
+    const draft = release.draft;
+    const manifest = draft?.manifest ?? release.configured;
+    const artifactsJson = manifest ? JSON.stringify(manifest.artifacts, null, 2) : '[]';
+    const configured = release.configured
+      ? `<section class="admin-card"><div class="admin-card-heading"><div><small>RELEASE ATIVA</small><h2>Versão ${escapeHtml(release.configured.version)}</h2></div><span>${release.configured.artifacts.length} artefatos</span></div><div class="funnel-list">${release.configured.artifacts.map((artifact) => `<div><b>${escapeHtml(artifact.platform)} · ${escapeHtml(artifact.arch)} · ${escapeHtml(artifact.kind)}</b><span>${escapeHtml(artifact.url)} · SHA-256 ${escapeHtml(artifact.sha256.slice(0, 12))}…</span></div>`).join('')}</div></section>`
+      : '<section class="admin-card"><p class="form-note">Nenhum manifesto ativo está configurado neste ambiente.</p></section>';
+    container.innerHTML = `${configured}<section class="admin-card"><div class="admin-card-heading"><div><small>GESTÃO SEGURA · RASCUNHO</small><h2>${draft ? `Editar ${escapeHtml(draft.version)}` : 'Preparar próxima release'}</h2></div><span>${draft ? `Atualizado ${new Date(draft.updatedAt).toLocaleString('pt-BR')}` : 'não publicado'}</span></div><p class="form-note">${escapeHtml(release.publication.message)}</p><form id="admin-release-form" class="admin-release-form"><label>Versão<input name="version" required pattern="\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?" value="${escapeHtml(manifest?.version ?? '')}" placeholder="1.2.3" /></label><label>Changelog<textarea name="changelog" maxlength="12000" rows="4" placeholder="Alterações desta versão">${escapeHtml(draft?.changelog ?? '')}</textarea></label><label>Mensagem de atualização<textarea name="announcement" maxlength="2000" rows="2" placeholder="Mensagem opcional para usuários">${escapeHtml(draft?.announcement ?? '')}</textarea></label><label>Artefatos JSON<textarea name="artifacts" required rows="8" spellcheck="false">${escapeHtml(artifactsJson)}</textarea></label><button class="button button-dark" type="submit">Salvar rascunho</button><p id="admin-release-feedback" class="form-note" role="status"></p></form></section>`;
+    container
+      .querySelector<HTMLFormElement>('#admin-release-form')
+      ?.addEventListener('submit', (event) => {
+        event.preventDefault();
+        const form = event.currentTarget as HTMLFormElement;
+        const data = new FormData(form);
+        const feedback = container.querySelector<HTMLParagraphElement>('#admin-release-feedback');
+        let artifacts: unknown;
+        try {
+          artifacts = JSON.parse(String(data.get('artifacts') ?? '[]'));
+        } catch {
+          if (feedback) feedback.textContent = 'Artefatos JSON inválidos.';
+          return;
+        }
+        void request<{ publication: { message: string } }>('/api/admin/release-drafts', {
+          method: 'POST',
+          body: JSON.stringify({
+            version: data.get('version'),
+            changelog: data.get('changelog'),
+            announcement: data.get('announcement'),
+            artifacts,
+          }),
+        })
+          .then((result) => {
+            if (feedback) feedback.textContent = result.publication.message;
+            void loadAdminReleases(container);
+          })
+          .catch((error: Error) => {
+            if (feedback) feedback.textContent = error.message;
+          });
+      });
+  } catch (error) {
+    container.innerHTML = `<section class="admin-card"><div class="admin-card-heading"><div><small>RELEASES CONFIGURADAS</small><h2>Indisponível</h2></div></div><p>${escapeHtml((error as Error).message)}</p><p class="form-note">O manifesto é validado antes de liberar downloads; nenhuma publicação é feita pelo console.</p></section>`;
+  }
+}
+
+async function loadAdminManagement(container: HTMLDivElement | null, query = state.adminUserQuery) {
+  if (!container) return;
+  try {
+    const userParams = new URLSearchParams();
+    if (query.trim()) userParams.set('q', query.trim());
+    const [userResult, auditResult] = await Promise.all([
+      request<{ users: AdminUser[]; query?: string }>(
+        `/api/admin/users${userParams.toString() ? `?${userParams.toString()}` : ''}`,
+      ),
+      request<{ actions: Array<{ action: string; target_id: string | null; created_at: string }> }>(
+        '/api/admin/audit',
+      ),
+    ]);
+    container.innerHTML = `<section class="admin-card"><div class="admin-card-heading"><div><small>GESTÃO</small><h2>Contas e sessões</h2></div><span>${userResult.users.length} exibidas</span></div><form id="admin-user-search" class="admin-user-search"><input name="q" value="${escapeHtml(query)}" placeholder="Buscar por nome ou e-mail" maxlength="120" /><button class="button button-small button-dark" type="submit">Buscar</button><button class="button button-small button-quiet" type="button" data-admin-clear-search>Limpar</button></form><div class="admin-users">${userResult.users.map((user) => `<article class="admin-user-row"><div><b>${escapeHtml(user.name)}</b><span>${escapeHtml(user.email)} · ${user.email_verified ? 'e-mail verificado' : 'não verificado'}</span><small>${user.last_login_at ? `Último login: ${new Date(user.last_login_at).toLocaleString('pt-BR')}` : 'Nunca entrou'}${user.blocked_at ? ' · bloqueada' : ''}</small></div><div class="admin-user-actions">${user.blocked_at ? `<button class="button button-small" data-admin-unblock="${user.id}">Desbloquear</button>` : `<button class="button button-small button-quiet" data-admin-block="${user.id}">Bloquear</button>`}<button class="button button-small button-quiet" data-admin-revoke="${user.id}">Revogar sessões</button></div></article>`).join('') || '<p>Nenhuma conta encontrada.</p>'}</div></section><section class="admin-card"><div class="admin-card-heading"><div><small>TRILHA</small><h2>Ações administrativas recentes</h2></div></div><div class="funnel-list">${
+      auditResult.actions
+        .slice(0, 20)
+        .map(
+          (action) =>
+            `<div><b>${escapeHtml(action.action)}</b><span>${escapeHtml(action.target_id ?? 'sem alvo')} · ${new Date(action.created_at).toLocaleString('pt-BR')}</span></div>`,
+        )
+        .join('') || '<p>Nenhuma ação registrada.</p>'
+    }</div></section>`;
+    container
+      .querySelector<HTMLFormElement>('#admin-user-search')
+      ?.addEventListener('submit', (event) => {
+        event.preventDefault();
+        const form = event.currentTarget as HTMLFormElement;
+        state.adminUserQuery = String(new FormData(form).get('q') ?? '');
+        void loadAdminManagement(container, state.adminUserQuery);
+      });
+    container
+      .querySelector<HTMLButtonElement>('[data-admin-clear-search]')
+      ?.addEventListener('click', () => {
+        state.adminUserQuery = '';
+        void loadAdminManagement(container, '');
+      });
+    container
+      .querySelectorAll<HTMLButtonElement>('[data-admin-block], [data-admin-unblock]')
+      .forEach((button) =>
+        button.addEventListener('click', () => {
+          void request('/api/admin/users/block', {
+            method: 'POST',
+            body: JSON.stringify({
+              userId: button.dataset.adminBlock ?? button.dataset.adminUnblock,
+              blocked: Boolean(button.dataset.adminBlock),
+            }),
+          })
+            .then(() => renderAdmin())
+            .catch((error: Error) => setFeedback(error.message, true));
+        }),
+      );
+    container.querySelectorAll<HTMLButtonElement>('[data-admin-revoke]').forEach((button) =>
+      button.addEventListener('click', () => {
+        void request('/api/admin/sessions/revoke', {
+          method: 'POST',
+          body: JSON.stringify({ userId: button.dataset.adminRevoke }),
+        })
+          .then(() => renderAdmin())
+          .catch((error: Error) => setFeedback(error.message, true));
+      }),
+    );
+  } catch (error) {
+    container.innerHTML = `<p class="form-note">Não foi possível carregar a gestão administrativa: ${escapeHtml((error as Error).message)}</p>`;
+  }
+}
+
+function renderLegal(kind: 'terms' | 'privacy') {
+  const privacy = kind === 'privacy';
+  root.innerHTML = `<div class="legal-page"><header class="topbar"><a class="brand" href="/"><img class="brand-mark-image" src="/brand/cactos-mark-green.png" alt="" aria-hidden="true" /><span>cactos</span></a><a class="link-button" href="/">Voltar à landing</a></header><main class="legal-content"><span class="eyebrow">CACTOS IDE · VERSÃO 2026-10-24</span><h1>${privacy ? 'Política de Privacidade' : 'Termos de Uso'}</h1>${privacy ? '<p>Esta política explica quais dados a Cactos trata para operar a conta, a landing e a IDE. Código-fonte, prompts, chats, nomes de arquivos, comandos, saída de terminal, tokens e chaves SSH não são coletados para analytics.</p><h2>Dados tratados</h2><p>Nome, e-mail, sessões, dispositivos, downloads e eventos mínimos consentidos de saúde e adoção. Tokens de integrações ficam cifrados no backend e não são enviados ao desktop.</p><h2>Direitos e retenção</h2><p>Você pode solicitar acesso, correção ou exclusão dos dados da conta pelos canais de contato. Métricas são agregadas e mantidas pelo período operacional necessário; conteúdo privado permanece no ambiente escolhido por você.</p><h2>Integrações</h2><p>GitHub, Trello, Notion e outros provedores só recebem dados quando você conecta a conta e aciona a função correspondente. A Cactos não captura cookies de outros aplicativos.</p>' : '<p>A Cactos IDE é software gratuito em condições autorizadas, com código-fonte privado e proprietário. Estes termos regem o uso da landing, da conta e dos instaladores.</p><h2>Conta e downloads</h2><p>Você é responsável por manter suas credenciais seguras e por usar os instaladores obtidos por canais autorizados. O login controla o acesso, mas não impede a redistribuição técnica de um instalador já obtido.</p><h2>Ambientes e agentes</h2><p>A IDE executa processos, agentes e comandos no ambiente selecionado pelo usuário. Revise permissões, diffs e destinos antes de confirmar ações sensíveis; não trate resultados de agentes como aprovação humana.</p><h2>Uso aceitável</h2><p>Não use a Cactos para contornar autenticação, capturar credenciais de terceiros ou executar ações sem autorização. Integrações seguem as permissões e os termos de cada provedor.</p>'}<p class="legal-updated">Versão vigente: 2026-10-24 · Contato: ${configuredWhatsAppUrl ? `<a href="${escapeHtml(configuredWhatsAppUrl)}" target="_blank" rel="noreferrer">WhatsApp configurado</a>` : 'canal de contato não configurado neste deploy'}</p></main></div>`;
+}
+
+function renderRoute() {
+  if (window.location.pathname.startsWith('/admin')) renderAdmin();
+  else if (window.location.pathname === '/verify') renderVerify();
+  else if (window.location.pathname === '/reset-password') renderPasswordReset();
+  else if (window.location.pathname === '/docs') renderDocs();
+  else if (window.location.pathname === '/terms') renderLegal('terms');
+  else if (window.location.pathname === '/privacy') renderLegal('privacy');
+  else render();
+}
+
+function bindEvents() {
+  document
+    .querySelectorAll<HTMLElement>('[data-action="login"], [data-action="download"]')
+    .forEach((element) =>
+      element.addEventListener('click', () => {
+        if (state.user && element.dataset.action === 'download')
+          document.querySelector('#downloads')?.scrollIntoView({ behavior: 'smooth' });
+        else showAuth();
+      }),
+    );
+  document
+    .querySelector('[data-action="learn"]')
+    ?.addEventListener('click', () =>
+      document.querySelector('#produto')?.scrollIntoView({ behavior: 'smooth' }),
+    );
+  document.querySelector('[data-action="clear-toast"]')?.addEventListener('click', () => {
+    state.message = '';
+    state.error = '';
+    renderRoute();
+  });
+  document.querySelector('[data-action="load-downloads"]')?.addEventListener('click', () => {
+    void loadDownloads();
+  });
+  document.querySelector('[data-action="logout"]')?.addEventListener('click', () => {
+    void request('/api/auth/logout', { method: 'POST', body: '{}' }).then(() => {
+      stopSessionHeartbeat();
+      state.user = null;
+      state.adminOtp = '';
+      state.artifacts = [];
+      renderRoute();
+    });
+  });
+  document.querySelectorAll<HTMLButtonElement>('[data-platform]').forEach((element) =>
+    element.addEventListener('click', () => {
+      void request<{ downloadUrl: string }>('/api/downloads/grant', {
+        method: 'POST',
+        body: JSON.stringify({ platform: element.dataset.platform, arch: element.dataset.arch }),
+      })
+        .then((result) => {
+          window.location.href = apiUrl(result.downloadUrl);
+        })
+        .catch((error: Error) => setFeedback(error.message, true));
+    }),
+  );
+  document.querySelectorAll<HTMLButtonElement>('[data-auth-tab]').forEach((tab) =>
+    tab.addEventListener('click', () => {
+      const register = tab.dataset.authTab === 'register';
+      const form = document.querySelector<HTMLFormElement>('#auth-form');
+      if (!form) return;
+      form.querySelector<HTMLInputElement>('[name="name"]')?.toggleAttribute('hidden', !register);
+      form
+        .querySelectorAll<HTMLElement>('.legal-consent')
+        .forEach((consent) => consent.toggleAttribute('hidden', !register));
+      const submit = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+      if (submit) submit.innerHTML = `${register ? 'Criar conta' : 'Entrar'} <span>→</span>`;
+      document
+        .querySelectorAll('[data-auth-tab]')
+        .forEach((item) => item.classList.toggle('active', item === tab));
+      form.dataset.mode = register ? 'register' : 'login';
+    }),
+  );
+  document.querySelectorAll<HTMLButtonElement>('[data-oauth]').forEach((button) =>
+    button.addEventListener('click', () => {
+      void request<{ authorizationUrl: string }>('/api/auth/oauth', {
+        method: 'POST',
+        body: JSON.stringify({ provider: button.dataset.oauth }),
+      })
+        .then((result) => {
+          window.location.assign(result.authorizationUrl);
+        })
+        .catch((error: Error) => setFeedback(error.message, true));
+    }),
+  );
+  document.querySelector('[data-action="forgot-password"]')?.addEventListener('click', () => {
+    const form = document.querySelector<HTMLFormElement>('#auth-form');
+    if (!form) return;
+    form.innerHTML =
+      '<button class="dialog-close" type="button" data-action="close-auth" aria-label="Fechar">×</button><span class="eyebrow">CONTA CACTOS</span><h2>Recupere sua senha</h2><p>Enviaremos instruções somente se a conta existir e o e-mail estiver configurado.</p><label>E-mail<input name="email" type="email" autocomplete="email" required /></label><button class="button button-dark" type="submit">Enviar instruções <span>→</span></button>';
+    form.dataset.mode = 'recovery';
+    form
+      .querySelector('[data-action="close-auth"]')
+      ?.addEventListener('click', () =>
+        document.querySelector<HTMLDialogElement>('#auth-dialog')?.close(),
+      );
+    form.addEventListener(
+      'submit',
+      (event) => {
+        event.preventDefault();
+        const email = String(new FormData(form).get('email') ?? '');
+        void request<{ message?: string }>('/api/auth/password-reset/request', {
+          method: 'POST',
+          body: JSON.stringify({ email }),
+        })
+          .then((result) => {
+            document.querySelector<HTMLDialogElement>('#auth-dialog')?.close();
+            setFeedback(result.message ?? 'Se a conta existir, enviaremos instruções.');
+          })
+          .catch((error: Error) => setFeedback(error.message, true));
+      },
+      { once: true },
+    );
+  });
+  document.querySelector<HTMLFormElement>('#auth-form')?.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    if (!(form instanceof HTMLFormElement)) return;
+    const formData = new FormData(form);
+    const mode = form.dataset.mode ?? 'login';
+    if (mode === 'recovery') return;
+    const data = {
+      name: String(formData.get('name') ?? ''),
+      email: String(formData.get('email') ?? ''),
+      password: String(formData.get('password') ?? ''),
+      termsAccepted: formData.get('termsAccepted') === 'on',
+      privacyAccepted: formData.get('privacyAccepted') === 'on',
+    };
+    void (async () => {
+      const versions =
+        mode === 'register'
+          ? await request<{ termsVersion: string; privacyVersion: string }>('/api/legal/versions')
+          : null;
+      return request<{ user?: User; message?: string; verificationRequired?: boolean }>(
+        `/api/auth/${mode === 'register' ? 'register' : 'login'}`,
+        { method: 'POST', body: JSON.stringify(versions ? { ...data, ...versions } : data) },
+      );
+    })()
+      .then((result) => {
+        if (result.user && !result.verificationRequired) {
+          state.user = result.user;
+          startSessionHeartbeat();
+          document.querySelector<HTMLDialogElement>('#auth-dialog')?.close();
+          renderRoute();
+        } else setFeedback(result.message ?? 'Verifique seu e-mail para continuar.');
+      })
+      .catch((error: Error) => setFeedback(error.message, true));
+  });
+}
+
+async function loadCurrentUser() {
+  const oauth = new URLSearchParams(window.location.search).get('oauth');
+  if (oauth === 'success') state.message = 'Login externo concluído com sucesso.';
+  if (oauth === 'error')
+    state.error =
+      'Não foi possível concluir o login externo. Verifique a configuração do provedor e tente novamente.';
+  if (oauth)
+    window.history.replaceState({}, '', `${window.location.pathname}${window.location.hash}`);
+  try {
+    const result = await request<{ user: User | null }>('/api/auth/me');
+    state.user = result.user;
+    if (result.user) startSessionHeartbeat();
+    else stopSessionHeartbeat();
+  } catch {
+    state.user = null;
+    stopSessionHeartbeat();
+  }
+  renderRoute();
+}
+async function loadDownloads() {
+  try {
+    const result = await request<{ artifacts: Artifact[] }>('/api/downloads');
+    state.artifacts = result.artifacts;
+    renderRoute();
+  } catch (error) {
+    setFeedback((error as Error).message, true);
+  }
+}
+
+renderRoute();
+void loadCurrentUser();

@@ -1,0 +1,96 @@
+/* Design system Cactos: tokens semânticos, escala tipográfica e primitivos `ds-*`.
+   Nada aqui redefine temas: os tokens apontam para as variáveis aplicadas por applySavedAppearance. */
+:root {
+  /* Superfícies e texto */
+  --ds-canvas: var(--background);
+  --ds-surface: var(--surface-sidebar);
+  --ds-surface-elevated: color-mix(in oklab, var(--background) 86%, white 8%);
+  --ds-hover: var(--surface-hover);
+  --ds-selected: var(--surface-selected);
+  --ds-border: var(--border-subtle);
+  --ds-text: var(--text-primary);
+  --ds-text-secondary: var(--muted-foreground);
+  --ds-text-muted: var(--faint);
+  --ds-accent: var(--cactos-green);
+  --ds-accent-hover: var(--cactos-green-hover);
+  --ds-success: var(--ok, var(--cactos-green));
+  --ds-warning: #d9a21b;
+  --ds-danger: var(--err, #e5484d);
+  --ds-focus: var(--cactos-green-hover);
+
+  /* Tipografia: mínimo 11 px, escala de 7 degraus */
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-md: 13px;
+  --text-lg: 15px;
+  --text-xl: 18px;
+  --text-2xl: 22px;
+  --leading-tight: 1.25;
+  --leading-body: 1.5;
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+
+  /* Espaço, raios, controles */
+  --space-5: 20px;
+  --space-6: 24px;
+  --radius-xs: 4px;
+  --radius-xl: 14px;
+  --control-sm: 24px;
+  --control-md: 30px;
+  --control-lg: 36px;
+  --shadow-popover: 0 12px 32px rgba(0, 0, 0, .35);
+  --transition-fast: 120ms ease;
+  --z-toast: 90;
+}
+:root[data-theme="daylight"], :root[data-theme="paper"] { --ds-warning: #8a6200; --shadow-popover: 0 12px 32px rgba(0, 0, 0, .16); }
+
+:focus-visible { outline: 2px solid var(--ds-focus); outline-offset: 2px; }
+button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], [role="radio"] { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; scroll-behavior: auto !important; } }
+:root[data-motion="reduced"] *, :root[data-motion="reduced"] *::before, :root[data-motion="reduced"] *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
+
+.ds-field { display: flex; flex-direction: column; gap: 6px; }
+.ds-field-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ds-label { font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--ds-text); }
+.ds-description { margin: 0; font-size: var(--text-xs); line-height: var(--leading-body); color: var(--ds-text-secondary); }
+.ds-error { margin: 0; font-size: var(--text-xs); color: var(--ds-danger); }
+.ds-textarea { height: auto; min-height: 72px; padding: 8px 10px; resize: vertical; line-height: var(--leading-body); }
+.ds-search { display: flex; align-items: center; gap: 6px; height: var(--control-md); padding: 0 8px; border: 1px solid var(--ds-border); border-radius: var(--radius-md); background: var(--ds-canvas); color: var(--ds-text-secondary); }
+.ds-search:focus-within { border-color: var(--ds-focus); }
+.ds-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ds-text); font: inherit; font-size: var(--text-sm); }
+.ds-search button { display: grid; place-items: center; width: 18px; height: 18px; border: 0; border-radius: 4px; background: transparent; color: inherit; }
+.ds-search button:hover { background: var(--ds-hover); }
+.ds-switch { width: 32px; height: 18px; padding: 2px; border: 0; border-radius: 99px; background: var(--ds-selected); transition: background var(--transition-fast); }
+.ds-switch span { display: block; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: transform var(--transition-fast); }
+.ds-switch[aria-checked="true"] { background: var(--ds-accent); }
+.ds-switch[aria-checked="true"] span { transform: translateX(14px); }
+.ds-switch:disabled { opacity: .45; }
+.ds-checkbox { display: inline-flex; align-items: flex-start; gap: 8px; font-size: var(--text-sm); line-height: var(--leading-body); cursor: pointer; }
+.ds-checkbox input { margin-top: 2px; accent-color: var(--ds-accent); }
+.ds-badge { display: inline-flex; align-items: center; height: 18px; padding: 0 7px; border: 1px solid var(--ds-border); border-radius: 99px; font-size: var(--text-xs); line-height: 1; color: var(--ds-text-secondary); white-space: nowrap; }
+.ds-badge[data-tone="success"], .ds-badge[data-tone="accent"] { color: var(--ds-accent); border-color: var(--cactos-green-border); }
+.ds-badge[data-tone="warning"] { color: var(--ds-warning); border-color: color-mix(in oklab, var(--ds-warning) 45%, transparent); }
+.ds-badge[data-tone="danger"] { color: var(--ds-danger); border-color: color-mix(in oklab, var(--ds-danger) 45%, transparent); }
+.ds-kbd { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border: 1px solid var(--ds-border); border-radius: var(--radius-xs); font: var(--text-xs)/1 var(--font-ui); color: var(--ds-text-secondary); background: var(--ds-hover); }
+.ds-skeleton { display: block; border-radius: var(--radius-xs); background: linear-gradient(90deg, var(--ds-hover), var(--ds-selected), var(--ds-hover)); background-size: 200% 100%; animation: ds-shimmer 1.4s linear infinite; }
+@keyframes ds-shimmer { to { background-position: -200% 0; } }
+.ds-panel-header { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border-bottom: 1px solid var(--ds-border); flex: none; }
+.ds-panel-title { display: flex; flex-direction: column; min-width: 0; }
+.ds-panel-title strong { font-size: var(--text-sm); font-weight: var(--weight-semibold); }
+.ds-panel-title small { font-size: var(--text-xs); color: var(--ds-text-secondary); }
+.ds-spacer { flex: 1; }
+.ds-toast { position: fixed; right: 16px; bottom: 40px; z-index: var(--z-toast); display: flex; align-items: center; gap: 10px; max-width: min(440px, calc(100vw - 32px)); padding: 10px 12px; border: 1px solid var(--ds-border); border-radius: var(--radius-lg); background: var(--ds-surface-elevated); color: var(--ds-text); font-size: var(--text-sm); box-shadow: var(--shadow-popover); }
+.ds-toast[data-tone="success"] svg { color: var(--ds-success); }
+.ds-toast[data-tone="error"] { border-color: color-mix(in oklab, var(--ds-danger) 50%, transparent); }
+.ds-toast[data-tone="error"] svg { color: var(--ds-danger); }
+.ds-toast button { margin-left: auto; display: grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: 4px; background: transparent; color: var(--ds-text-secondary); }
+.ds-toast button:hover { background: var(--ds-hover); }
+.settings-agent-row { align-items: flex-start; justify-content: flex-start; gap: 12px; }
+.settings-agent-copy { min-width: 0; flex: 1; }
+.settings-agent-copy code { font: var(--text-xs) var(--font-mono); padding: 1px 4px; border-radius: var(--radius-xs); background: var(--ds-hover); }
+.cx-segmented button { white-space: nowrap; }
+.settings-setting-row .cx-segmented { flex: none; }
+/* "Voltar ao app" vive na faixa da titlebar: largura do conteúdo, alinhado ao centro das luzes do macOS. */
+.cx-titlebar .cx-back { width: auto; min-height: 0; flex: 0 0 auto; padding: 0 10px 0 6px; font-size: var(--text-md); color: var(--ds-text); }

@@ -1,0 +1,52 @@
+import type { ReactNode } from 'react';
+import { ArrowLeft, ArrowRight, Check } from 'lucide-react';
+
+export const STEP_TITLES = ['Boas-vindas', 'Agentes de IA', 'Git e GitHub', 'Integrações', 'Revisão'] as const;
+
+type Props = {
+  step: number;
+  total: number;
+  icon: ReactNode;
+  title: string;
+  description: string;
+  children: ReactNode;
+  onBack?: () => void;
+  onNext: () => void;
+  nextLabel?: string;
+  nextDisabled?: boolean;
+  nextBusy?: boolean;
+  /** `Pular por enquanto` só nas etapas em que pular é seguro. */
+  onSkip?: () => void;
+  final?: boolean;
+  labels?: readonly string[];
+};
+
+/** Casca comum das 5 etapas: progresso `n de 5`, título, ações consistentes e foco no título ao trocar de etapa. */
+export function OnboardingStepShell({ step, total, icon, title, description, children, onBack, onNext, nextLabel, nextDisabled, nextBusy, onSkip, final, labels = STEP_TITLES }: Props) {
+  return (
+    <section className="fr-card" aria-labelledby="fr-title">
+      <header className="fr-head">
+        <div className="fr-progress" role="progressbar" aria-valuemin={1} aria-valuemax={total} aria-valuenow={step + 1} aria-label={`Etapa ${step + 1} de ${total}`}>
+          {Array.from({ length: total }, (_, index) => <span key={index} data-state={index < step ? 'done' : index === step ? 'current' : 'todo'} />)}
+        </div>
+        <span className="fr-step-count">{step + 1} de {total} · {labels[step]}</span>
+      </header>
+      <div className="fr-title-row">
+        <span className="fr-icon" aria-hidden>{icon}</span>
+        <div>
+          <h1 id="fr-title" tabIndex={-1} ref={(node) => node?.focus({ preventScroll: true })}>{title}</h1>
+          <p>{description}</p>
+        </div>
+      </div>
+      <div className="fr-body">{children}</div>
+      <footer className="fr-foot">
+        <button type="button" className="fr-btn fr-btn--ghost" onClick={onBack} disabled={!onBack}><ArrowLeft size={14} aria-hidden /> Voltar</button>
+        <span className="fr-spacer" />
+        {onSkip && <button type="button" className="fr-btn fr-btn--ghost" onClick={onSkip}>Pular por enquanto</button>}
+        <button type="button" className="fr-btn fr-btn--primary" onClick={onNext} disabled={nextDisabled || nextBusy}>
+          {nextBusy ? 'Salvando…' : nextLabel ?? 'Continuar'} {final ? <Check size={14} aria-hidden /> : <ArrowRight size={14} aria-hidden />}
+        </button>
+      </footer>
+    </section>
+  );
+}

@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   frontend:
     runs-on: ubuntu-latest
@@ -18,14 +21,43 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @workflow-ide/desktop lint
-      - run: pnpm --filter @workflow-ide/desktop test
-      - run: pnpm --filter @workflow-ide/desktop build
+      - run: pnpm --filter @cactos-ide/desktop lint
+      - run: pnpm --filter @cactos-ide/desktop test
+      - run: pnpm --filter @cactos-ide/desktop build
+
+  web-api:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm web:build
+      - run: pnpm api:check
+      - run: pnpm api:test
+      - run: pnpm release:config:test
 
   rust:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Gerar assets embutidos exigidos pelo Tauri
+        run: pnpm --filter @cactos-ide/desktop build
+      - name: Dependências nativas Tauri no Linux
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libdbus-1-dev patchelf
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -33,5 +65,61 @@ jobs:
         working-directory: apps/desktop/src-tauri
       - run: cargo check
         working-directory: apps/desktop/src-tauri
+      - run: cargo test
+        working-directory: apps/desktop/src-tauri
       - run: cargo clippy -- -D warnings
         working-directory: apps/desktop/src-tauri
+
+  tauri-bundles:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            bundle: app,dmg
+            platform: macos
+            arch: arm64
+          - os: macos-15-intel
+            bundle: app,dmg
+            platform: macos
+            arch: x64
+          - os: windows-2022
+            bundle: nsis
+            platform: windows
+            arch: x64
+          - os: ubuntu-22.04
+            bundle: appimage,deb
+            platform: linux
+            arch: x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Dependências nativas Linux
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libdbus-1-dev patchelf
+      - name: Dependências Rust
+        uses: dtolnay/rust-toolchain@stable
+      - run: pnpm install --frozen-lockfile
+      - name: Gerar assets embutidos exigidos pelos testes Tauri
+        run: pnpm --filter @cactos-ide/desktop build
+      - name: Testes Rust na plataforma do bundle
+        run: cargo test --all-features
+        working-directory: apps/desktop/src-tauri
+      - run: pnpm --filter @cactos-ide/desktop tauri build --bundles "${{ matrix.bundle }}"
+      - name: Gerar checksums e metadados do artefato
+        run: node scripts/generate-release-metadata.mjs --bundle-dir apps/desktop/src-tauri/target/release/bundle --output-dir apps/desktop/src-tauri/target/release/release-metadata --platform "${{ matrix.platform }}" --arch "${{ matrix.arch }}"
+      - name: Publicar artefato de CI
+        uses: actions/upload-artifact@v4
+        with:
+          name: cactos-ide-${{ matrix.platform }}-${{ matrix.arch }}
+          path: |
+            apps/desktop/src-tauri/target/release/bundle/**
+            apps/desktop/src-tauri/target/release/release-metadata/**
+          if-no-files-found: error

@@ -26,7 +26,7 @@ export function LogsPane({ project }: { project: Project | null }) {
           Os eventos reais das sessões aparecerão aqui quando um agente estiver em execução.
         </div>
       ) : (
-        <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto rounded-lg border border-border bg-background/80 p-2 font-mono text-[10.5px]">
+        <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto rounded-lg border border-border bg-background/80 p-2 font-mono text-[11px]">
           {events.map((event, index) => <article key={`${event.sessionId}-${index}`} className="border-b border-border/60 pb-1.5 last:border-0"><div className="text-muted-foreground">{event.eventType} <span className="text-faint">· {event.sessionId.slice(0, 8)}</span></div>{event.content && <p className="mt-0.5 whitespace-pre-wrap text-faint">{event.content}</p>}</article>)}
         </div>
       )}

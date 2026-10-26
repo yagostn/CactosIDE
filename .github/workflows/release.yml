@@ -1,0 +1,187 @@
+name: Release signed artifacts
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_base_url:
+        description: 'URL HTTPS pública que contém os instaladores deste release (opcional; não publica nada)'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  signed-bundles:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            bundle: app,dmg
+            platform: macos
+            arch: arm64
+          - os: macos-15-intel
+            bundle: app,dmg
+            platform: macos
+            arch: x64
+          - os: windows-2022
+            bundle: nsis
+            platform: windows
+            arch: x64
+          - os: ubuntu-22.04
+            bundle: appimage,deb
+            platform: linux
+            arch: x64
+    runs-on: ${{ matrix.os }}
+    env:
+      CACTOS_UPDATER_PUBLIC_KEY: ${{ secrets.CACTOS_UPDATER_PUBLIC_KEY }}
+      CACTOS_UPDATER_ENDPOINT: ${{ secrets.CACTOS_UPDATER_ENDPOINT }}
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      CACTOS_RELEASE_BASE_URL: ${{ inputs.release_base_url }}
+      VITE_CACTOS_API_URL: ${{ vars.CACTOS_API_URL }}
+      VITE_REQUIRE_CACTOS_AUTH: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Dependências nativas Linux
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libdbus-1-dev patchelf
+      - name: Dependências Rust
+        uses: dtolnay/rust-toolchain@stable
+      - run: pnpm install --frozen-lockfile
+      - name: Validar identidade Cactos do build distribuído
+        shell: bash
+        run: |
+          test -n "$VITE_CACTOS_API_URL"
+          test "$VITE_REQUIRE_CACTOS_AUTH" = 'true'
+      - name: Exigir assinatura e notarização Apple para os bundles macOS
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Secret obrigatório ausente para assinatura/notarização macOS: $name"
+              exit 1
+            fi
+          done
+      - name: Importar certificado Authenticode Windows (opcional)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+          WINDOWS_CERTIFICATE_TIMESTAMP_URL: ${{ vars.WINDOWS_CERTIFICATE_TIMESTAMP_URL }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:WINDOWS_CERTIFICATE)) {
+            Write-Host '::notice::Certificado Authenticode não configurado; este bundle Windows será assinado apenas pelo updater.'
+            exit 0
+          }
+          if ([string]::IsNullOrWhiteSpace($env:WINDOWS_CERTIFICATE_PASSWORD)) {
+            throw 'WINDOWS_CERTIFICATE_PASSWORD é obrigatório quando WINDOWS_CERTIFICATE está configurado.'
+          }
+          if ([string]::IsNullOrWhiteSpace($env:WINDOWS_CERTIFICATE_TIMESTAMP_URL)) {
+            throw 'Configure a variável de repositório WINDOWS_CERTIFICATE_TIMESTAMP_URL (HTTPS).'
+          }
+          $pfxPath = Join-Path $env:RUNNER_TEMP 'cactos-windows-signing.pfx'
+          try {
+            $bytes = [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE)
+            [IO.File]::WriteAllBytes($pfxPath, $bytes)
+            $password = ConvertTo-SecureString $env:WINDOWS_CERTIFICATE_PASSWORD -AsPlainText -Force
+            $certificates = @(Import-PfxCertificate -FilePath $pfxPath -CertStoreLocation Cert:\CurrentUser\My -Password $password)
+            $signingCertificate = $certificates | Where-Object {
+              $_.HasPrivateKey -and ($_.EnhancedKeyUsageList.ObjectId -contains '1.3.6.1.5.5.7.3.3')
+            } | Select-Object -First 1
+            if ($null -eq $signingCertificate) { throw 'O PFX não contém uma chave privada com uso de assinatura de código.' }
+            "WINDOWS_CERTIFICATE_THUMBPRINT=$($signingCertificate.Thumbprint)" >> $env:GITHUB_ENV
+            "WINDOWS_CERTIFICATE_TIMESTAMP_URL=$($env:WINDOWS_CERTIFICATE_TIMESTAMP_URL)" >> $env:GITHUB_ENV
+          }
+          finally {
+            if (Test-Path $pfxPath) { Remove-Item -LiteralPath $pfxPath -Force }
+          }
+      - name: Validar configuração de assinatura
+        run: node scripts/prepare-tauri-release-config.mjs /tmp/cactos-tauri-release.conf.json
+      - name: Gerar artefatos macOS assinados
+        if: runner.os == 'macOS'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: pnpm --filter @cactos-ide/desktop tauri build --bundles "${{ matrix.bundle }}" --config /tmp/cactos-tauri-release.conf.json
+      - name: Gerar artefatos Windows/Linux assinados pelo updater
+        if: runner.os != 'macOS'
+        run: pnpm --filter @cactos-ide/desktop tauri build --bundles "${{ matrix.bundle }}" --config /tmp/cactos-tauri-release.conf.json
+      - name: Validar assinatura Authenticode do instalador Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $installerPaths = @(Get-ChildItem -Path 'apps/desktop/src-tauri/target/release/bundle/nsis' -Filter '*.exe' -File | ForEach-Object { $_.FullName })
+          if ($installerPaths.Count -eq 0) { throw 'Nenhum instalador NSIS foi produzido.' }
+          if ([string]::IsNullOrWhiteSpace($env:WINDOWS_CERTIFICATE_THUMBPRINT)) {
+            Write-Host '::warning::Instalador Windows sem assinatura Authenticode; não distribuir publicamente antes de configurar certificado.'
+          }
+          else {
+            foreach ($installerPath in $installerPaths) {
+              $signature = Get-AuthenticodeSignature -FilePath $installerPath
+              if ($signature.Status -ne 'Valid') { throw "Assinatura Authenticode inválida: $($signature.Status)" }
+              if ($signature.SignerCertificate.Thumbprint -ne $env:WINDOWS_CERTIFICATE_THUMBPRINT) { throw 'O instalador foi assinado por um certificado inesperado.' }
+            }
+          }
+      - name: Validar assinatura Developer ID e notarização macOS
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          app_path="$(find apps/desktop/src-tauri/target/release/bundle/macos -maxdepth 1 -type d -name '*.app' -print -quit)"
+          dmg_path="$(find apps/desktop/src-tauri/target/release/bundle/dmg -maxdepth 1 -type f -name '*.dmg' -print -quit)"
+          test -n "$app_path"
+          test -n "$dmg_path"
+          codesign --verify --deep --strict --verbose=2 "$app_path"
+          spctl --assess --type execute --verbose=2 "$app_path"
+          xcrun stapler validate "$dmg_path"
+      - name: Gerar checksums e manifesto opcional
+        run: node scripts/generate-release-metadata.mjs --bundle-dir apps/desktop/src-tauri/target/release/bundle --output-dir apps/desktop/src-tauri/target/release/release-metadata --platform "${{ matrix.platform }}" --arch "${{ matrix.arch }}"
+      - name: Armazenar artefatos para aprovação manual
+        uses: actions/upload-artifact@v4
+        with:
+          name: cactos-ide-signed-${{ matrix.platform }}-${{ matrix.arch }}
+          path: |
+            apps/desktop/src-tauri/target/release/bundle/**
+            apps/desktop/src-tauri/target/release/release-metadata/**
+          if-no-files-found: error
+
+  assemble-release-metadata:
+    needs: signed-bundles
+    runs-on: ubuntu-latest
+    env:
+      CACTOS_RELEASE_BASE_URL: ${{ inputs.release_base_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Baixar metadados dos três sistemas
+        uses: actions/download-artifact@v4
+        with:
+          pattern: cactos-ide-signed-*
+          path: release-input
+          merge-multiple: false
+      - name: Unificar checksums e manifesto opcional
+        run: node scripts/merge-release-metadata.mjs --input-dir release-input --output-dir release-metadata
+      - name: Armazenar metadados unificados para aprovação manual
+        uses: actions/upload-artifact@v4
+        with:
+          name: cactos-ide-release-metadata
+          path: release-metadata/**
+          if-no-files-found: error

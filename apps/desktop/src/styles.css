@@ -18,6 +18,7 @@
 .editor-tab-close { color: var(--faint); font-size: 14px; line-height: 1; cursor: pointer; }
 .editor-tab-close:hover { color: var(--foreground); }
 .editor-dirty { display: inline-flex; align-items: center; gap: 4px; color: var(--muted-foreground); font-size: 10px; }
+.editor-lsp-status { display: inline-flex; align-items: center; min-height: 18px; padding: 0 5px; color: var(--ok); border: 1px solid color-mix(in oklab, var(--ok) 35%, var(--border)); border-radius: 4px; font-size: 9px; letter-spacing: .04em; }
 .editor-conflict { display: flex; align-items: center; gap: 7px; padding: 7px 10px; color: var(--warn); background: color-mix(in oklab, var(--warn) 10%, transparent); border-bottom: 1px solid var(--border); font-size: 10px; }
 .editor-conflict span { min-width: 0; flex: 1; }
 .editor-conflict button { height: 25px; padding: 0 7px; font-size: 10px; border-radius: 4px; }
@@ -40,6 +41,35 @@
 .dialog-help { color: var(--faint); font-size: 10.5px; line-height: 1.5; margin-top: 6px; }
 .primary-button { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 6px; font-size: 11.5px; font-weight: 500; background: var(--primary); color: var(--primary-foreground); border: 0; cursor: pointer; }
 .primary-button:hover { opacity: 0.92; }
+.debug-panel { min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 12px; }
+.debug-toolbar, .debug-controls, .debug-actions { display: flex; align-items: center; gap: 7px; }
+.debug-toolbar { color: var(--muted-foreground); font-size: 11px; }
+.debug-toolbar strong { color: var(--foreground); }
+.debug-toolbar .process-health { margin-left: auto; }
+.debug-controls select { min-width: 150px; height: 30px; padding: 0 8px; color: var(--foreground); background: var(--background); border: 1px solid var(--border); border-radius: 6px; font-size: 11px; }
+.debug-label { color: var(--muted-foreground); font-size: 10.5px; }
+.debug-config { min-height: 145px; max-height: 230px; padding: 9px; color: var(--foreground); background: var(--background); border: 1px solid var(--border); border-radius: 6px; outline: 0; resize: vertical; font: 10.5px/1.45 var(--default-mono-font-family); }
+.debug-config:focus { border-color: var(--primary); }
+.debug-actions { flex-wrap: wrap; }
+.debug-breakpoint-row { display: flex; align-items: center; gap: 7px; }
+.debug-breakpoint-row input { min-width: 0; width: 120px; height: 30px; padding: 0 8px; color: var(--foreground); background: var(--background); border: 1px solid var(--border); border-radius: 6px; outline: 0; font: 10.5px var(--default-mono-font-family); }
+.debug-breakpoint-row input:focus { border-color: var(--primary); }
+.debug-breakpoints { display: flex; flex-wrap: wrap; gap: 5px; }
+.debug-breakpoint { padding: 4px 7px; color: var(--muted-foreground); background: color-mix(in srgb, var(--primary) 10%, var(--surface)); border: 1px solid color-mix(in srgb, var(--primary) 35%, var(--border)); border-radius: 5px; cursor: pointer; font-size: 10px; }
+.debug-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.debug-card { display: flex; min-width: 0; flex-direction: column; gap: 5px; padding: 8px; color: var(--muted-foreground); background: color-mix(in srgb, var(--background) 65%, var(--surface)); border: 1px solid var(--border); border-radius: 6px; }
+.debug-card-title { color: var(--foreground); font-size: 10.5px; font-weight: 600; }
+.debug-muted { color: var(--faint); font-size: 10px; line-height: 1.4; }
+.debug-list-item { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 6px; color: var(--muted-foreground); background: transparent; border: 1px solid transparent; border-radius: 4px; cursor: pointer; text-align: left; font-size: 10px; }
+.debug-list-item:hover, .debug-list-item.active { color: var(--foreground); background: var(--hover); border-color: var(--border); }
+.debug-list-item span { display: inline-flex; min-width: 0; align-items: center; gap: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.debug-list-item small { flex: 0 0 auto; color: var(--faint); font: 9px var(--default-mono-font-family); }
+.debug-variable { display: grid; grid-template-columns: minmax(70px, .8fr) minmax(0, 1.4fr) auto; align-items: center; gap: 6px; padding: 4px 6px; border-top: 1px solid var(--border); font-size: 10px; }
+.debug-variable code { min-width: 0; overflow: hidden; color: var(--foreground); text-overflow: ellipsis; white-space: nowrap; font: 10px var(--default-mono-font-family); }
+.debug-variable .icon-button { width: 20px; height: 20px; }
+.debug-details summary { color: var(--muted-foreground); cursor: pointer; font-size: 10.5px; }
+.debug-details .debug-log { margin-top: 7px; }
+.debug-log { min-height: 150px; max-height: 360px; overflow: auto; padding: 9px; color: var(--muted-foreground); background: var(--background); border: 1px solid var(--border); border-radius: 6px; white-space: pre-wrap; font: 10px/1.45 var(--default-mono-font-family); }
 .secondary-button { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 6px; font-size: 11.5px; font-weight: 400; background: var(--surface); color: var(--foreground); border: 1px solid var(--border); cursor: pointer; }
 .secondary-button:hover { background: var(--hover); }
 .spin { animation: spin .8s linear infinite; }

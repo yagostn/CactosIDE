@@ -1,0 +1,158 @@
+import { CodeXml, FolderTree, SlidersHorizontal } from 'lucide-react';
+import type { Project, Workspace } from '@cactos-ide/shared-types';
+import { FileExplorer } from './FileExplorer';
+import { TerminalView } from './terminal/TerminalView';
+import { GitPanel } from './GitPanel';
+import { AgentsPanel } from './AgentsPanel';
+import { BrowserPane } from './BrowserPane';
+import { NotesPane } from './NotesPane';
+import { TaskHubPane } from './TaskHubPane';
+import { ProcessPanel } from './ProcessPanel';
+import { LogsPane } from './LogsPane';
+import { SshPanel } from './SshPanel';
+import { WorkflowPanel } from './WorkflowPanel';
+import { DebugPanel } from './DebugPanel';
+
+export type RightTool =
+  | 'code'
+  | 'explorer'
+  | 'terminal'
+  | 'git'
+  | 'agents'
+  | 'logs'
+  | 'inspector'
+  | 'cli'
+  | 'processes'
+  | 'browser'
+  | 'notes'
+  | 'tasks'
+  | 'ssh'
+  | 'workflows'
+  | 'debug';
+
+const RIGHT_TOOL_LABELS: Record<RightTool, string> = {
+  code: 'Editor',
+  explorer: 'Arquivos',
+  terminal: 'Terminal',
+  git: 'Git',
+  agents: 'Agentes',
+  logs: 'Logs',
+  inspector: 'Inspector',
+  cli: 'Agent CLI',
+  processes: 'Processos',
+  browser: 'Navegador',
+  notes: 'Notas',
+  tasks: 'Tarefas',
+  ssh: 'Remote SSH',
+  workflows: 'Workflows',
+  debug: 'Depuração',
+};
+
+type RightPanelProps = {
+  project: Project | null;
+  workspace: Workspace | null;
+  activeTool: RightTool;
+  activeFile: string | null;
+  onOpenFile: (filePath: string, line?: number) => void;
+  onOpenDiff: (filePath: string, original: string) => void;
+  onFocusEditor: () => void;
+  onOpenSshTerminal: (connectionId: string) => void;
+  onRemoteProjectCreated: (project: Project) => void;
+  sshConnectionId: string | null;
+};
+
+export function RightPanel({
+  project,
+  workspace,
+  activeTool,
+  activeFile,
+  onOpenFile,
+  onOpenDiff,
+  onFocusEditor,
+  onOpenSshTerminal,
+  onRemoteProjectCreated,
+  sshConnectionId,
+}: RightPanelProps) {
+  return (
+    <div className="cx-right-body flex h-full min-w-0 flex-col">
+      <div className="cactos-right-panel-titlebar">
+        <div className="cactos-right-panel-heading">
+          <FolderTree className="size-3.5" />
+          <strong>{project?.name ?? 'Workspace'}</strong>
+          <span>{RIGHT_TOOL_LABELS[activeTool]}</span>
+        </div>
+      </div>
+
+      {/* 2. PANEL CONTENT */}
+      <div className="min-h-0 flex-1 overflow-hidden flex flex-col">
+        {activeTool === 'agents' && <div className="h-full overflow-y-auto"><AgentsPanel project={project} /></div>}
+
+        {/* INSPECTOR TAB */}
+        {activeTool === 'inspector' && (
+          <div className="flex h-full flex-col items-center justify-center p-6 text-center text-faint">
+            <SlidersHorizontal className="size-8 mb-2 opacity-50" />
+            <div className="text-xs font-medium text-foreground">Inspector</div>
+            <p className="mt-1 text-[11px]">Selecione um nó no canvas para configurar.</p>
+          </div>
+        )}
+
+        {activeTool === 'processes' && <div className="h-full overflow-y-auto"><ProcessPanel project={project} /></div>}
+        {activeTool === 'browser' && <div className="h-full"><BrowserPane project={project} /></div>}
+        {activeTool === 'notes' && <div className="h-full overflow-y-auto"><NotesPane project={project} /></div>}
+        {activeTool === 'tasks' && <div className="h-full overflow-y-auto"><TaskHubPane project={project} workspace={workspace} /></div>}
+        {activeTool === 'ssh' && <div className="h-full overflow-y-auto"><SshPanel onOpenTerminal={onOpenSshTerminal} onProjectCreated={onRemoteProjectCreated} /></div>}
+        {activeTool === 'workflows' && (
+          <div className="h-full min-w-0 overflow-x-hidden overflow-y-auto">
+            <WorkflowPanel project={project} workspace={workspace} />
+          </div>
+        )}
+        {activeTool === 'debug' && <div className="h-full overflow-y-auto"><DebugPanel project={project} activeFile={activeFile} onOpenFile={onOpenFile} /></div>}
+        {activeTool === 'logs' && <LogsPane project={project} />}
+
+        {/* CODE TAB */}
+        {activeTool === 'code' && (
+          <div className="cactos-right-editor-link">
+            <CodeXml className="cactos-right-editor-link-icon" />
+            <strong>Editor central</strong>
+            <p>Os arquivos abertos aparecem nas abas da área central.</p>
+            {activeFile && <span className="cactos-right-editor-link-file">{activeFile}</span>}
+            <button type="button" onClick={onFocusEditor}>Focar editor</button>
+          </div>
+        )}
+
+        {/* EXPLORER TAB */}
+        {activeTool === 'explorer' && (
+          <div className="h-full">
+            <FileExplorer
+              project={project}
+              onOpenFile={onOpenFile}
+            />
+          </div>
+        )}
+
+        {/* TERMINAL TAB: permanece montado para não encerrar o PTY ao trocar de ferramenta. */}
+        <div className={activeTool === 'terminal' ? 'h-full' : 'hidden'} aria-hidden={activeTool !== 'terminal'}>
+          <TerminalView project={project} workspaceId={workspace?.id} sshConnectionId={sshConnectionId} />
+        </div>
+
+        {/* GIT TAB */}
+        {activeTool === 'git' && (
+          <div className="h-full">
+            <GitPanel
+              project={project}
+              onOpenDiff={onOpenDiff}
+            />
+          </div>
+        )}
+
+        {/* CLI TAB (Real Tauri agent sessions) */}
+        {activeTool === 'cli' && (
+          <div className="h-full overflow-y-auto">
+            <AgentsPanel project={project} />
+          </div>
+        )}
+      </div>
+
+    </div>
+  );
+}

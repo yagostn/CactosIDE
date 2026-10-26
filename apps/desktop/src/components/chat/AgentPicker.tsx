@@ -1,0 +1,63 @@
+import { useMemo, useState } from 'react';
+import { Check, ChevronDown } from 'lucide-react';
+import type { AgentAdapterInfo } from '@cactos-ide/shared-types';
+import { agentDisplayName } from '../../lib/agent-meta';
+import { Menu } from '../shared/Menu';
+import { SearchInput } from '../ui/Inputs';
+import { AgentAvatar } from './AgentAvatar';
+
+export function agentStatusText(agent: AgentAdapterInfo): string {
+  if (!agent.installed) return 'Não instalado neste host';
+  const auth = agent.authenticationStatus === 'authenticated' ? 'autenticado' : agent.authenticationStatus === 'unauthenticated' ? 'sem login' : 'autenticação não verificada';
+  return `Detectado${agent.version ? ` · ${agent.version}` : ''} · ${auth}`;
+}
+
+type Props = {
+  adapters: AgentAdapterInfo[];
+  selected: string;
+  onSelect: (agentId: string) => void;
+  disabled?: boolean;
+  hostLabel: string;
+  sandboxLabel: string;
+};
+
+/** Seletor único de agente: lista todos os adapters reais, mas só permite escolher os instalados. */
+export function AgentPicker({ adapters, selected, onSelect, disabled, hostLabel, sandboxLabel }: Props) {
+  const [query, setQuery] = useState('');
+  const shown = useMemo(() => {
+    const term = query.trim().toLowerCase();
+    return [...adapters].filter((agent) => !term || agent.displayName.toLowerCase().includes(term) || agent.id.includes(term)).sort((a, b) => Number(b.installed) - Number(a.installed));
+  }, [adapters, query]);
+  const current = adapters.find((agent) => agent.id === selected);
+  const name = current?.displayName ?? agentDisplayName(selected);
+  return (
+    <Menu
+      label="Escolher agente"
+      placement="top"
+      width={320}
+      anchorSelector=".chat-composer"
+      trigger={({ open, toggle, ref, menuId }) => (
+        <button ref={ref} type="button" className="chat-agent-trigger" disabled={disabled} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined} aria-label={`Agente: ${name}`} onClick={toggle}>
+          <AgentAvatar agentId={selected} size={20} />
+          <span>{name}</span>
+          <ChevronDown size={12} aria-hidden />
+        </button>
+      )}
+    >
+      {(close) => (
+        <div className="chat-agent-menu">
+          {adapters.length > 6 && <SearchInput label="Buscar agente" value={query} onValueChange={setQuery} placeholder="Buscar agente" />}
+          {shown.map((agent) => (
+            <button key={agent.id} type="button" role="menuitemradio" aria-checked={agent.id === selected} disabled={!agent.installed} className="chat-agent-option" onClick={() => { onSelect(agent.id); close(); }}>
+              <AgentAvatar agentId={agent.id} size={24} />
+              <span className="chat-agent-copy"><strong>{agent.displayName}</strong><small>{agentStatusText(agent)}</small></span>
+              {agent.id === selected && <Check size={14} aria-hidden />}
+            </button>
+          ))}
+          {shown.length === 0 && <p className="cx-menu-empty">{adapters.length === 0 ? 'Nenhum agente suportado foi detectado.' : 'Nada encontrado.'}</p>}
+          <p className="chat-agent-foot">Host: {hostLabel} · Permissão: {sandboxLabel}. Altere em Configurações › Agentes CLI.</p>
+        </div>
+      )}
+    </Menu>
+  );
+}

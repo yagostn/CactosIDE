@@ -1,0 +1,104 @@
+import { useEffect, useMemo, useState } from 'react';
+import { ChevronDown, Cloud, Monitor, Plus } from 'lucide-react';
+import type { Project, SshConnection } from '@cactos-ide/shared-types';
+import { Menu, MenuItem, MenuLabel, MenuSeparator } from '../shared/Menu';
+
+type HostSelectorProps = {
+  activeProject: Project | null;
+  sshConnections: SshConnection[];
+  onOpenSshTerminal: (connectionId: string) => void;
+  onManageSsh: () => void;
+};
+
+/** Seletor de host (local/SSH) do rodapé. Preserva a lógica anterior de ambiente. */
+export function HostSelector({ activeProject, sshConnections, onOpenSshTerminal, onManageSsh }: HostSelectorProps) {
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const remoteId = useMemo(() => activeProject?.path.match(/^ssh:\/\/([^/]+)/)?.[1] ?? null, [activeProject?.path]);
+  const activeId = selectedId ?? remoteId;
+  const active = sshConnections.find((connection) => connection.id === activeId);
+  const Icon = active ? Cloud : Monitor;
+
+  useEffect(() => setSelectedId(null), [activeProject?.path]);
+
+  return (
+    <Menu
+      label="Abrir ambiente"
+      placement="top"
+      width={268}
+      trigger={({ open, toggle, ref, menuId }) => (
+        <button
+          ref={ref}
+          type="button"
+          className="cx-host-button"
+          aria-haspopup="menu"
+          aria-expanded={open}
+          aria-controls={open ? menuId : undefined}
+          onClick={toggle}
+        >
+          <Icon size={14} aria-hidden />
+          <span className={`cx-status-dot ${active ? 'is-idle' : 'is-running'}`} aria-hidden />
+          <span className="cx-host-copy">
+            <strong>{active?.name ?? (remoteId ? 'Remote SSH' : 'Local')}</strong>
+            <small>
+              {active
+                ? `${active.username}@${active.host}`
+                : remoteId
+                  ? 'Conexão não cadastrada'
+                  : 'Nesta máquina'}
+            </small>
+          </span>
+          <ChevronDown size={14} aria-hidden />
+        </button>
+      )}
+    >
+      {(close) => (
+        <>
+          <MenuLabel>Abrir ambiente</MenuLabel>
+          <MenuItem
+            icon={<Monitor size={14} />}
+            disabled={Boolean(remoteId)}
+            role="menuitemradio"
+            checked={!activeId}
+            title={remoteId ? 'Abra um projeto local primeiro' : undefined}
+            onSelect={() => {
+              setSelectedId(null);
+              close();
+            }}
+          >
+            <strong>Local</strong>
+            <small className="cx-block">{remoteId ? 'Abra um projeto local primeiro' : 'Nesta máquina'}</small>
+          </MenuItem>
+          {sshConnections.map((connection) => (
+            <MenuItem
+              key={connection.id}
+              icon={<Cloud size={14} />}
+              role="menuitemradio"
+              checked={connection.id === activeId}
+              onSelect={() => {
+                setSelectedId(connection.id);
+                close();
+                onOpenSshTerminal(connection.id);
+              }}
+            >
+              <strong>{connection.name}</strong>
+              <small className="cx-block">
+                {connection.username}@{connection.host}:{connection.port} · abrir terminal
+              </small>
+            </MenuItem>
+          ))}
+          {sshConnections.length === 0 && <div className="cx-menu-empty">Nenhuma conexão SSH cadastrada</div>}
+          <MenuSeparator />
+          <MenuItem
+            icon={<Plus size={14} />}
+            onSelect={() => {
+              close();
+              onManageSsh();
+            }}
+          >
+            Gerenciar conexões SSH
+          </MenuItem>
+        </>
+      )}
+    </Menu>
+  );
+}

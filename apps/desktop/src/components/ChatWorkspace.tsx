@@ -1,109 +1,379 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
-import { Bot, History, Mic, Paperclip, Plus, Send, SlidersHorizontal, Square } from 'lucide-react';
+import { ArrowDown, History, Plus, RotateCcw } from 'lucide-react';
 import type { AgentAdapterInfo, AgentEvent, AgentSessionRecord, Project, Workspace } from '@cactos-ide/shared-types';
-import { detectAgents, isTauriRuntime, listAgentSessions, parseAgentEvent, resumeAgentSession, runtimeErrorMessage, startAgentSession } from '../lib/runtime';
+import {
+  detectAgents,
+  detectRemoteAgents,
+  isTauriRuntime,
+  listAgentHistory,
+  listAgentSessions,
+  parseAgentEvent,
+  readProjectFile,
+  resumeAgentSession,
+  runtimeErrorMessage,
+  selectFile,
+  startAgentSession,
+  stopAgentSession,
+} from '../lib/runtime';
+import { agentDisplayName, projectHostId } from '../lib/agent-meta';
+import { readJson, writeJson } from '../lib/safe-storage';
+import { loadPreferences } from './settings/preferences';
+import { AgentAvatar } from './chat/AgentAvatar';
+import { AgentPicker } from './chat/AgentPicker';
+import { ChatComposer, type ChatAttachment } from './chat/ChatComposer';
+import { MessageContent } from './chat/MessageContent';
+import { useVoiceCapture } from './chat/use-voice-capture';
+import { Menu } from './shared/Menu';
+import { Badge } from './ui/Controls';
 
-type ChatWorkspaceProps = { project: Project | null; workspace: Workspace | null; initialProvider?: 'codex' | 'claude' | 'gemini'; initialPrompt?: string };
+type ChatWorkspaceProps = {
+  project: Project | null;
+  workspace: Workspace | null;
+  initialProvider?: 'codex' | 'claude' | 'gemini';
+  initialPrompt?: string;
+};
 type ChatLine = { id: string; role: 'user' | 'agent' | 'system'; text: string };
 
-const AGENT_NAMES: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI' };
-const AGENT_LOGOS: Record<string, string> = { claude: '/logos/claude-ai-icon.svg', codex: '/logos/openai_dark.svg', gemini: '/logos/gemini.svg' };
-const agentName = (id: string) => AGENT_NAMES[id] ?? id;
-const agentStatusLabel = (status: string) => status === 'running' ? 'Executando' : status === 'waiting' || status === 'pending' ? 'Aguardando' : status === 'error' || status === 'failed' ? 'Erro' : status === 'ended' || status === 'stopped' ? 'Encerrado' : 'Ocioso';
+const CHAT_AGENT_KEY = 'cactos-ide.chat-agent.v1';
+const SANDBOX_LABEL = { 'read-only': 'somente leitura', 'workspace-write': 'escrita no projeto' } as const;
+const STICK_THRESHOLD = 80;
+
+const agentStatusLabel = (status: string) =>
+  status === 'running' ? 'Executando' : status === 'waiting' || status === 'pending' ? 'Aguardando' : status === 'error' || status === 'failed' ? 'Erro' : status === 'ended' || status === 'stopped' ? 'Encerrado' : 'Ocioso';
+
+const isRecord = (value: unknown): value is Record<string, string> => typeof value === 'object' && value !== null;
+const rememberedAgent = (projectId: string | undefined): string | null => (projectId ? (readJson<Record<string, string>>(CHAT_AGENT_KEY, {}, isRecord)[projectId] ?? null) : null);
+const rememberAgent = (projectId: string | undefined, agentId: string) => {
+  if (projectId) writeJson(CHAT_AGENT_KEY, { ...readJson<Record<string, string>>(CHAT_AGENT_KEY, {}, isRecord), [projectId]: agentId });
+};
 
 export function ChatWorkspace({ project, workspace, initialProvider, initialPrompt }: ChatWorkspaceProps) {
   const [sessions, setSessions] = useState<AgentSessionRecord[]>([]);
   const [adapters, setAdapters] = useState<AgentAdapterInfo[]>([]);
+  const [adaptersLoaded, setAdaptersLoaded] = useState(false);
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
-  const [provider, setProvider] = useState<'codex' | 'claude' | 'gemini'>(initialProvider ?? 'claude');
+  const [provider, setProvider] = useState<string>(() => initialProvider ?? rememberedAgent(project?.id) ?? 'claude');
   const [prompt, setPrompt] = useState(initialPrompt ?? '');
   const [linesBySession, setLinesBySession] = useState<Record<string, ChatLine[]>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [historyOpen, setHistoryOpen] = useState(false);
-  const [advancedOpen, setAdvancedOpen] = useState(false);
-  const [sandbox, setSandbox] = useState<'read-only' | 'workspace-write'>('read-only');
-  const [isRecording, setIsRecording] = useState(false);
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const [failedPrompt, setFailedPrompt] = useState<string | null>(null);
+  const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
+  const [stuck, setStuck] = useState(true);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const providerChosen = useRef(Boolean(initialProvider));
+  const voice = useVoiceCapture(prompt, setPrompt, setError);
 
   const refresh = useCallback(async () => {
-    if (!project || !isTauriRuntime) { setSessions([]); setAdapters([]); return; }
+    if (!isTauriRuntime) {
+      setSessions([]);
+      setAdapters([]);
+      return;
+    }
     try {
-      const [nextSessions, nextAdapters] = await Promise.all([listAgentSessions(project.path), detectAgents()]);
-      setSessions(nextSessions); setAdapters(nextAdapters);
-      if (!selectedSessionId && nextSessions[0]) { setSelectedSessionId(nextSessions[0].id); setProvider(nextSessions[0].agentId as 'codex' | 'claude' | 'gemini'); }
-    } catch (caught) { setError(runtimeErrorMessage(caught, 'Não foi possível carregar as sessões.')); }
-  }, [project, selectedSessionId]);
+      const [nextSessions, nextAdapters] = await Promise.all([
+        project ? listAgentSessions(project.path) : Promise.resolve([]),
+        project?.path.startsWith('ssh://') ? detectRemoteAgents(project.path) : detectAgents(project?.path),
+      ]);
+      setSessions(nextSessions);
+      setAdapters(nextAdapters);
+      setAdaptersLoaded(true);
+      if (!selectedSessionId && nextSessions[0]) {
+        setSelectedSessionId(nextSessions[0].id);
+        setProvider(nextSessions[0].agentId);
+      } else if (!selectedSessionId && !providerChosen.current) {
+        // Sem escolha prévia, usa o primeiro agente realmente instalado.
+        const installed = nextAdapters.filter((agent) => agent.installed);
+        if (installed.length && !installed.some((agent) => agent.id === provider)) setProvider(installed[0].id);
+      }
+    } catch (caught) {
+      setError(runtimeErrorMessage(caught, 'Não foi possível carregar as sessões.'));
+    }
+  }, [project, selectedSessionId, provider]);
 
-  useEffect(() => { void refresh(); }, [refresh]);
-  useEffect(() => { setSelectedSessionId(null); setLinesBySession({}); setHistoryOpen(false); }, [project?.id]);
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+  useEffect(() => {
+    setSelectedSessionId(null);
+    setLinesBySession({});
+    providerChosen.current = Boolean(initialProvider);
+    const remembered = rememberedAgent(project?.id);
+    if (remembered && !initialProvider) setProvider(remembered);
+  }, [project?.id, initialProvider]);
+  useEffect(() => {
+    if (!project || !selectedSessionId || !isTauriRuntime) return;
+    let cancelled = false;
+    void listAgentHistory(project.path, selectedSessionId)
+      .then((history) => {
+        if (cancelled) return;
+        const persisted = history
+          .filter((record) => record.content?.trim())
+          .map((record) => ({ id: `history-${record.id}`, role: record.role === 'user' ? ('user' as const) : ('agent' as const), text: record.content?.trim() ?? '' }));
+        setLinesBySession((current) => {
+          const live = current[selectedSessionId] ?? [];
+          const merged: ChatLine[] = [...persisted];
+          for (const line of live) if (!merged.some((item) => item.role === line.role && item.text === line.text)) merged.push(line);
+          return { ...current, [selectedSessionId]: merged };
+        });
+      })
+      .catch((caught) => {
+        if (!cancelled) setError(runtimeErrorMessage(caught, 'Não foi possível carregar o histórico da conversa.'));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [project, selectedSessionId]);
   useEffect(() => {
     if (!isTauriRuntime) return;
-    let disposed = false; let unlisten: (() => void) | undefined;
+    let disposed = false;
+    const cleanups: Array<() => void> = [];
     void listen<unknown>('agent-event', (event) => {
-      const parsed: AgentEvent = parseAgentEvent(event.payload); const text = parsed.content?.trim(); if (!text) return;
-      setLinesBySession((current) => ({ ...current, [parsed.sessionId]: [...(current[parsed.sessionId] ?? []), { id: `${parsed.sessionId}-${Date.now()}-${Math.random()}`, role: 'agent', text }] }));
-    }).then((cleanup) => { if (disposed) cleanup(); else unlisten = cleanup; });
-    return () => { disposed = true; unlisten?.(); };
-  }, []);
-  useEffect(() => () => { mediaRecorderRef.current?.stop(); mediaStreamRef.current?.getTracks().forEach((track) => track.stop()); }, []);
+      const parsed: AgentEvent = parseAgentEvent(event.payload);
+      const text = parsed.content?.trim();
+      if (!text) return;
+      setLinesBySession((current) => ({
+        ...current,
+        [parsed.sessionId]: [...(current[parsed.sessionId] ?? []), { id: `${parsed.sessionId}-${Date.now()}-${Math.random()}`, role: 'agent', text }],
+      }));
+    }).then((cleanup) => (disposed ? cleanup() : cleanups.push(cleanup)));
+    void listen('agent-session-exit', () => void refresh()).then((cleanup) => (disposed ? cleanup() : cleanups.push(cleanup)));
+    return () => {
+      disposed = true;
+      cleanups.forEach((cleanup) => cleanup());
+    };
+  }, [refresh]);
 
   const selectedSession = useMemo(() => sessions.find((session) => session.id === selectedSessionId) ?? null, [sessions, selectedSessionId]);
-  const chatLines = selectedSessionId ? linesBySession[selectedSessionId] ?? [] : [];
+  const chatLines = selectedSessionId ? (linesBySession[selectedSessionId] ?? []) : [];
+  const activeAgentId = selectedSession?.agentId ?? provider;
   const selectedAdapter = adapters.find((agent) => agent.id === provider);
-  const availableAdapters = adapters.filter((agent) => agent.installed);
+  const running = busy || selectedSession?.status === 'running';
+  const hostId = project ? projectHostId(project.path) : 'local';
+  const sandbox = loadPreferences().agentSandbox;
 
-  const chooseSession = (session: AgentSessionRecord) => { setSelectedSessionId(session.id); setProvider(session.agentId as 'codex' | 'claude' | 'gemini'); setHistoryOpen(false); };
-  const newConversation = () => { setSelectedSessionId(null); setPrompt(''); setError(''); setHistoryOpen(false); };
+  // Identidade de cada resposta = agente REAL da sessão (metadado persistido), nunca o selecionado agora.
+  const responder = (sessionId: string | null): string | null => {
+    if (!sessionId) return null;
+    const session = sessions.find((item) => item.id === sessionId);
+    if (session) return session.agentId;
+    return sessionId.startsWith('pending-') ? provider : null;
+  };
+  const lineAgent = responder(selectedSessionId);
 
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault(); const text = prompt.trim(); if (!text || !project || !isTauriRuntime || busy) return;
-    setBusy(true); setError(''); const tempId = selectedSessionId ?? `pending-${Date.now()}`;
-    setLinesBySession((current) => ({ ...current, [tempId]: [...(current[tempId] ?? []), { id: `user-${Date.now()}`, role: 'user', text }] })); setPrompt('');
-    try {
-      const session = selectedSession?.externalSessionId && selectedSession.status !== 'running' ? await resumeAgentSession(project.path, selectedSession.id, text, selectedSession.sandbox as 'read-only' | 'workspace-write') : await startAgentSession(project.path, provider, text, sandbox);
-      if (tempId !== session.id) setLinesBySession((current) => { const pending = current[tempId] ?? []; const rest = { ...current }; delete rest[tempId]; return { ...rest, [session.id]: [...(rest[session.id] ?? []), ...pending] }; });
-      setSelectedSessionId(session.id); setProvider(session.agentId as 'codex' | 'claude' | 'gemini'); await refresh();
-    } catch (caught) { setError(runtimeErrorMessage(caught, 'Não foi possível iniciar a sessão do agente.')); } finally { setBusy(false); }
+  useEffect(() => {
+    const node = scrollRef.current;
+    if (node && stuck) node.scrollTop = node.scrollHeight;
+  }, [chatLines.length, busy, stuck]);
+
+  const chooseSession = (session: AgentSessionRecord) => {
+    setSelectedSessionId(session.id);
+    setProvider(session.agentId);
+    setStuck(true);
+  };
+  const newConversation = () => {
+    setSelectedSessionId(null);
+    setPrompt('');
+    setError('');
+    setFailedPrompt(null);
+  };
+  const chooseAgent = (agentId: string) => {
+    providerChosen.current = true;
+    setProvider(agentId);
+    setSelectedSessionId(null);
+    setError('');
+    rememberAgent(project?.id, agentId);
   };
 
-  const startVoiceCapture = async () => {
-    if (isRecording) { mediaRecorderRef.current?.stop(); return; }
-    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') { setError('Captura de voz indisponível neste ambiente. Configure um motor de áudio compatível com a IDE.'); return; }
+  const attachFile = async () => {
+    if (!project || !isTauriRuntime) {
+      setError('Anexos exigem a janela Tauri e um projeto local selecionado.');
+      return;
+    }
+    if (project.path.startsWith('ssh://')) {
+      setError('Anexos por seletor ainda não leem arquivos remotos. Abra o arquivo no Explorer remoto e use o contexto do agente.');
+      return;
+    }
+    const selectedPath = await selectFile();
+    if (!selectedPath) return;
+    const root = project.path.replaceAll('\\', '/').replace(/\/$/, '');
+    const normalizedPath = selectedPath.replaceAll('\\', '/');
+    if (!normalizedPath.startsWith(`${root}/`)) {
+      setError('Por segurança, anexos precisam estar dentro da pasta do projeto.');
+      return;
+    }
+    const relativePath = normalizedPath.slice(root.length + 1);
     try {
-      setError(''); const stream = await navigator.mediaDevices.getUserMedia({ audio: true }); const recorder = new MediaRecorder(stream);
-      mediaStreamRef.current = stream; mediaRecorderRef.current = recorder;
-      recorder.onstop = () => { stream.getTracks().forEach((track) => track.stop()); mediaStreamRef.current = null; mediaRecorderRef.current = null; setIsRecording(false); setError('Áudio capturado localmente. Nenhum motor de transcrição está configurado nesta instalação.'); };
-      recorder.start(); setIsRecording(true);
-    } catch (caught) { setError(runtimeErrorMessage(caught, 'Não foi possível acessar o microfone.')); }
+      const file = await readProjectFile(project.path, relativePath);
+      setAttachments((current) => (current.some((attachment) => attachment.path === relativePath) ? current : [...current, { path: relativePath, content: file.content }]));
+      setError('');
+    } catch (caught) {
+      setError(runtimeErrorMessage(caught, 'Não foi possível ler o anexo como arquivo de texto.'));
+    }
   };
-  const cancelVoiceCapture = () => { const recorder = mediaRecorderRef.current; if (!recorder) return; recorder.onstop = () => { mediaStreamRef.current?.getTracks().forEach((track) => track.stop()); mediaStreamRef.current = null; mediaRecorderRef.current = null; setIsRecording(false); }; recorder.stop(); };
+
+  const send = async (text: string, files: ChatAttachment[]) => {
+    if (!project || !isTauriRuntime) return;
+    const context = files.length > 0 ? `\n\nContexto de arquivos anexados pelo usuário:\n${files.map((attachment) => `--- ${attachment.path} ---\n${attachment.content}`).join('\n')}` : '';
+    const requestText = `${text}${context}`;
+    setBusy(true);
+    setError('');
+    setFailedPrompt(null);
+    setStuck(true);
+    const tempId = selectedSessionId ?? `pending-${Date.now()}`;
+    setLinesBySession((current) => ({
+      ...current,
+      [tempId]: [...(current[tempId] ?? []), { id: `user-${Date.now()}`, role: 'user', text: files.length ? `${text}\n\nAnexos: ${files.map((attachment) => attachment.path).join(', ')}` : text }],
+    }));
+    try {
+      const session =
+        selectedSession?.externalSessionId && selectedSession.status !== 'running'
+          ? await resumeAgentSession(project.path, selectedSession.id, requestText, selectedSession.sandbox as 'read-only' | 'workspace-write')
+          : await startAgentSession(project.path, provider as 'codex' | 'claude' | 'gemini', requestText, loadPreferences().agentSandbox);
+      if (tempId !== session.id)
+        setLinesBySession((current) => {
+          const pending = current[tempId] ?? [];
+          const rest = { ...current };
+          delete rest[tempId];
+          return { ...rest, [session.id]: [...(rest[session.id] ?? []), ...pending] };
+        });
+      setSelectedSessionId(session.id);
+      setProvider(session.agentId);
+      await refresh();
+    } catch (caught) {
+      setError(runtimeErrorMessage(caught, 'Não foi possível iniciar a sessão do agente.'));
+      setFailedPrompt(text);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submit = () => {
+    const text = prompt.trim();
+    if (!text || busy) return;
+    const files = attachments;
+    setPrompt('');
+    setAttachments([]);
+    void send(text, files);
+  };
+
+  const stop = async () => {
+    if (!project || !selectedSession) return;
+    try {
+      await stopAgentSession(project.path, selectedSession.id);
+      await refresh();
+    } catch (caught) {
+      setError(runtimeErrorMessage(caught, 'Não foi possível parar o agente.'));
+    }
+  };
+
+  const disabledReason = !isTauriRuntime
+    ? 'Disponível na janela desktop'
+    : !project
+      ? 'Abra um projeto para conversar'
+      : adaptersLoaded && adapters.length === 0
+        ? 'Nenhum agente detectado neste host'
+        : adaptersLoaded && selectedAdapter && !selectedAdapter.installed
+          ? `${agentDisplayName(provider)} não está instalado neste host`
+          : null;
+  const canSend = Boolean(prompt.trim()) && !busy && Boolean(project) && isTauriRuntime && Boolean(selectedAdapter?.installed);
+
+  const onScroll = () => {
+    const node = scrollRef.current;
+    if (node) setStuck(node.scrollHeight - node.scrollTop - node.clientHeight < STICK_THRESHOLD);
+  };
 
   return (
-    <main className="cactos-chat-workspace flex h-full min-h-0 min-w-0 flex-1 overflow-hidden bg-background">
-      <section className="chat-conversation-main relative flex min-h-0 min-w-0 flex-1 flex-col">
-        <header className="relative flex h-10 shrink-0 items-center gap-2 border-b border-border px-4">
-          <div className="min-w-0"><strong className="block truncate text-[12px] font-medium">{selectedSession ? agentName(selectedSession.agentId) : agentName(provider)}</strong><span className="block truncate text-[10px] text-faint">{workspace?.name ?? 'Workspace'}{selectedAdapter?.version ? ` · ${selectedAdapter.version}` : ''}</span></div>
-          <div className="ml-auto flex items-center gap-1">
-            <button type="button" onClick={() => setHistoryOpen((open) => !open)} aria-label="Histórico de conversas" title="Histórico de conversas" className={`flex size-7 items-center justify-center rounded-md ${historyOpen ? 'bg-hover text-foreground' : 'text-muted-foreground hover:bg-hover hover:text-foreground'}`}><History className="size-3.5" /></button>
-            <button type="button" onClick={newConversation} aria-label="Nova conversa" title="Nova conversa" className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-hover hover:text-foreground"><Plus className="size-3.5" /></button>
-          </div>
-          {historyOpen && <div className="chat-history-popover absolute right-4 top-9 z-30 w-72 rounded-lg border border-border bg-surface p-2 shadow-xl"><div className="flex items-center justify-between px-2 py-1.5"><span className="text-[11px] font-medium text-foreground">Conversas recentes</span><button type="button" onClick={newConversation} className="text-[10px] text-primary hover:underline">Nova conversa</button></div><div className="max-h-64 overflow-y-auto">{sessions.length === 0 ? <p className="px-2 py-4 text-[11px] text-faint">Nenhuma conversa neste projeto.</p> : sessions.map((session) => <button key={session.id} type="button" onClick={() => chooseSession(session)} className={`mb-0.5 flex w-full items-center gap-2 rounded-md px-2 py-2 text-left hover:bg-hover ${selectedSessionId === session.id ? 'bg-hover' : ''}`}><span className={`size-1.5 shrink-0 rounded-full ${session.status === 'running' ? 'bg-ok' : session.status === 'error' ? 'bg-err' : 'bg-faint'}`} /><span className="min-w-0 flex-1 truncate text-[11px] text-foreground">{agentName(session.agentId)} · {session.id.slice(0, 6)}</span><span className="shrink-0 text-[10px] text-faint">{agentStatusLabel(session.status)}</span></button>)}</div></div>}
-        </header>
-
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-          {chatLines.length === 0 ? <div className="flex h-full flex-col items-center justify-center text-center"><div className="mb-3 flex size-10 items-center justify-center rounded-xl border border-border bg-surface"><Bot className="size-5 text-muted-foreground" /></div><h1 className="text-[18px] font-medium tracking-tight">O que vamos construir?</h1><p className="mt-1 max-w-sm text-[12px] text-muted-foreground">Converse com seus agentes de IA e desenvolva diretamente no seu projeto.</p>{!isTauriRuntime && <p className="mt-2 text-[10px] text-faint">Sessões reais ficam disponíveis na janela Cactos IDE.</p>}</div> : <div className="mx-auto flex max-w-3xl flex-col gap-4">{chatLines.map((line) => <article key={line.id} className={`flex gap-2.5 ${line.role === 'user' ? 'justify-end' : ''}`}>{line.role !== 'user' && <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md border border-border bg-surface"><Bot className="size-3.5" /></span>}<div className={`max-w-[85%] whitespace-pre-wrap rounded-xl px-3 py-2 text-[12px] leading-relaxed ${line.role === 'user' ? 'bg-hover text-foreground' : 'bg-surface text-foreground'}`}>{line.text}</div></article>)}{busy && <div className="text-[11px] text-faint">Iniciando sessão…</div>}</div>}
+    <main className="cactos-chat-workspace chat-root">
+      <header className="chat-header">
+        <AgentAvatar agentId={activeAgentId} size={22} />
+        <div className="chat-header-title">
+          <strong>{agentDisplayName(activeAgentId)}</strong>
+          <small>{workspace?.name ?? 'Workspace'}{selectedAdapter?.version ? ` · ${selectedAdapter.version}` : ''}{hostId !== 'local' ? ' · SSH' : ''}</small>
         </div>
+        {sandbox === 'workspace-write' && <Badge tone="warning" title="Novas conversas podem alterar arquivos do projeto. Mude em Configurações › Agentes CLI.">Escrita no projeto</Badge>}
+        {selectedSession && <Badge tone={selectedSession.status === 'running' ? 'success' : 'neutral'}>{agentStatusLabel(selectedSession.status)}</Badge>}
+        <span className="ds-spacer" />
+        <Menu
+          label="Histórico de conversas"
+          align="end"
+          width={300}
+          trigger={({ open, toggle, ref, menuId }) => (
+            <button ref={ref} type="button" className="chat-icon-button" aria-label="Histórico de conversas" title="Histórico de conversas" aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined} onClick={toggle}><History size={15} aria-hidden /></button>
+          )}
+        >
+          {(close) => (
+            <div className="chat-history">
+              <div className="chat-history-head"><strong>Conversas recentes</strong></div>
+              {sessions.length === 0 ? <p className="cx-menu-empty">Nenhuma conversa neste projeto.</p> : sessions.map((session) => (
+                <button key={session.id} type="button" role="menuitem" className="chat-history-item" data-selected={session.id === selectedSessionId || undefined} onClick={() => { chooseSession(session); close(); }}>
+                  <AgentAvatar agentId={session.agentId} size={20} />
+                  <span className="chat-history-copy"><strong>{agentDisplayName(session.agentId)} · {session.id.slice(0, 6)}</strong><small>{agentStatusLabel(session.status)}</small></span>
+                </button>
+              ))}
+            </div>
+          )}
+        </Menu>
+        <button type="button" className="chat-icon-button" onClick={newConversation} aria-label="Nova conversa" title="Nova conversa"><Plus size={15} aria-hidden /></button>
+      </header>
 
-        {error && <p className="mx-4 mb-2 rounded-md border border-err/40 bg-err/10 px-2 py-1.5 text-[11px] text-err">{error}</p>}
-        <form onSubmit={(event) => void submit(event)} className="chat-composer mx-auto mb-3 w-[min(100%-24px,680px)] rounded-xl border border-border bg-surface p-2 shadow-lg">
-          <div className="chat-agent-strip mb-1.5 flex min-w-0 items-center gap-1.5 overflow-x-auto"><span className="mr-1 shrink-0 text-[10px] text-faint">Agente</span>{availableAdapters.length === 0 ? <span className="text-[10px] text-faint">Nenhum agente instalado foi detectado</span> : availableAdapters.map((agent) => <button key={agent.id} type="button" onClick={() => { setProvider(agent.id as typeof provider); setSelectedSessionId(null); setError(''); }} aria-pressed={provider === agent.id && !selectedSessionId} title={`${agent.displayName}${agent.version ? ` · ${agent.version}` : ''}`} className={`flex h-6 shrink-0 items-center gap-1.5 rounded-md border px-2 text-[10px] ${provider === agent.id && !selectedSessionId ? 'border-primary/60 bg-primary/10 text-foreground' : 'border-border text-muted-foreground hover:bg-hover hover:text-foreground'}`}>{AGENT_LOGOS[agent.id] ? <img src={AGENT_LOGOS[agent.id]} alt="" className="size-3.5 object-contain" /> : <Bot className="size-3.5" />}{agent.displayName}</button>)}</div>
-          <textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void submit(event as unknown as React.FormEvent); } }} aria-label="Mensagem" placeholder="Pergunte qualquer coisa, @mencione arquivos ou / para comandos" rows={2} className="w-full resize-none bg-transparent px-1 py-1 text-[12px] leading-relaxed text-foreground outline-none placeholder:text-faint" />
-          <div className="relative flex items-center gap-1 border-t border-border pt-1.5"><button type="button" aria-label="Anexar" title="Anexar arquivo" className="flex size-7 items-center justify-center rounded-md text-faint hover:bg-hover hover:text-foreground"><Paperclip className="size-3.5" /></button><select value={sandbox} onChange={(event) => setSandbox(event.target.value as typeof sandbox)} aria-label="Permissões do agente" className="h-7 max-w-36 rounded-md border border-border bg-background px-2 text-[10px] text-muted-foreground"><option value="read-only">Somente leitura</option><option value="workspace-write">Acesso controlado</option></select><button type="button" onClick={() => setAdvancedOpen((open) => !open)} aria-label="Configurações avançadas" title="Configurações avançadas" className={`flex size-7 items-center justify-center rounded-md ${advancedOpen ? 'bg-hover text-foreground' : 'text-faint hover:bg-hover hover:text-foreground'}`}><SlidersHorizontal className="size-3.5" /></button>{advancedOpen && <div className="chat-advanced-popover absolute bottom-9 left-16 z-20 w-64 rounded-lg border border-border bg-surface p-3 text-[10px] text-muted-foreground shadow-xl"><strong className="block text-[11px] text-foreground">Configurações do agente</strong><p className="mt-2 leading-relaxed">Modelos e níveis de raciocínio são controlados pelo adaptador real e não estão expostos separadamente nesta instalação.</p><p className="mt-2 text-faint">A permissão escolhida acima é aplicada na criação da sessão.</p></div>}<button type="button" onClick={isRecording ? cancelVoiceCapture : () => void startVoiceCapture()} aria-label={isRecording ? 'Cancelar gravação' : 'Gravar mensagem'} title={isRecording ? 'Cancelar gravação' : 'Gravar mensagem'} className={`ml-auto flex size-7 items-center justify-center rounded-md ${isRecording ? 'bg-err/15 text-err' : 'text-faint hover:bg-hover hover:text-foreground'}`}>{isRecording ? <Square className="size-3" /> : <Mic className="size-3.5" />}</button><button type="submit" aria-label="Enviar" disabled={!prompt.trim() || busy || !project || !selectedAdapter?.installed} title={selectedAdapter?.installed ? 'Enviar para o agente' : 'Agente indisponível'} className="flex size-7 items-center justify-center rounded-md bg-primary text-primary-foreground disabled:opacity-35"><Send className="size-3.5" /></button></div>
-        </form>
-      </section>
+      <div className="chat-scroll" ref={scrollRef} onScroll={onScroll}>
+        {chatLines.length === 0 ? (
+          <div className="chat-empty">
+            <img src="/brand/cactos-mark-green.png" alt="Cactos" width={56} height={56} />
+            <h1>O que vamos construir?</h1>
+            <p>Converse com seus agentes de IA e desenvolva diretamente no seu projeto.</p>
+            {!isTauriRuntime && <small>Sessões reais ficam disponíveis na janela Cactos IDE.</small>}
+          </div>
+        ) : (
+          <div className="chat-thread" role="log" aria-live="polite" aria-label="Conversa">
+            {chatLines.map((line, index) => {
+              const previous = chatLines[index - 1];
+              const groupStart = line.role === 'user' || !previous || previous.role !== line.role;
+              return line.role === 'user' ? (
+                <article key={line.id} className="chat-msg chat-msg--user"><div className="chat-bubble">{line.text}</div></article>
+              ) : (
+                <article key={line.id} className="chat-msg chat-msg--agent" data-grouped={!groupStart || undefined}>
+                  <span className="chat-msg-avatar">{groupStart && <AgentAvatar agentId={lineAgent} size={26} />}</span>
+                  <div className="chat-msg-body">
+                    {groupStart && <strong className="chat-msg-author">{lineAgent ? agentDisplayName(lineAgent) : 'Agente'}</strong>}
+                    <MessageContent text={line.text} />
+                  </div>
+                </article>
+              );
+            })}
+            {running && <div className="chat-typing" role="status"><AgentAvatar agentId={lineAgent ?? provider} size={20} /><span>{agentDisplayName(lineAgent ?? provider)} está trabalhando…</span></div>}
+          </div>
+        )}
+        {!stuck && chatLines.length > 0 && (
+          <button type="button" className="chat-jump" onClick={() => { setStuck(true); }} aria-label="Ir para a mensagem mais recente"><ArrowDown size={14} aria-hidden /> Mais recentes</button>
+        )}
+      </div>
+
+      {error && (
+        <div className="chat-error" role="alert">
+          <span>{error}</span>
+          {failedPrompt && <button type="button" onClick={() => void send(failedPrompt, [])}><RotateCcw size={12} aria-hidden /> Tentar novamente</button>}
+          <button type="button" aria-label="Dispensar erro" onClick={() => { setError(''); setFailedPrompt(null); }}>×</button>
+        </div>
+      )}
+      <ChatComposer
+        value={prompt}
+        onChange={setPrompt}
+        onSubmit={submit}
+        onStop={() => void stop()}
+        onAttach={() => void attachFile()}
+        onToggleVoice={voice.toggle}
+        recording={voice.isRecording}
+        running={Boolean(selectedSession?.status === 'running')}
+        canSend={canSend}
+        disabledReason={disabledReason}
+        enterSends={loadPreferences().chatEnterSends}
+        attachments={attachments}
+        onRemoveAttachment={(path) => setAttachments((current) => current.filter((item) => item.path !== path))}
+        agentPicker={<AgentPicker adapters={adapters} selected={provider} onSelect={chooseAgent} hostLabel={hostId === 'local' ? 'local' : 'SSH'} sandboxLabel={SANDBOX_LABEL[sandbox]} />}
+      />
     </main>
   );
 }

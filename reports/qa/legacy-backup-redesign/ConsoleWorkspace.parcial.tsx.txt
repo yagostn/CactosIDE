@@ -1,0 +1,42 @@
+import { useEffect, useState } from 'react';
+import { Plus, SquareTerminal } from 'lucide-react';
+import type { Project, Workspace } from '@cactos-ide/shared-types';
+import { listTerminals } from '../lib/runtime';
+import { TerminalPane } from './TerminalPane';
+
+export function ConsoleWorkspace({ project, workspace }: { project: Project | null; workspace?: Workspace | null }) {
+  const [columns, setColumns] = useState<1 | 2 | 3>(2);
+  const [terminalCount, setTerminalCount] = useState(1);
+  const [activeTerminalIndex, setActiveTerminalIndex] = useState(0);
+  const [terminalIds, setTerminalIds] = useState<Array<string | null>>([null]);
+  const [restoringSessions, setRestoringSessions] = useState(Boolean(project));
+
+  useEffect(() => {
+    let cancelled = false;
+    setTerminalIds([]);
+    setTerminalCount(1);
+    setActiveTerminalIndex(0);
+    setRestoringSessions(Boolean(project));
+    if (!project) return () => { cancelled = true; };
+
+    void listTerminals(project.path, workspace?.id ?? null).then((records) => {
+      if (cancelled) return;
+      const runningIds = records.filter((record) => record.status === 'running').slice(0, 6).map((record) => record.id);
+      setTerminalIds(runningIds.length > 0 ? runningIds : [null]);
+      setTerminalCount(Math.max(1, runningIds.length));
+      setRestoringSessions(false);
+    }).catch(() => {
+      if (cancelled) return;
+      setTerminalIds([null]);
+      setTerminalCount(1);
+      setRestoringSessions(false);
+    });
+
+    return () => { cancelled = true; };
+  }, [project?.path, workspace?.id]);
+
+  // (JSX omitido neste backup: grade 1/2/3 colunas com abas "Terminal N", cabeçalho "Terminal"
+  //  e um <TerminalPane preferredSessionId reuseRunning={false} onSessionId /> por célula.
+  //  Substituído pelas abas de terminal do workspace central.)
+  return null;
+}

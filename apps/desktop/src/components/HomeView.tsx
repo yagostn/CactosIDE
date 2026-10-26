@@ -1,7 +1,5 @@
-import { useState } from 'react';
 import {
   ArrowRight,
-  Bot,
   Clock,
   FolderKanban,
   LayoutTemplate,
@@ -25,6 +23,7 @@ type HomeViewProps = {
   activeProject: Project | null;
   onSelectWorkspace: (workspace: Workspace, project: Project) => void;
   onOpenNewProject: () => void;
+  onOpenClone?: () => void;
   onApplyTemplate: (preset: TemplatePreset) => void;
 };
 
@@ -34,44 +33,9 @@ const TEMPLATES: Array<{ id: TemplatePreset; name: string; description: string }
   { id: 'review', name: 'Code Review', description: 'Compare mudanças com agentes.' },
   { id: 'bugfix', name: 'Correção de bugs', description: 'Isole problemas e tarefas.' },
   { id: 'tests', name: 'Testes automatizados', description: 'Organize cenários e validações.' },
-  { id: 'deploy', name: 'Deploy simulado', description: 'Acompanhe um fluxo de entrega.' },
+  { id: 'deploy', name: 'Entrega', description: 'Organize uma etapa de entrega.' },
   { id: 'multiagent', name: 'Equipe multiagente', description: 'Divida o trabalho entre agentes.' },
   { id: 'workspace_complete', name: 'Mesa completa', description: 'Agentes, navegador e tarefas.' },
-];
-
-const INITIAL_ACTIVITIES = [
-  {
-    sender: 'Claude Arquiteto',
-    recipient: 'Codex Backend',
-    message: 'Solicitei correção ao Codex.',
-    workspace: 'Desenvolvimento de API',
-    time: 'há 10 min',
-    statusDot: 'bg-faint',
-  },
-  {
-    sender: 'Gemini QA',
-    recipient: 'Codex Backend',
-    message: 'Identifiquei um teste falhando na renovação de sessão.',
-    workspace: 'Desenvolvimento de API',
-    time: 'há 11 min',
-    statusDot: 'bg-err',
-  },
-  {
-    sender: 'Codex Backend',
-    recipient: 'Claude Arquiteto',
-    message: 'Endpoints implementados. Solicitando revisão.',
-    workspace: 'Desenvolvimento de API',
-    time: 'há 13 min',
-    statusDot: 'bg-faint',
-  },
-  {
-    sender: 'Claude Arquiteto',
-    recipient: 'Todos',
-    message: 'Dividi o módulo de autenticação em três tarefas.',
-    workspace: 'Desenvolvimento de API',
-    time: 'há 14 min',
-    statusDot: 'bg-faint',
-  },
 ];
 
 export function HomeView({
@@ -80,10 +44,9 @@ export function HomeView({
   activeProject,
   onSelectWorkspace,
   onOpenNewProject,
+  onOpenClone,
   onApplyTemplate,
 }: HomeViewProps) {
-  const [activities] = useState(INITIAL_ACTIVITIES);
-
   return (
     <main className="home-view">
       <div className="home-scroll">
@@ -94,10 +57,7 @@ export function HomeView({
               <h1>Onde você quer começar?</h1>
               <p>Abra um projeto existente ou monte uma mesa de trabalho pronta para executar.</p>
             </div>
-            <button onClick={onOpenNewProject} className="home-primary-button">
-              <Plus className="size-4" />
-              Novo projeto
-            </button>
+            <div className="home-header-actions"><button onClick={onOpenClone} className="home-secondary-button"><FolderKanban className="size-3.5" /> Clonar repositório</button><button onClick={onOpenNewProject} className="home-primary-button"><Plus className="size-4" /> Novo projeto</button></div>
           </header>
 
           <div className="home-overview-grid">
@@ -119,13 +79,14 @@ export function HomeView({
                     const projWorkspaces = workspaces.filter((w) => w.projectId === proj.id);
                     return (
                       <article key={proj.id} className="home-project-card">
-                        <div className="home-project-topline"><span className="home-project-icon"><FolderKanban className="size-4" /></span><span className="home-project-name">{proj.name}</span><span className="home-local-badge">LOCAL</span></div>
+                        <div className="home-project-topline"><span className="home-project-icon"><FolderKanban className="size-4" /></span><span className="home-project-name">{proj.name}</span><span className="home-local-badge">{proj.path.startsWith('ssh://') ? 'SSH' : 'LOCAL'}</span></div>
                         <p className="home-project-path">{proj.path}</p>
-                        <div className="home-project-meta"><span><LayoutTemplate className="size-3" /> {projWorkspaces.length || 1} workspace{projWorkspaces.length === 1 ? '' : 's'}</span><span><Bot className="size-3" /> 4 agentes</span><span><Clock className="size-3" /> ativo</span></div>
+                        <div className="home-project-meta"><span><LayoutTemplate className="size-3" /> {projWorkspaces.length} workspace{projWorkspaces.length === 1 ? '' : 's'}</span><span><Clock className="size-3" /> estado local</span></div>
                         <div className="home-workspace-list">
-                          {(projWorkspaces.length > 0 ? projWorkspaces.slice(0, 3) : [{ id: 'main', projectId: proj.id, name: 'Principal', layout: 'default', createdAt: '', updatedAt: '' }]).map((workspace) => (
+                          {projWorkspaces.slice(0, 3).map((workspace) => (
                             <button key={workspace.id} onClick={() => onSelectWorkspace(workspace, proj)} className="home-workspace-button"><span className="home-status-dot" /><span>{workspace.name}</span><ArrowRight className="size-3.5" /></button>
                           ))}
+                          {projWorkspaces.length === 0 && <span className="home-project-path">Nenhum workspace criado.</span>}
                         </div>
                       </article>
                     );
@@ -136,11 +97,7 @@ export function HomeView({
 
             <section className="home-panel home-activity-panel">
               <div className="home-panel-heading"><div><span className="home-section-kicker">TIMELINE</span><h2>Atividade recente</h2></div><Clock className="home-heading-icon size-4" /></div>
-              <div className="home-activity-list">
-                {activities.map((act, index) => (
-                  <div key={index} className="home-activity-item"><span className={`home-activity-dot ${act.statusDot}`} /><div><strong>{act.sender} <span>→</span> {act.recipient}</strong><p>{act.message}</p><small>{act.workspace} · {act.time}</small></div></div>
-                ))}
-              </div>
+              <div className="home-activity-list"><div className="home-empty-state"><Clock className="size-6" /><p>A atividade aparecerá aqui após sessões reais de agentes ou operações do workspace.</p></div></div>
             </section>
           </div>
 

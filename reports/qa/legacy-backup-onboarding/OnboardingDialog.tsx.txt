@@ -1,0 +1,237 @@
+import { useMemo, useState } from 'react';
+import {
+  Check,
+  Code2,
+  FileText,
+  GitBranch,
+  MessageSquare,
+  Server,
+  SquareTerminal,
+  X,
+} from 'lucide-react';
+
+export const ONBOARDING_STORAGE_KEY = 'cactos-ide.onboarding.v1';
+
+type OnboardingDialogProps = {
+  initialStep?: number;
+  onClose: () => void;
+  onOpenSettings?: () => void;
+};
+
+const steps = [
+  {
+    title: 'Bem-vindo à Cactos IDE',
+    eyebrow: '01 · COMEÇAR',
+    description:
+      'Uma mesa local-first para organizar seu projeto, conversar com agentes e executar trabalho no ambiente escolhido.',
+  },
+  {
+    title: 'Privacidade e controle',
+    eyebrow: '02 · CONSENTIMENTO',
+    description:
+      'Código, prompts, chats, comandos e chaves não entram em telemetria. Integrações externas só recebem dados quando você autoriza uma ação específica.',
+  },
+  {
+    title: 'Sua conta Cactos',
+    eyebrow: '03 · IDENTIDADE',
+    description:
+      'A conta protege a landing e os downloads. GitHub, Trello, Notion, SSH e agentes continuam sendo conexões separadas, com permissões próprias.',
+  },
+  {
+    title: 'Configuração opcional',
+    eyebrow: '04 · IMPORTAÇÃO',
+    description:
+      'Você pode revisar configurações compatíveis do VS Code, agentes, GitHub e SSH agora ou depois. Nada será importado ou sobrescrito sem prévia e confirmação.',
+  },
+  {
+    title: 'Conheça os três modos',
+    eyebrow: '05 · WORKSPACE',
+    description:
+      'Canvas coordena o trabalho, Terminal executa processos reais e Chat mantém conversas com contexto e permissões claras.',
+  },
+] as const;
+
+export function OnboardingDialog({
+  initialStep = 0,
+  onClose,
+  onOpenSettings,
+}: OnboardingDialogProps) {
+  const [step, setStep] = useState(Math.min(Math.max(initialStep, 0), steps.length - 1));
+  const [termsAccepted, setTermsAccepted] = useState(initialStep !== 1);
+  const [privacyAccepted, setPrivacyAccepted] = useState(initialStep !== 1);
+  const current = steps[step];
+  const progress = useMemo(() => `${((step + 1) / steps.length) * 100}%`, [step]);
+
+  const persist = (nextStep: number) => {
+    localStorage.setItem(
+      ONBOARDING_STORAGE_KEY,
+      JSON.stringify({ step: nextStep, updatedAt: new Date().toISOString() }),
+    );
+    setStep(nextStep);
+  };
+  const continueStep = () => {
+    if (step === 1 && (!termsAccepted || !privacyAccepted)) return;
+    if (step === steps.length - 1) {
+      localStorage.setItem(
+        ONBOARDING_STORAGE_KEY,
+        JSON.stringify({ completed: true, completedAt: new Date().toISOString() }),
+      );
+      window.dispatchEvent(new Event('cactos-ide:onboarding-completed'));
+      onClose();
+      return;
+    }
+    persist(step + 1);
+    setTermsAccepted(true);
+    setPrivacyAccepted(true);
+  };
+
+  return (
+    <div
+      className="onboarding-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="onboarding-title"
+    >
+      <section className="onboarding-card">
+        <button
+          type="button"
+          className="onboarding-close"
+          onClick={() => {
+            persist(step);
+            onClose();
+          }}
+          aria-label="Continuar depois"
+          title="Continuar depois"
+        >
+          <X className="size-4" />
+        </button>
+        <div className="onboarding-brand">
+          <img src="/brand/cactos-mark-green.png" alt="Cactos" />
+          <span>
+            cactos <small>IDE</small>
+          </span>
+        </div>
+        <div className="onboarding-progress" aria-label={`Etapa ${step + 1} de ${steps.length}`}>
+          <span style={{ width: progress }} />
+        </div>
+        <span className="settings-eyebrow">{current.eyebrow}</span>
+        <h1 id="onboarding-title">{current.title}</h1>
+        <p className="onboarding-description">{current.description}</p>
+        {step === 0 && (
+          <div className="onboarding-hero-grid">
+            <Feature icon={Code2} label="Workspace" />
+            <Feature icon={GitBranch} label="Fluxos reais" />
+            <Feature icon={Server} label="Local ou SSH" />
+          </div>
+        )}
+        {step === 1 && (
+          <div className="onboarding-consent">
+            <label>
+              <input
+                type="checkbox"
+                checked={termsAccepted}
+                onChange={(event) => setTermsAccepted(event.target.checked)}
+              />
+              <span>
+                <strong>
+                  Li e aceito os{' '}
+                  <a href="/terms" target="_blank" rel="noreferrer">
+                    Termos de Uso
+                  </a>
+                  .
+                </strong>
+              </span>
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={privacyAccepted}
+                onChange={(event) => setPrivacyAccepted(event.target.checked)}
+              />
+              <span>
+                <strong>
+                  Li e aceito a{' '}
+                  <a href="/privacy" target="_blank" rel="noreferrer">
+                    Política de Privacidade
+                  </a>
+                  .
+                </strong>
+              </span>
+            </label>
+            <small>
+              Os aceites desta versão são salvos apenas neste dispositivo para permitir retomar o
+              onboarding.
+            </small>
+          </div>
+        )}
+        {step === 2 && (
+          <div className="onboarding-note">
+            <MessageSquare className="size-4" />
+            <span>
+              Se a autenticação estiver exigida neste build, a etapa de login aparecerá antes da
+              IDE. Em desenvolvimento local, você pode continuar offline.
+            </span>
+          </div>
+        )}
+        {step === 3 && (
+          <>
+            <div className="onboarding-note">
+              <FileText className="size-4" />
+              <span>
+                Detecte o settings.json local do VS Code, veja as chaves compatíveis e confirme a
+                aplicação. Extensões não são copiadas ou instaladas.
+              </span>
+            </div>
+            {onOpenSettings && (
+              <button
+                type="button"
+                className="onboarding-settings-link"
+                onClick={() => {
+                  onClose();
+                  onOpenSettings();
+                }}
+              >
+                Abrir configurações e revisar
+              </button>
+            )}
+          </>
+        )}
+        {step === 4 && (
+          <div className="onboarding-mode-grid">
+            <Feature icon={Code2} label="Canvas" />
+            <Feature icon={SquareTerminal} label="Terminal" />
+            <Feature icon={MessageSquare} label="Chat" />
+          </div>
+        )}
+        <div className="onboarding-footer">
+          <span>
+            {step + 1} de {steps.length}
+          </span>
+          <button
+            type="button"
+            className="primary-button"
+            onClick={continueStep}
+            disabled={step === 1 && (!termsAccepted || !privacyAccepted)}
+          >
+            {step === steps.length - 1 ? (
+              <>
+                <Check className="size-3.5" /> Entrar na IDE
+              </>
+            ) : (
+              'Continuar'
+            )}
+          </button>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function Feature({ icon: Icon, label }: { icon: typeof Code2; label: string }) {
+  return (
+    <div className="onboarding-feature">
+      <Icon className="size-4 text-primary" />
+      <span>{label}</span>
+    </div>
+  );
+}

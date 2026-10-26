@@ -1,0 +1,20 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { OnboardingDialog } from './OnboardingDialog';
+
+describe('OnboardingDialog', () => {
+  it('exige os aceites independentes de termos e privacidade', () => {
+    const onClose = vi.fn();
+    render(<OnboardingDialog initialStep={1} onClose={onClose} />);
+
+    const checkboxes = screen.getAllByRole('checkbox');
+    const continueButton = screen.getByRole('button', { name: 'Continuar' });
+    expect(checkboxes).toHaveLength(2);
+    expect(continueButton).toBeDisabled();
+
+    fireEvent.click(checkboxes[0]);
+    expect(continueButton).toBeDisabled();
+    fireEvent.click(checkboxes[1]);
+    expect(continueButton).toBeEnabled();
+  });
+});

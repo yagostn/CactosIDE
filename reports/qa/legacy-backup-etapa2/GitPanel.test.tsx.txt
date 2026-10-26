@@ -1,0 +1,68 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Project } from '@cactos-ide/shared-types';
+import { GitPanel } from './GitPanel';
+
+const git = vi.hoisted(() => ({
+  gitBranches: vi.fn(),
+  gitCheckout: vi.fn(),
+  gitCommit: vi.fn(),
+  gitCreateWorktree: vi.fn(),
+  gitDiff: vi.fn(),
+  gitFetch: vi.fn(),
+  gitHistory: vi.fn(),
+  gitPull: vi.fn(),
+  gitPush: vi.fn(),
+  gitShowFile: vi.fn(),
+  gitStage: vi.fn(),
+  gitStatus: vi.fn(),
+  gitUnstage: vi.fn(),
+  gitWorktrees: vi.fn(),
+  githubAuthStatus: vi.fn(),
+  githubCreatePullRequest: vi.fn(),
+  githubPullRequests: vi.fn(),
+  githubRepositories: vi.fn(),
+}));
+
+vi.mock('../lib/runtime', () => ({
+  ...git,
+  runtimeErrorMessage: (error: unknown, fallback: string) =>
+    typeof error === 'string' && error.trim() ? error : error instanceof Error && error.message ? error.message : fallback,
+}));
+
+const project: Project = {
+  id: 'qa-project',
+  name: 'Projeto QA',
+  path: '/tmp/cactos-qa/project with spaces',
+  createdAt: '',
+  updatedAt: '',
+};
+
+describe('GitPanel', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    git.gitStatus.mockResolvedValue({
+      branch: 'main',
+      upstream: null,
+      ahead: 0,
+      behind: 0,
+      changes: [{ path: 'arquivo QA.md', indexStatus: ' ', worktreeStatus: '?', conflicted: false }],
+    });
+    git.gitDiff.mockResolvedValue('');
+    git.gitBranches.mockResolvedValue([]);
+    git.gitWorktrees.mockResolvedValue([]);
+    git.gitHistory.mockResolvedValue([]);
+    git.githubAuthStatus.mockResolvedValue({ installed: false, authenticated: false, user: null });
+  });
+
+  it('exibe a mensagem textual real retornada pelo comando Tauri ao falhar o stage', async () => {
+    git.gitStage.mockRejectedValue('fatal: erro de stage no projeto QA');
+
+    render(<GitPanel project={project} onOpenDiff={vi.fn()} />);
+    fireEvent.click(await screen.findByTitle('Adicionar ao stage'));
+
+    await waitFor(() => {
+      expect(screen.getByText('fatal: erro de stage no projeto QA')).toBeInTheDocument();
+    });
+  });
+});

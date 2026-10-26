@@ -1,0 +1,16 @@
+{
+  "name": "@cactos-ide/api",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch src/server.mjs",
+    "start": "node src/server.mjs",
+    "check": "node --check src/server.mjs && node --check src/release-manifest.mjs && node --check src/taskhub-oauth.mjs && node --check src/oauth-profiles.mjs && node --check src/taskhub-actions.mjs && node --check src/taskhub-linear.mjs && node --check src/taskhub-jira.mjs && node --check src/taskhub-trello.mjs && node --check src/download-grants.mjs && node --check src/rate-limit.mjs",
+    "test": "node --test src/*.test.mjs",
+    "release:check": "node ../../scripts/validate-release-manifest.mjs"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

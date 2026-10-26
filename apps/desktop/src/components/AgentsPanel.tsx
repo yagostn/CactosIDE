@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { Bot, CheckCircle2, CircleOff, MessageSquare, RefreshCw, Send, Square } from 'lucide-react';
 import type { Project } from '@cactos-ide/shared-types';
-import { detectAgents, dispatchAgentMessage, getPermissionPolicy, isTauriRuntime, listAgentMessages, listAgentSessions, listApprovals, parseAgentEvent, resolveApproval, resumeAgentSession, runtimeErrorMessage, sendAgentMessage, setPermissionProfile, setPermissionScope, startAgentSession, stopAgentSession, type AgentAdapterInfo, type AgentEvent, type AgentSessionRecord, type ApprovalRecord, type MessageBusRecord, type PermissionPolicy } from '../lib/runtime';
+import { detectAgents, detectRemoteAgents, dispatchAgentMessage, getPermissionPolicy, isTauriRuntime, listAgentMessages, listAgentSessions, listApprovals, parseAgentEvent, resolveApproval, resumeAgentSession, runtimeErrorMessage, sendAgentMessage, setPermissionProfile, setPermissionScope, startAgentSession, stopAgentSession, type AgentAdapterInfo, type AgentEvent, type AgentSessionRecord, type ApprovalRecord, type MessageBusRecord, type PermissionPolicy } from '../lib/runtime';
 
 export function AgentsPanel({ project }: { project: Project | null }) {
   const [agents, setAgents] = useState<AgentAdapterInfo[]>([]);
@@ -15,6 +15,7 @@ export function AgentsPanel({ project }: { project: Project | null }) {
   const [approvalId, setApprovalId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const remoteProject = project?.path.startsWith('ssh://') ?? false;
   const [policy, setPolicy] = useState<PermissionPolicy | null>(null);
   const [approvals, setApprovals] = useState<ApprovalRecord[]>([]);
   const [messages, setMessages] = useState<MessageBusRecord[]>([]);
@@ -25,13 +26,13 @@ export function AgentsPanel({ project }: { project: Project | null }) {
     setLoading(true);
     setError('');
     try {
-      setAgents(await detectAgents());
+      setAgents(await (project?.path.startsWith('ssh://') ? detectRemoteAgents(project.path) : detectAgents(project?.path)));
     } catch (caught: unknown) {
       setError(caught instanceof Error ? caught.message : 'Não foi possível detectar os agentes.');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [project]);
 
   useEffect(() => { void refresh(); }, [refresh]);
   const refreshSessions = useCallback(async () => {
@@ -131,7 +132,8 @@ export function AgentsPanel({ project }: { project: Project | null }) {
   const writeAuthorized = Array.isArray(scopes) && scopes.includes('workspace-write');
 
   return <section className="agents-panel">
-    <div className="agents-toolbar"><span className="muted-text">Adaptadores locais</span><button className="icon-button" onClick={() => void refresh()} disabled={loading} title="Atualizar detecção" aria-label="Atualizar detecção"><RefreshCw size={14} className={loading ? 'spin' : ''} /></button></div>
+    <div className="agents-toolbar"><span className="muted-text">{remoteProject ? 'Adaptadores remotos via SSH' : 'Adaptadores locais'}</span><button className="icon-button" onClick={() => void refresh()} disabled={loading} title="Atualizar detecção" aria-label="Atualizar detecção"><RefreshCw size={14} className={loading ? 'spin' : ''} /></button></div>
+    {remoteProject && <p className="permission-help">Detecção e execução ocorrem no host remoto; prompts e arquivos permanecem no transporte SSH e não são enviados ao backend Cactos.</p>}
     {error && <p className="form-error agents-error">{error}</p>}
     <section className="permission-panel"><div className="section-label"><span>PERMISSÕES</span></div><div className="permission-row"><label htmlFor="permission-profile">Perfil</label><select id="permission-profile" value={policy?.profile ?? 'balanced'} onChange={(event) => void changeProfile(event.target.value as PermissionPolicy['profile'])}><option value="supervised">Supervisionado</option><option value="balanced">Equilibrado</option><option value="controlled">Autônomo controlado</option></select></div><label className="permission-scope"><input type="checkbox" checked={writeAuthorized} disabled={!policy || policy.profile !== 'controlled'} onChange={(event) => void changeWriteScope(event.target.checked)} /> <span>Permitir escrita no workspace</span></label><p className="permission-help">Leitura é permitida. Escrita exige aprovação ou escopo controlado explícito.</p>{approvals.filter((approval) => approval.status === 'pending').map((approval) => <div className="approval-card" key={approval.id}><strong>Aprovação pendente</strong><span>{approval.reason}</span><div><button className="secondary-button" onClick={() => void decide(approval, 'denied')}>Negar</button><button className="primary-button" onClick={() => void decide(approval, 'approved')}>Aprovar</button></div></div>)}</section>
     <form className="agent-prompt-form" onSubmit={start}><select className="agent-sandbox-select" value={agentId} onChange={(event) => { const next = event.target.value as 'codex' | 'claude' | 'gemini'; setAgentId(next); if (next === 'gemini' && sandbox === 'workspace-write') setSandbox('read-only'); setApprovalId(null); }} aria-label="Agente">{agents.filter((agent) => agent.id === 'codex' || agent.id === 'claude' || agent.id === 'gemini').map((agent) => <option value={agent.id} disabled={!agent.installed} key={agent.id}>{agent.displayName}{agent.installed ? '' : ' (indisponível)'}</option>)}</select><textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} rows={3} placeholder={`Mensagem para ${selectedAgent?.displayName ?? 'o agente'}`} aria-label={`Mensagem para ${selectedAgent?.displayName ?? 'o agente'}`} /><div><select className="agent-sandbox-select" value={sandbox} onChange={(event) => { setSandbox(event.target.value as 'read-only' | 'workspace-write'); setApprovalId(null); }} aria-label="Modo de sandbox"><option value="read-only">Somente leitura</option><option value="workspace-write" disabled={agentId === 'gemini'}>Escrita no workspace</option></select><button className="primary-button" disabled={starting || !project || !selectedAgent?.installed || !prompt.trim()}><Send size={13} />{starting ? 'Iniciando…' : 'Iniciar sessão'}</button></div></form>

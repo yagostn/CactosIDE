@@ -3,16 +3,31 @@
   "version": "0.1.0",
   "private": true,
   "description": "Cactos IDE: IDE desktop local-first para desenvolvimento de software com múltiplos agentes.",
-  "license": "MIT",
+  "license": "UNLICENSED",
   "packageManager": "pnpm@10.28.0",
   "scripts": {
     "dev": "pnpm --filter @cactos-ide/desktop dev",
     "build": "pnpm --filter @cactos-ide/desktop build",
+    "web:build": "pnpm --filter @cactos-ide/web build",
+    "api:check": "pnpm --filter @cactos-ide/api check",
+    "api:test": "pnpm --filter @cactos-ide/api test",
+    "release:check": "pnpm api:check && pnpm api:test",
+    "release:config:test": "node --test scripts/prepare-tauri-release-config.test.mjs",
+    "release:manifest:check": "node scripts/validate-release-manifest.mjs",
+    "release:updater:check": "node scripts/validate-updater-manifest.mjs",
+    "release:metadata": "node scripts/generate-release-metadata.mjs",
+    "release:metadata:merge": "node scripts/merge-release-metadata.mjs",
+    "release:tauri-config": "node scripts/prepare-tauri-release-config.mjs",
     "test": "pnpm --filter @cactos-ide/desktop test",
     "lint": "pnpm --filter @cactos-ide/desktop lint",
     "format": "prettier --write ."
   },
   "devDependencies": {
     "prettier": "^3.6.2"
+  },
+  "pnpm": {
+    "overrides": {
+      "dompurify": ">=3.4.17 <4"
+    }
   }
 }

@@ -1,0 +1,146 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import type { ComponentProps } from 'react';
+import { describe, expect, it, vi, beforeEach } from 'vitest';
+import type { Project, SshConnection, Workspace } from '@cactos-ide/shared-types';
+import type { CactosUser } from '../lib/auth-client';
+import { CactosAuthContext } from './AuthGate';
+import { Sidebar } from './Sidebar';
+
+const { listSshConnections } = vi.hoisted(() => ({
+  listSshConnections: vi.fn(async (): Promise<SshConnection[]> => []),
+}));
+vi.mock('../lib/runtime', () => ({ listSshConnections }));
+
+const project: Project = {
+  id: 'project-1',
+  name: 'Projeto Alpha',
+  path: '/tmp/alpha',
+  createdAt: '',
+  updatedAt: '',
+};
+const workspace: Workspace = {
+  id: 'workspace-1',
+  projectId: project.id,
+  name: 'Principal',
+  layout: 'default',
+  createdAt: '',
+  updatedAt: '',
+};
+
+async function renderSidebar(
+  overrides: Partial<ComponentProps<typeof Sidebar>> = {},
+  user: CactosUser | null = null,
+) {
+  const result = render(
+    <CactosAuthContext.Provider value={user}>
+      <Sidebar
+        collapsed={false}
+        onToggle={vi.fn()}
+        viewMode="canvas"
+        onGoHome={vi.fn()}
+        onOpenTasks={vi.fn()}
+        projects={[project]}
+        activeProject={project}
+        onProjectSelect={vi.fn()}
+        workspacesByProject={{ [project.id]: [workspace] }}
+        activeWorkspace={workspace}
+        onWorkspaceSelect={vi.fn()}
+        onCreateWorkspace={vi.fn()}
+        onOpenNewProject={vi.fn()}
+        onOpenCommandPalette={vi.fn()}
+        onOpenSettings={vi.fn()}
+        agentSessions={[]}
+        terminalCount={0}
+        onOpenAgents={vi.fn()}
+        onOpenTerminal={vi.fn()}
+        onOpenSshTerminal={vi.fn()}
+        onManageSsh={vi.fn()}
+        {...overrides}
+      />
+    </CactosAuthContext.Provider>,
+  );
+  await act(async () => {
+    await Promise.resolve();
+  });
+  return result;
+}
+
+describe('Sidebar', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it('expande e recolhe projetos sem remover o workspace', async () => {
+    await renderSidebar();
+
+    expect(screen.getByText('Principal')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Recolher Projeto Alpha' }));
+    expect(screen.queryByText('Principal')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Expandir Projeto Alpha' }));
+    expect(screen.getByText('Principal')).toBeInTheDocument();
+  });
+
+  it('seleciona o workspace real dentro do projeto', async () => {
+    const onWorkspaceSelect = vi.fn();
+    await renderSidebar({ onWorkspaceSelect });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir Principal' }));
+    expect(onWorkspaceSelect).toHaveBeenCalledWith(workspace, project);
+  });
+
+  it('mantém estado vazio compacto para projeto sem workspace', async () => {
+    const emptyProject = { ...project, id: 'project-empty', name: 'Projeto vazio' };
+    const onCreateWorkspace = vi.fn();
+    await renderSidebar({
+      projects: [emptyProject],
+      activeProject: emptyProject,
+      workspacesByProject: {},
+      onCreateWorkspace,
+    });
+
+    expect(screen.getByText('Sem workspace')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Criar/ }));
+    expect(onCreateWorkspace).toHaveBeenCalledWith(emptyProject);
+  });
+
+  it('lista e abre uma conexão SSH cadastrada pelo seletor de ambiente', async () => {
+    const connection = {
+      id: 'ssh-1',
+      name: 'VPS produção',
+      host: 'example.test',
+      port: 22,
+      username: 'deploy',
+      identityFile: null,
+      forwardAgent: 0,
+      createdAt: '',
+      updatedAt: '',
+    };
+    listSshConnections.mockResolvedValue([connection]);
+    const onOpenSshTerminal = vi.fn();
+    await renderSidebar({ onOpenSshTerminal });
+
+    fireEvent.click(screen.getByRole('button', { name: /Local/ }));
+    await screen.findByText('VPS produção');
+    fireEvent.click(screen.getByRole('button', { name: /VPS produção/ }));
+
+    expect(onOpenSshTerminal).toHaveBeenCalledWith('ssh-1');
+    expect(screen.getByText('deploy@example.test')).toBeInTheDocument();
+  });
+
+  it('exibe a identidade da conta autenticada sem nome ou iniciais fixos', async () => {
+    await renderSidebar(
+      {},
+      {
+        id: 'user-2',
+        name: 'Ana Costa',
+        email: 'ana@example.test',
+        role: 'user',
+        emailVerified: true,
+      },
+    );
+
+    expect(screen.getByText('Ana Costa')).toBeInTheDocument();
+    expect(screen.getByText('AC')).toBeInTheDocument();
+    expect(screen.queryByText('Yago Santana')).not.toBeInTheDocument();
+  });
+});

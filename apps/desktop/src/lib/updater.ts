@@ -1,0 +1,323 @@
+import { getBundleType, getVersion } from '@tauri-apps/api/app';
+import { invoke } from '@tauri-apps/api/core';
+import { relaunch } from '@tauri-apps/plugin-process';
+import { open } from '@tauri-apps/plugin-shell';
+import { check, type DownloadEvent, type Update } from '@tauri-apps/plugin-updater';
+import { getPlatformInfo, isTauriRuntime } from './runtime';
+
+const UPDATER_PREFERENCES_KEY = 'cactos-ide.updater.v1';
+const DEFAULT_CHECK_TIMEOUT = 15_000;
+const RETRY_DELAYS = [1_000, 3_000];
+// O build atual publica somente Stable. Manter este gate explícito impede que
+// uma preferência antiga ou manipulada faça a UI declarar um canal inexistente.
+const BETA_CHANNEL_ENABLED = false;
+
+export type UpdaterStatus = { configured: boolean; reason: string };
+export type UpdateChannel = 'stable' | 'beta';
+export type UpdatePreferences = {
+  autoCheck: boolean;
+  autoDownload: boolean;
+  installAfterConfirm: boolean;
+  askBeforeRestart: boolean;
+  notify: boolean;
+  channel: UpdateChannel;
+  lastCheckAt: string | null;
+  lastUpdatedAt: string | null;
+  dismissedVersion: string | null;
+  remindAfter: string | null;
+};
+export type UpdateCheck = {
+  configured: boolean;
+  available: boolean;
+  currentVersion: string | null;
+  version?: string;
+  date?: string;
+  notes?: string | null;
+  channel: UpdateChannel;
+  reason?: string;
+};
+export type UpdateProgress = {
+  phase: 'preparing' | 'downloading' | 'verifying' | 'ready' | 'restarting' | 'failed';
+  downloadedBytes: number;
+  contentLength: number | null;
+};
+export type AppUpdateInfo = { version: string | null; bundleType: string | null; platform: string };
+
+export function formatPlatformLabel(os: string, architecture: string): string {
+  const normalizedOs = os.toLowerCase();
+  const operatingSystem: Record<string, string> = {
+    macos: 'macOS',
+    darwin: 'macOS',
+    windows: 'Windows',
+    linux: 'Linux',
+  };
+  const cpu: Record<string, string> = {
+    aarch64:
+      normalizedOs === 'macos' || normalizedOs === 'darwin' ? 'Apple Silicon (arm64)' : 'ARM64',
+    arm64:
+      normalizedOs === 'macos' || normalizedOs === 'darwin' ? 'Apple Silicon (arm64)' : 'ARM64',
+    x86_64: normalizedOs === 'macos' || normalizedOs === 'darwin' ? 'Intel (x86_64)' : 'x86_64',
+    x86: 'x86',
+  };
+  const osLabel = operatingSystem[normalizedOs] ?? os;
+  const architectureLabel = cpu[architecture.toLowerCase()] ?? architecture;
+  return architectureLabel && architectureLabel !== 'unknown'
+    ? `${osLabel} · ${architectureLabel}`
+    : osLabel;
+}
+
+const DEFAULT_PREFERENCES: UpdatePreferences = {
+  autoCheck: true,
+  autoDownload: false,
+  installAfterConfirm: true,
+  askBeforeRestart: true,
+  notify: true,
+  channel: 'stable',
+  lastCheckAt: null,
+  lastUpdatedAt: null,
+  dismissedVersion: null,
+  remindAfter: null,
+};
+
+let pendingUpdate: Update | null = null;
+
+export function defaultUpdatePreferences(): UpdatePreferences {
+  return { ...DEFAULT_PREFERENCES };
+}
+
+export function readUpdatePreferences(): UpdatePreferences {
+  try {
+    const raw = localStorage.getItem(UPDATER_PREFERENCES_KEY);
+    if (!raw) return defaultUpdatePreferences();
+    const saved = JSON.parse(raw) as Partial<UpdatePreferences>;
+    return {
+      ...DEFAULT_PREFERENCES,
+      ...saved,
+      autoCheck: saved.autoCheck !== false,
+      autoDownload: saved.autoDownload === true,
+      installAfterConfirm: saved.installAfterConfirm !== false,
+      askBeforeRestart: saved.askBeforeRestart !== false,
+      notify: saved.notify !== false,
+      channel: BETA_CHANNEL_ENABLED && saved.channel === 'beta' ? 'beta' : 'stable',
+      lastCheckAt: typeof saved.lastCheckAt === 'string' ? saved.lastCheckAt : null,
+      lastUpdatedAt: typeof saved.lastUpdatedAt === 'string' ? saved.lastUpdatedAt : null,
+      dismissedVersion: typeof saved.dismissedVersion === 'string' ? saved.dismissedVersion : null,
+      remindAfter: typeof saved.remindAfter === 'string' ? saved.remindAfter : null,
+    };
+  } catch {
+    return defaultUpdatePreferences();
+  }
+}
+
+export function writeUpdatePreferences(preferences: UpdatePreferences): void {
+  localStorage.setItem(UPDATER_PREFERENCES_KEY, JSON.stringify(preferences));
+}
+export function updateUpdatePreferences(patch: Partial<UpdatePreferences>): UpdatePreferences {
+  const next = { ...readUpdatePreferences(), ...patch };
+  writeUpdatePreferences(next);
+  return next;
+}
+
+/** Compara versões semver e impede downgrade acidental. */
+export function compareVersions(left: string, right: string): number {
+  const parse = (value: string): { numbers: number[]; prerelease: string[] } | null => {
+    const match = value
+      .trim()
+      .replace(/^v/i, '')
+      .match(/^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/);
+    return match
+      ? {
+          numbers: [Number(match[1]), Number(match[2]), Number(match[3])],
+          prerelease: match[4]?.split('.') ?? [],
+        }
+      : null;
+  };
+  const a = parse(left);
+  const b = parse(right);
+  if (!a || !b) return left === right ? 0 : left < right ? -1 : 1;
+  for (let index = 0; index < 3; index += 1)
+    if (a.numbers[index] !== b.numbers[index]) return a.numbers[index] < b.numbers[index] ? -1 : 1;
+  if (a.prerelease.length === 0 && b.prerelease.length > 0) return 1;
+  if (a.prerelease.length > 0 && b.prerelease.length === 0) return -1;
+  for (let index = 0; index < Math.max(a.prerelease.length, b.prerelease.length); index += 1) {
+    const leftPart = a.prerelease[index];
+    const rightPart = b.prerelease[index];
+    if (leftPart === undefined) return -1;
+    if (rightPart === undefined) return 1;
+    if (leftPart === rightPart) continue;
+    const leftNumber = /^\d+$/.test(leftPart) ? Number(leftPart) : null;
+    const rightNumber = /^\d+$/.test(rightPart) ? Number(rightPart) : null;
+    if (leftNumber !== null && rightNumber !== null) return leftNumber < rightNumber ? -1 : 1;
+    if (leftNumber !== null) return -1;
+    if (rightNumber !== null) return 1;
+    return leftPart < rightPart ? -1 : 1;
+  }
+  return 0;
+}
+
+export function sanitizeReleaseNotes(notes: string | null | undefined): string | null {
+  if (!notes) return null;
+  const text = notes
+    .replace(/<[^>]*>/g, '')
+    .replaceAll('\0', '')
+    .trim();
+  return text ? text.slice(0, 20_000) : null;
+}
+
+export async function getUpdaterStatus(): Promise<UpdaterStatus> {
+  if (!isTauriRuntime) return { configured: false, reason: 'janela_tauri_necessaria' };
+  return invoke<UpdaterStatus>('updater_status');
+}
+
+export async function getAppUpdateInfo(): Promise<AppUpdateInfo> {
+  const platformInfo = await getPlatformInfo();
+  if (!isTauriRuntime)
+    return {
+      version: null,
+      bundleType: null,
+      platform: formatPlatformLabel(platformInfo.os, platformInfo.architecture),
+    };
+  const [version, bundleType] = await Promise.all([getVersion(), getBundleType()]);
+  return {
+    version,
+    bundleType: bundleType ?? null,
+    platform: formatPlatformLabel(platformInfo.os, platformInfo.architecture),
+  };
+}
+
+export function getManualDownloadUrl(): string | null {
+  const configured = String(import.meta.env.VITE_CACTOS_RELEASES_URL ?? '').trim();
+  if (!configured) return null;
+  try {
+    return new URL(configured).protocol === 'https:' ? configured : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function openManualDownloadPage(): Promise<void> {
+  const url = getManualDownloadUrl();
+  if (!url) throw new Error('Página de downloads não configurada neste build.');
+  await open(url);
+}
+
+function isDismissed(version: string, preferences: UpdatePreferences): boolean {
+  return (
+    preferences.dismissedVersion === version &&
+    Boolean(preferences.remindAfter) &&
+    new Date(preferences.remindAfter as string).getTime() > Date.now()
+  );
+}
+
+export async function checkForUpdates(
+  options: { timeout?: number; ignoreDismissed?: boolean } = {},
+): Promise<UpdateCheck> {
+  const preferences = readUpdatePreferences();
+  const status = await getUpdaterStatus();
+  const info = await getAppUpdateInfo();
+  const base = {
+    configured: status.configured,
+    currentVersion: info.version,
+    channel: preferences.channel,
+  };
+  if (!status.configured) return { ...base, available: false, reason: status.reason };
+  const update = await check({ timeout: options.timeout ?? DEFAULT_CHECK_TIMEOUT });
+  updateUpdatePreferences({ lastCheckAt: new Date().toISOString() });
+  if (!update) {
+    if (pendingUpdate) await pendingUpdate.close().catch(() => undefined);
+    pendingUpdate = null;
+    return { ...base, available: false };
+  }
+  if (info.version && compareVersions(update.version, info.version) <= 0) {
+    await update.close().catch(() => undefined);
+    pendingUpdate = null;
+    return { ...base, available: false, reason: 'versao_remota_nao_superior' };
+  }
+  if (pendingUpdate && pendingUpdate !== update) await pendingUpdate.close().catch(() => undefined);
+  pendingUpdate = update;
+  const result: UpdateCheck = {
+    ...base,
+    available: !(!options.ignoreDismissed && isDismissed(update.version, preferences)),
+    version: update.version,
+    date: update.date,
+    notes: sanitizeReleaseNotes(update.body),
+  };
+  if (!result.available) result.reason = 'adiada_pelo_usuario';
+  return result;
+}
+
+export async function checkForUpdatesWithRetry(): Promise<UpdateCheck> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= RETRY_DELAYS.length; attempt += 1) {
+    try {
+      return await checkForUpdates();
+    } catch (error) {
+      lastError = error;
+      const delay = RETRY_DELAYS[attempt];
+      if (delay === undefined) break;
+      await new Promise((resolve) => window.setTimeout(resolve, delay));
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error('Falha ao consultar atualizações.');
+}
+
+export function dismissUpdate(version: string): void {
+  updateUpdatePreferences({
+    dismissedVersion: version,
+    remindAfter: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+  });
+}
+export function clearDismissedUpdate(): void {
+  updateUpdatePreferences({ dismissedVersion: null, remindAfter: null });
+}
+
+export async function installAvailableUpdate(
+  onProgress?: (progress: UpdateProgress) => void,
+  options: { restart?: boolean; beforeRestart?: () => Promise<boolean> } = {},
+): Promise<void> {
+  const status = await getUpdaterStatus();
+  if (!status.configured)
+    throw new Error('Updater assinado ainda não foi configurado neste build.');
+  if (!pendingUpdate) {
+    const result = await checkForUpdates({ ignoreDismissed: true });
+    if (!result.available || !pendingUpdate) throw new Error('Nenhuma atualização disponível.');
+  }
+  let downloadedBytes = 0;
+  let contentLength: number | null = null;
+  onProgress?.({ phase: 'preparing', downloadedBytes, contentLength });
+  const eventHandler = (event: DownloadEvent) => {
+    if (event.event === 'Started') {
+      downloadedBytes = 0;
+      contentLength = event.data.contentLength ?? null;
+      onProgress?.({ phase: 'downloading', downloadedBytes, contentLength });
+    } else if (event.event === 'Progress') {
+      downloadedBytes += event.data.chunkLength;
+      onProgress?.({ phase: 'downloading', downloadedBytes, contentLength });
+    } else onProgress?.({ phase: 'verifying', downloadedBytes, contentLength });
+  };
+  await pendingUpdate.downloadAndInstall(eventHandler, {
+    timeout: 120_000,
+    restartAfterInstall: false,
+  });
+  onProgress?.({ phase: 'ready', downloadedBytes, contentLength });
+  await pendingUpdate.close().catch(() => undefined);
+  pendingUpdate = null;
+  updateUpdatePreferences({
+    lastUpdatedAt: new Date().toISOString(),
+    dismissedVersion: null,
+    remindAfter: null,
+  });
+  if (options.restart !== false) {
+    if (options.beforeRestart && !(await options.beforeRestart())) return;
+    onProgress?.({ phase: 'restarting', downloadedBytes, contentLength });
+    // `restartAfterInstall: false` é intencional para permitir a confirmação do
+    // usuário. Depois que o pacote assinado foi instalado, o reinício explícito
+    // precisa ocorrer também no Windows; caso contrário o instalador termina,
+    // mas a instância antiga continua aberta e a atualização fica incompleta.
+    await relaunch();
+  }
+}
+
+export async function relaunchInstalledUpdate(): Promise<void> {
+  await relaunch();
+}

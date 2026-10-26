@@ -14,3 +14,25 @@ export function readStoredPreferences(): string | null {
 
   return null;
 }
+
+export function isTelemetryConsentEnabled(): boolean {
+  try {
+    const stored = readStoredPreferences();
+    if (!stored) return false;
+    const preferences = JSON.parse(stored) as { telemetryConsent?: unknown };
+    return preferences.telemetryConsent === true;
+  } catch {
+    return false;
+  }
+}
+
+/** Preferência de privacidade: buscar avatar público do owner GitHub (padrão: ligado). */
+export function isGithubAvatarEnabled(): boolean {
+  try {
+    const stored = readStoredPreferences();
+    if (!stored) return true;
+    return (JSON.parse(stored) as { githubAvatars?: unknown }).githubAvatars !== false;
+  } catch {
+    return true;
+  }
+}

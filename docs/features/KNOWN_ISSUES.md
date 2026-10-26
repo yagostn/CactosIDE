@@ -1,5 +1,12 @@
 # Problemas conhecidos
 
 - O fallback no navegador permite desenvolvimento visual, mas não executa comandos Tauri.
-- A política CSP está temporariamente nula para a fundação; deve ser endurecida antes de distribuição.
 - O empacotamento DMG depende de um dispositivo de imagem funcional no macOS; o build do `.app` continua disponível.
+- A validação ponta a ponta em Windows/Linux, OAuth externo, VPS real, assinatura/notarização e updater assinado ainda depende dos ambientes e credenciais do mantenedor; o workflow macOS agora falha fechado sem os secrets Apple e valida código/Gatekeeper/stapling quando executado. A matriz detalhada está em `reports/audits/TEST_RESULTS.md`.
+- A sessão desktop é persistida no cofre nativo do sistema quando disponível. Se o Keychain/Credential Manager/Secret Service estiver bloqueado ou indisponível, o app mantém o token somente em memória e informa que a sessão terminará ao fechar. A API renova a janela ociosa para até 30 dias via heartbeat e exige nova autenticação após o limite absoluto de 90 dias. A validação real do cofre ainda depende de E2E por sistema operacional; após reiniciar, o cliente precisa alcançar a API para validar a sessão persistida.
+- Builds locais não têm endpoint/chave pública do updater e, portanto, mostram o recurso como indisponível. O updater só funciona em artefatos assinados produzidos pelo workflow manual; a instalação ainda precisa ser validada em macOS, Windows e Linux com uma versão anterior real.
+- Todo bundle compilado exige a conta Cactos, inclusive `--mode development/qa` e independentemente de `VITE_REQUIRE_CACTOS_AUTH`; o bypass local existe apenas no servidor Vite (`dev`). Sem `VITE_CACTOS_API_URL`, o AuthGate mostra erro de configuração em vez de liberar o bundle.
+- O canal beta permanece indisponível por decisão explícita: a preferência local é normalizada para Stable até que exista manifesto, endpoint e política de publicação beta reais.
+- O download automático permanece desabilitado. A instalação in-app exige confirmação e bloqueia quando há arquivos não salvos, processos, terminais, agentes, workflows ou SSH ativos; PTY e sessões remotas não são retomados automaticamente depois do reinício.
+- A transcrição de voz depende da API de reconhecimento exposta pelo WebView/sistema. Quando ela não existe, a Cactos não promete transcrição: o usuário recebe diagnóstico e, se o gravador estiver disponível, o áudio permanece local e é descartado sem envio ao backend.
+- A telemetria de adoção/saúde do desktop é opt-in e começa desativada. Sem consentimento, ou sem sessão/API configurada, o console administrativo não recebe eventos de abertura, uso ativo ou conclusão do onboarding; isso é intencional para preservar privacidade.

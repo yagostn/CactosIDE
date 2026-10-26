@@ -1,0 +1,245 @@
+import { useEffect, useMemo, useState } from 'react';
+import { X, ChevronDown, ChevronRight, Copy, FolderOpen, GitBranchPlus, LayoutGrid, MoreHorizontal, Plus } from 'lucide-react';
+import type { AgentSessionRecord, Project, SshConnection, Workspace } from '@cactos-ide/shared-types';
+import { agentStatusKind, filterWorktrees, groupWorktrees, sortWorktrees, type WorkspaceOptions, type WorktreeItem } from '../../lib/workspace-options';
+import { projectHostId, samePath } from '../../lib/agent-meta';
+import { readJson, writeJson } from '../../lib/safe-storage';
+import { EmptyState } from '../shared/EmptyState';
+import { IconButton } from '../shared/IconButton';
+import { Menu, MenuItem } from '../shared/Menu';
+import { OwnerAvatar } from './OwnerAvatar';
+import { ProjectCard } from './ProjectCard';
+import type { ProjectGitInfo } from './use-project-worktrees';
+
+const AGENT_RANK = ['running', 'waiting', 'error', 'idle'] as const;
+const EXPANDED_KEY = 'cactos-ide:sidebar-expanded-projects';
+
+type ProjectTreeProps = {
+  projects: Project[];
+  activeProject: Project | null;
+  workspacesByProject: Record<string, Workspace[]>;
+  activeWorkspace: Workspace | null;
+  gitInfo: Record<string, ProjectGitInfo>;
+  agentSessions: AgentSessionRecord[];
+  sshConnections: SshConnection[];
+  options: WorkspaceOptions;
+  onProjectSelect: (project: Project) => void;
+  onWorkspaceSelect: (workspace: Workspace, project: Project) => void;
+  onCreateWorkspace: (project: Project) => void;
+  onCreateWorktree: (project: Project) => void;
+  onOpenWorktreeTerminal: (project: Project, path: string) => void;
+  onOpenWorktreeAsProject: (project: Project, item: WorktreeItem) => void;
+  onOpenAgents?: () => void;
+  onCloseProject?: (project: Project) => void;
+  onCopyPath: (path: string) => void;
+};
+
+const isStringArray = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === 'string');
+
+export function orderProjects(projects: Project[], order: WorkspaceOptions['projectOrder']): Project[] {
+  if (order === 'name') return [...projects].sort((a, b) => a.name.localeCompare(b.name));
+  if (order === 'recent') return [...projects].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+  return projects;
+}
+
+export function ProjectTree(props: ProjectTreeProps) {
+  const {
+    projects, activeProject, workspacesByProject, activeWorkspace, gitInfo, agentSessions,
+    sshConnections, options, onProjectSelect, onWorkspaceSelect, onCreateWorkspace,
+    onCreateWorktree, onOpenWorktreeTerminal, onOpenWorktreeAsProject, onOpenAgents, onCloseProject, onCopyPath,
+  } = props;
+  const [expanded, setExpanded] = useState<Set<string>>(
+    () => new Set(readJson<string[]>(EXPANDED_KEY, [], isStringArray)),
+  );
+
+  useEffect(() => writeJson(EXPANDED_KEY, [...expanded]), [expanded]);
+  useEffect(() => {
+    if (activeProject)
+      setExpanded((current) => (current.has(activeProject.id) ? current : new Set([...current, activeProject.id])));
+  }, [activeProject]);
+
+  const hostName = (hostId: string) =>
+    hostId === 'local' ? 'Local' : `SSH · ${sshConnections.find((connection) => connection.id === hostId)?.name ?? 'host'}`;
+
+  const ordered = useMemo(() => orderProjects(projects, options.projectOrder), [projects, options.projectOrder]);
+
+  const itemsByProject = useMemo(() => {
+    const result = new Map<string, WorktreeItem[]>();
+    for (const project of ordered) {
+      const info = gitInfo[project.id];
+      const hostId = projectHostId(project.path);
+      const sessions = project.id === activeProject?.id ? agentSessions : [];
+      const items: WorktreeItem[] = (info?.worktrees ?? [])
+        .filter((worktree) => !worktree.bare)
+        .map((worktree, index) => {
+          const own = sessions.filter((session) => samePath(session.cwd, worktree.path));
+          const status = AGENT_RANK.find((kind) => own.some((session) => agentStatusKind(session.status) === kind)) ?? 'none';
+          const recentAt = own.reduce((max, session) => Math.max(max, Date.parse(session.startedAt) || 0), 0);
+          return {
+            key: `${project.id}:${worktree.path}`,
+            projectId: project.id,
+            path: worktree.path,
+            branch: worktree.branch?.replace(/^refs\/heads\//, '') ?? null,
+            primary: index === 0,
+            detached: worktree.branch === null,
+            hostId,
+            status,
+            recentAt,
+          };
+        });
+      result.set(project.id, items);
+    }
+    return result;
+  }, [ordered, gitInfo, agentSessions, activeProject?.id]);
+
+  const visibleProjects = ordered.filter((project) => !options.projectIds || options.projectIds.includes(project.id));
+  const projectName = (id: string) => projects.find((project) => project.id === id)?.name ?? 'Projeto';
+
+  const toggle = (id: string) =>
+    setExpanded((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  const renderCard = (project: Project, item: WorktreeItem, withProjectName: boolean) => (
+    <ProjectCard
+      key={item.key}
+      item={item}
+      hostLabel={hostName(item.hostId)}
+      projectName={withProjectName ? project.name : undefined}
+      sessions={project.id === activeProject?.id ? agentSessions.filter((session) => samePath(session.cwd, item.path)) : []}
+      layout={options.layout}
+      properties={options.properties}
+      active={project.id === activeProject?.id && item.primary}
+      onOpen={() => onProjectSelect(project)}
+      onOpenTerminal={() => onOpenWorktreeTerminal(project, item.path)}
+      onOpenAsProject={item.primary ? undefined : () => onOpenWorktreeAsProject(project, item)}
+      onOpenAgents={onOpenAgents}
+      onCopyPath={() => onCopyPath(item.path)}
+    />
+  );
+
+  if (projects.length === 0)
+    return <EmptyState icon={<FolderOpen size={18} />} title="Nenhum projeto" description="Adicione uma pasta, clone um repositório ou crie um projeto." />;
+
+  if (options.groupBy !== 'project') {
+    const all = visibleProjects.flatMap((project) =>
+      filterWorktrees(itemsByProject.get(project.id) ?? [], options).map((item) => ({ project, item })),
+    );
+    const sorted = sortWorktrees(all.map(({ item }) => item), options.sortBy);
+    const groups = groupWorktrees(sorted, options.groupBy, projectName);
+    if (sorted.length === 0)
+      return <EmptyState title="Nenhum worktree corresponde aos filtros" description="Ajuste os filtros em Opções do espaço de trabalho." />;
+    return (
+      <div className="cx-tree" role="tree" aria-label="Worktrees">
+        {groups.map((group) => (
+          <div key={group.key} className="cx-group">
+            {group.label && <div className="cx-group-label">{group.label}<span>{group.items.length}</span></div>}
+            {group.items.map((item) => {
+              const project = projects.find((candidate) => candidate.id === item.projectId)!;
+              return renderCard(project, item, true);
+            })}
+          </div>
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <div className="cx-tree" role="tree" aria-label="Projetos">
+      {visibleProjects.map((project) => {
+        const info = gitInfo[project.id];
+        const isOpen = expanded.has(project.id);
+        const items = sortWorktrees(filterWorktrees(itemsByProject.get(project.id) ?? [], options), options.sortBy);
+        const total = itemsByProject.get(project.id)?.length ?? 0;
+        const canvases = workspacesByProject[project.id] ?? [];
+        return (
+          <div key={project.id} className="cx-project" data-active={project.id === activeProject?.id || undefined}>
+            <div className="cx-project-row">
+              <button
+                type="button"
+                className="cx-project-toggle"
+                aria-expanded={isOpen}
+                aria-label={isOpen ? `Recolher ${project.name}` : `Expandir ${project.name}`}
+                onClick={() => toggle(project.id)}
+              >
+                {isOpen ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
+              </button>
+              <button type="button" className="cx-project-name" title={project.path} onClick={() => onProjectSelect(project)}>
+                {options.properties.includes('avatar') ? (
+                  <OwnerAvatar owner={info?.remote?.owner ?? null} fallbackLabel={project.name} />
+                ) : null}
+                <span className="cx-truncate">{project.name}</span>
+                {info?.remote && <span className="cx-muted cx-truncate">{info.remote.owner}/{info.remote.repo}</span>}
+              </button>
+              <IconButton label={`Novo worktree em ${project.name}`} size="sm" onClick={() => onCreateWorktree(project)}>
+                <GitBranchPlus size={14} aria-hidden />
+              </IconButton>
+              <Menu
+                label={`Ações de ${project.name}`}
+                align="end"
+                width={210}
+                trigger={({ open, toggle: toggleMenu, ref, menuId }) => (
+                  <IconButton ref={ref} label={`Ações de ${project.name}`} size="sm" aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined} onClick={toggleMenu}>
+                    <MoreHorizontal size={14} aria-hidden />
+                  </IconButton>
+                )}
+              >
+                {(close) => (
+                  <>
+                    <MenuItem icon={<FolderOpen size={14} />} onSelect={() => { close(); onProjectSelect(project); }}>Abrir projeto</MenuItem>
+                    <MenuItem icon={<LayoutGrid size={14} />} onSelect={() => { close(); onCreateWorkspace(project); }}>Novo canvas</MenuItem>
+                    <MenuItem icon={<Copy size={14} />} onSelect={() => { close(); onCopyPath(project.path); }}>Copiar caminho</MenuItem>
+                    {onCloseProject && <MenuItem icon={<X size={14} />} onSelect={() => { close(); onCloseProject(project); }}>Fechar projeto (voltar à Home)</MenuItem>}
+                  </>
+                )}
+              </Menu>
+            </div>
+            {isOpen && (
+              <div className="cx-project-children" role="group">
+                {info?.loading && total === 0 && <div className="cx-muted cx-pad">Carregando worktrees…</div>}
+                {!info?.loading && info?.error && (
+                  <div className="cx-muted cx-pad" title={info.error}>Git indisponível neste projeto</div>
+                )}
+                {items.map((item) => renderCard(project, item, false))}
+                {total > 0 && items.length === 0 && (
+                  <div className="cx-muted cx-pad">{total} worktree{total === 1 ? '' : 's'} oculto{total === 1 ? '' : 's'} pelos filtros</div>
+                )}
+                {canvases.length > 0 && (
+                  <div className="cx-canvas-list">
+                    <div className="cx-group-label">Canvas<span>{canvases.length}</span></div>
+                    {canvases.map((workspace) => (
+                      <button
+                        key={workspace.id}
+                        type="button"
+                        className="cx-canvas-row"
+                        aria-current={project.id === activeProject?.id && workspace.id === activeWorkspace?.id ? 'true' : undefined}
+                        aria-label={`Abrir ${workspace.name}`}
+                        title={`Abrir ${workspace.name}`}
+                        onClick={() => onWorkspaceSelect(workspace, project)}
+                      >
+                        <LayoutGrid size={13} aria-hidden />
+                        <span className="cx-truncate">{workspace.name}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {canvases.length === 0 && (
+                  <button type="button" className="cx-inline-action" onClick={() => onCreateWorkspace(project)}>
+                    <Plus size={12} aria-hidden /> Criar canvas
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })}
+      {visibleProjects.length === 0 && (
+        <EmptyState title="Nenhum projeto corresponde aos filtros" description="Ajuste os filtros em Opções do espaço de trabalho." />
+      )}
+    </div>
+  );
+}

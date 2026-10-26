@@ -1,0 +1,163 @@
+/* Painel direito (Arquivos, Git, Processos), abas centrais de ferramentas e blocos compartilhados da etapa 2. */
+
+/* ───────── abas do painel direito ───────── */
+.cx-righttabs { display: flex; align-items: center; gap: 2px; flex: 1 1 auto; min-width: 0; height: 100%; }
+.cx-righttab { position: relative; display: grid; place-items: center; width: 34px; height: calc(var(--titlebar-height) - 8px); color: var(--text-muted); background: transparent; border: 0; border-radius: var(--radius-md); cursor: pointer; }
+.cx-righttab:hover { color: var(--text-primary); background: var(--surface-hover); }
+.cx-righttab[data-active='true'] { color: var(--text-primary); background: var(--surface-selected); }
+.cx-righttab[data-active='true']::after { content: ''; position: absolute; left: 8px; right: 8px; bottom: -5px; height: 2px; background: var(--cactos-green); border-radius: 2px; }
+.cx-righttab-badge { position: absolute; top: 2px; right: 2px; min-width: 14px; padding: 0 3px; font-size: 11px; line-height: 14px; color: var(--cactos-on-green); background: var(--cactos-green); border-radius: 7px; }
+
+.cx-right-body { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; min-width: 0; }
+.cx-rightpanel-page { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; min-width: 0; }
+.cx-rightpanel-page[hidden] { display: none !important; }
+.cx-tool-tab { height: 100%; overflow: auto; background: var(--surface-editor); }
+
+/* ───────── cabeçalhos e utilitários ───────── */
+.cx-section-title { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; color: var(--text-faint); }
+.cx-grow { flex: 1 1 0; }
+.cx-wrap { overflow-wrap: anywhere; word-break: break-word; }
+.cx-textarea { height: auto; padding: 8px 10px; line-height: 1.5; resize: vertical; font-family: inherit; }
+.cx-select--tiny { height: 22px; min-width: 0; font-size: 11px; padding: 0 4px; }
+.cx-search-input--compact { height: 28px; margin: 0 10px 6px; padding: 0 8px; font-size: 12px; }
+.cx-search-input--compact input { font-size: 12px; }
+.cx-search-toggles { display: inline-flex; gap: 1px; }
+.cx-search-toggles button, .cx-clear { display: grid; place-items: center; width: 20px; height: 20px; color: var(--text-faint); background: transparent; border: 1px solid transparent; border-radius: var(--radius-sm); cursor: pointer; }
+.cx-search-toggles button:hover, .cx-clear:hover { color: var(--text-primary); background: var(--surface-hover); }
+.cx-search-toggles button[aria-pressed='true'] { color: var(--cactos-green); background: var(--cactos-green-soft); border-color: var(--cactos-green-border); }
+.cx-kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; font-size: 12px; }
+.cx-kv dt { color: var(--text-faint); }
+.cx-kv dd { margin: 0; min-width: 0; }
+.cx-toolbar-sep { width: 1px; height: 16px; margin: 0 4px; background: var(--border-subtle); }
+.cx-virtual { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; }
+
+/* ───────── arquivos ───────── */
+.cx-files { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; min-width: 0; }
+.cx-files-header { display: flex; flex-direction: column; gap: 6px; padding: 8px 0 0; border-bottom: 1px solid var(--border-subtle); }
+.cx-files-title { display: flex; align-items: center; gap: 2px; padding: 0 10px 0 14px; font-size: 13px; font-weight: 600; }
+.cx-files-header .cx-segmented { margin: 0 10px; }
+.cx-files-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.cx-files-body > .cx-search-results-pane { overflow-y: auto; }
+.cx-files-footer { flex: 0 0 auto; padding: 4px 12px; font-size: 11px; color: var(--text-faint); border-top: 1px solid var(--border-subtle); }
+.cx-files-footer abbr { margin-left: 4px; text-decoration: none; cursor: help; }
+.cx-tree .cx-virtual-row { display: block; }
+.cx-tree-row { position: relative; display: flex; align-items: center; gap: 5px; height: 24px; padding-right: 8px; font-size: 12px; color: var(--text-primary); cursor: pointer; user-select: none; }
+.cx-tree-row:hover { background: var(--surface-hover); }
+.cx-tree-row[data-selected='true'] { background: var(--surface-selected); }
+.cx-tree-row[data-selected='true']:focus-visible { outline-offset: -2px; }
+.cx-tree-row[data-ignored='true'] { opacity: 0.5; }
+.cx-guide { flex: 0 0 14px; align-self: stretch; margin-left: 0; border-left: 1px solid var(--border-subtle); }
+.cx-guide:first-child { margin-left: 8px; }
+.cx-tree-chevron { display: grid; place-items: center; flex: 0 0 14px; width: 14px; color: var(--text-faint); }
+.cx-tree-name { flex: 1 1 auto; }
+.cx-tree-link { color: var(--text-faint); }
+.cx-ficon--folder { color: color-mix(in oklab, var(--text-muted) 70%, var(--cactos-green)); }
+.cx-ficon--blue { color: #6cb6ff; }
+.cx-ficon--yellow { color: #e6c15a; }
+.cx-ficon--purple { color: #c792ea; }
+.cx-ficon--muted { color: var(--text-muted); }
+.cx-tree-status { display: flex; align-items: center; gap: 6px; height: 22px; font-size: 12px; color: var(--text-faint); }
+.cx-tree-status--error { color: var(--danger); }
+.cx-tree-input { flex: 1 1 auto; min-width: 0; height: 20px; padding: 0 6px; font-size: 12px; color: var(--text-primary); background: var(--surface-editor); border: 1px solid var(--cactos-green); border-radius: var(--radius-sm); outline: none; }
+.cx-tree-input[data-invalid='true'] { border-color: var(--danger); }
+.cx-tree-error { position: absolute; right: 8px; font-size: 11px; color: var(--danger); }
+
+/* selo de status do Git (arquivos, pastas e listas) */
+.cx-git-badge { flex: 0 0 auto; min-width: 14px; font-size: 11px; font-weight: 700; text-align: center; font-family: var(--font-mono); }
+.cx-git-badge[data-tone='modified'] { color: #e2b55a; }
+.cx-git-badge[data-tone='added'], .cx-git-badge[data-tone='untracked'] { color: var(--cactos-green); }
+.cx-git-badge[data-tone='deleted'] { color: #f2777a; }
+.cx-git-badge[data-tone='renamed'] { color: #6cb6ff; }
+.cx-git-badge[data-tone='conflict'] { color: #fff; background: var(--danger); border-radius: 3px; }
+.cx-git-badge[data-staged='true']::after { content: ''; display: inline-block; width: 4px; height: 4px; margin-left: 1px; vertical-align: super; background: currentColor; border-radius: 50%; }
+
+/* resultados de busca */
+.cx-search-results-pane { display: flex; flex-direction: column; min-height: 0; }
+.cx-search-status { display: flex; align-items: center; gap: 6px; padding: 6px 12px; font-size: 12px; color: var(--text-muted); }
+.cx-result-row, .cx-result-file, .cx-result-line { display: flex; align-items: center; gap: 6px; width: 100%; padding: 3px 12px; font-size: 12px; color: var(--text-primary); text-align: left; background: transparent; border: 0; cursor: pointer; }
+.cx-result-row:hover, .cx-result-file:hover, .cx-result-line:hover { background: var(--surface-hover); }
+.cx-result-dir { color: var(--text-faint); font-size: 11px; margin-left: 4px; flex: 1 1 0; }
+.cx-result-file { font-weight: 600; }
+.cx-result-line { padding-left: 38px; font-family: var(--font-mono); font-size: 12px; color: var(--text-muted); }
+.cx-result-lineno { flex: 0 0 34px; text-align: right; color: var(--text-faint); }
+.cx-result-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.cx-search-results-pane mark { color: inherit; background: color-mix(in oklab, var(--cactos-green) 35%, transparent); border-radius: 2px; }
+
+/* ───────── Git ───────── */
+.cx-git { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; min-width: 0; }
+.cx-git-header { flex: 0 0 auto; padding: 8px 10px 4px; border-bottom: 1px solid var(--border-subtle); }
+.cx-git-branchline { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.cx-git-branch { flex: 0 1 auto; display: inline-flex; align-items: center; gap: 6px; max-width: 60%; height: 26px; padding: 0 8px; font-size: 12px; color: var(--text-primary); background: var(--surface-hover); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); cursor: pointer; }
+.cx-git-branch:hover { background: var(--surface-selected); }
+.cx-git-upstream { flex: 1 1 0; font-size: 12px; color: var(--text-faint); min-width: 0; }
+.cx-git-toolbar { display: flex; align-items: center; gap: 2px; margin-top: 6px; }
+.cx-git-notice { margin: 4px 0; padding: 0 2px; font-size: 12px; color: var(--cactos-green); }
+.cx-git-conflict { margin: 6px 0 2px; padding: 6px 8px; font-size: 12px; color: var(--text-primary); background: color-mix(in oklab, var(--danger) 18%, transparent); border: 1px solid color-mix(in oklab, var(--danger) 45%, transparent); border-radius: var(--radius-md); }
+.cx-git-changes-head { display: flex; align-items: center; gap: 6px; padding: 10px 12px 4px; }
+.cx-git-filters { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 10px 6px; }
+.cx-git-filters button { height: 22px; padding: 0 8px; font-size: 11px; color: var(--text-muted); background: transparent; border: 1px solid var(--border-subtle); border-radius: 999px; cursor: pointer; }
+.cx-git-filters button[data-active='true'] { color: var(--text-primary); background: var(--surface-selected); border-color: var(--border); }
+.cx-git-changes { display: flex; flex-direction: column; flex: 1 1 140px; min-height: 120px; }
+.cx-gitlist .cx-virtual-row { display: block; }
+.cx-git-section-head { display: flex; align-items: center; height: 26px; padding: 0 6px 0 8px; background: color-mix(in oklab, var(--surface-hover) 60%, transparent); }
+.cx-git-section-toggle { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 4px; font-size: 12px; font-weight: 600; color: var(--text-muted); background: transparent; border: 0; cursor: pointer; }
+.cx-git-section-toggle:hover { color: var(--text-primary); }
+.cx-git-row { position: relative; display: flex; align-items: center; gap: 6px; height: 26px; padding-right: 8px; font-size: 12px; }
+.cx-git-row:hover { background: var(--surface-hover); }
+.cx-git-row--folder { width: 100%; color: var(--text-muted); background: transparent; border: 0; cursor: pointer; }
+.cx-git-row-main { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; height: 100%; padding: 0; color: var(--text-primary); text-align: left; background: transparent; border: 0; cursor: pointer; }
+.cx-git-name { flex: 0 1 auto; }
+.cx-git-dir { flex: 1 1 0; font-size: 11px; color: var(--text-faint); }
+.cx-git-actions { display: none; align-items: center; gap: 1px; }
+.cx-git-row:hover .cx-git-actions, .cx-git-row:focus-within .cx-git-actions { display: inline-flex; }
+.cx-git-stat { display: inline-flex; gap: 4px; font-size: 11px; font-family: var(--font-mono); }
+.is-add { color: var(--cactos-green); }
+.is-del { color: #f2777a; }
+.cx-git-bottom { flex: 0 1 auto; max-height: 55%; overflow-y: auto; border-top: 1px solid var(--border-subtle); }
+.cx-composer { display: flex; flex-direction: column; gap: 6px; padding: 10px; }
+.cx-composer-box { position: relative; }
+.cx-composer-box textarea { width: 100%; padding: 8px 34px 8px 10px; font-size: 12px; line-height: 1.45; color: var(--text-primary); background: var(--surface-editor); border: 1px solid var(--border); border-radius: var(--radius-md); resize: vertical; min-height: 64px; font-family: inherit; }
+.cx-composer-box textarea:focus-visible { outline: none; border-color: var(--cactos-green); }
+.cx-composer-ai { position: absolute; top: 4px; right: 4px; }
+.cx-composer-meta { display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: var(--text-faint); }
+.cx-composer-meta [data-over='true'] { color: var(--warn); }
+.cx-composer-actions { display: flex; gap: 4px; }
+.cx-composer-commit { flex: 1 1 auto; }
+.cx-git-compare { padding: 0 10px 8px; }
+.cx-git-compare-controls { display: flex; gap: 6px; align-items: center; padding: 4px 0; }
+.cx-git-compare-list, .cx-git-commits { list-style: none; margin: 0; padding: 0; max-height: 180px; overflow-y: auto; }
+.cx-git-compare-list button { display: flex; align-items: center; gap: 6px; width: 100%; padding: 3px 4px; font-size: 12px; color: var(--text-primary); text-align: left; background: transparent; border: 0; border-radius: var(--radius-sm); cursor: pointer; }
+.cx-git-compare-list button:hover { background: var(--surface-hover); }
+.cx-git-commits li { display: flex; gap: 8px; align-items: baseline; padding: 3px 12px; font-size: 12px; }
+.cx-git-commits code { font-size: 11px; color: var(--text-faint); }
+.cx-git-commits-toggle { padding-left: 10px; }
+.cx-diff { margin: 0; padding: 10px 12px; max-height: 60vh; overflow: auto; font: 12px/1.5 var(--font-mono); white-space: pre; background: var(--surface-editor); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); }
+.cx-diff--small { max-height: 200px; }
+.cx-diff .is-add { color: var(--cactos-green); }
+.cx-diff .is-del { color: #f2777a; }
+.cx-diff .is-hunk { color: #6cb6ff; }
+.cx-ai-files { margin: 4px 0; padding-left: 18px; font-size: 12px; }
+.cx-ai-excluded { display: flex; gap: 8px; margin: 6px 0; padding: 8px 10px; font-size: 12px; background: color-mix(in oklab, var(--warn) 14%, transparent); border: 1px solid color-mix(in oklab, var(--warn) 40%, transparent); border-radius: var(--radius-md); }
+.cx-ai-excluded p { margin: 0 0 2px; }
+
+/* ───────── processos ───────── */
+.cx-processes { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; min-width: 0; }
+.cx-proc-header { flex: 0 0 auto; padding: 8px 0 0; border-bottom: 1px solid var(--border-subtle); }
+.cx-proc-title { display: flex; align-items: center; gap: 6px; padding: 0 10px 6px 14px; font-size: 13px; }
+.cx-proc-header .cx-segmented { margin: 0 10px 4px; }
+.cx-proc-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.cx-port-list { list-style: none; margin: 0; padding: 4px 0; }
+.cx-port-item { padding: 4px 10px; border-bottom: 1px solid var(--border-subtle); }
+.cx-port-item[data-protected='true'] { opacity: 0.72; }
+.cx-port-row { display: flex; align-items: center; gap: 4px; }
+.cx-port-main { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; height: 26px; padding: 0; font-size: 12px; color: var(--text-primary); text-align: left; background: transparent; border: 0; cursor: pointer; }
+.cx-port-name { font-weight: 600; flex: 0 1 auto; }
+.cx-port-numbers { color: var(--cactos-green); font-size: 12px; }
+.cx-port-actions { display: inline-flex; gap: 1px; }
+.cx-port-meta { display: flex; align-items: center; gap: 6px; padding: 0 0 0 20px; font-size: 11px; color: var(--text-faint); }
+.cx-port-detail { padding: 6px 0 4px 20px; font-size: 12px; }
+.cx-ide-processes { border-top: 1px solid var(--border-subtle); margin-top: 8px; }
+.cx-proc-form { display: flex; gap: 6px; padding: 4px 10px 8px; }
+.cx-ide-proc-list { list-style: none; margin: 0; padding: 0 10px 10px; }
+.cx-ide-proc-list summary { display: flex; align-items: center; gap: 6px; padding: 4px 0; font-size: 12px; cursor: pointer; }
+.cx-ide-proc-list .process-log { max-height: 140px; overflow: auto; margin: 4px 0; padding: 6px; font: 11px/1.4 var(--font-mono); background: var(--surface-editor); border-radius: var(--radius-sm); }

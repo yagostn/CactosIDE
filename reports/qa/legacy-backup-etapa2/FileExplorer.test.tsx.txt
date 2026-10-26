@@ -1,0 +1,43 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import type { Project } from '@cactos-ide/shared-types';
+import { FileExplorer } from './FileExplorer';
+
+const { createProjectFile } = vi.hoisted(() => ({
+  createProjectFile: vi.fn(),
+}));
+
+vi.mock('../lib/runtime', () => ({
+  createProjectFile,
+  isTauriRuntime: false,
+  listDirectory: vi.fn(async () => []),
+  runtimeErrorMessage: (caught: unknown, fallback: string) =>
+    typeof caught === 'string' && caught.trim() ? caught : fallback,
+}));
+
+const project: Project = {
+  id: 'qa-project',
+  name: 'Projeto QA',
+  path: '/tmp/cactos-qa/Projeto QA',
+  createdAt: '',
+  updatedAt: '',
+};
+
+describe('FileExplorer', () => {
+  it('mostra o conflito retornado pela ponte Tauri ao criar um arquivo existente', async () => {
+    createProjectFile.mockRejectedValueOnce('já existe um arquivo neste caminho: existente.md');
+    render(<FileExplorer project={project} onOpenFile={vi.fn()} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Novo arquivo' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Nome do novo arquivo' }), {
+      target: { value: 'existente.md' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Criar arquivo' }));
+
+    await waitFor(() =>
+      expect(
+        screen.getByText('já existe um arquivo neste caminho: existente.md'),
+      ).toBeInTheDocument(),
+    );
+  });
+});
