@@ -308,7 +308,7 @@ export function FileExplorer({ project, active, onOpenFile, onPathChange, guardP
         </div>
       )}
       <div className="cx-files-footer" aria-live="polite">
-        {repo.status ? <span>{repo.status.changes.length} alteraç{repo.status.changes.length === 1 ? 'ão' : 'ões'} · <abbr title="Modificado">M</abbr> <abbr title="Adicionado (staged)">A</abbr> <abbr title="Excluído">D</abbr> <abbr title="Não rastreado">U</abbr> <abbr title="Conflito de merge">!</abbr></span> : <span>{repo.error ? 'Git indisponível neste projeto' : '—'}</span>}
+        {repo.status ? <span>{repo.status.changes.length} alteraç{repo.status.changes.length === 1 ? 'ão' : 'ões'}</span> : <span>{repo.error ? 'Git indisponível neste projeto' : '—'}</span>}
       </div>
 
       {menu && (

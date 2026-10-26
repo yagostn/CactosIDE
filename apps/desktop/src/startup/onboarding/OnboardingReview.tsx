@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { scanEnvironment, readSshHosts, SETUP_PROVIDERS, type EnvironmentSummary } from '../setup-service';
+import { scanEnvironment, SETUP_PROVIDERS, type EnvironmentSummary } from '../setup-service';
 import { useStartupStore } from '../startup-store';
 
 const GITHUB_LABEL = { connect: 'Conectar após o login', existing: 'Usar sessão do GitHub CLI', later: 'Configurar depois' } as const;
@@ -8,14 +8,12 @@ export function OnboardingReview({ onEdit }: { onEdit: (step: number) => void })
   const choices = useStartupStore((state) => state.onboarding.choices);
   const updateChoices = useStartupStore((state) => state.updateChoices);
   const [env, setEnv] = useState<EnvironmentSummary | null>(null);
-  const [hostName, setHostName] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     scanEnvironment().then((value) => !cancelled && setEnv(value)).catch(() => undefined);
-    readSshHosts().then((hosts) => !cancelled && setHostName(hosts.find((host) => host.id === choices.host)?.name ?? null)).catch(() => undefined);
     return () => { cancelled = true; };
-  }, [choices.host]);
+  }, []);
 
   const enabled = env?.agents.filter((agent) => agent.status === 'active') ?? [];
   const wanted = SETUP_PROVIDERS.filter(({ id }) => choices.integrations[id] === 'wanted');
@@ -30,7 +28,6 @@ export function OnboardingReview({ onEdit }: { onEdit: (step: number) => void })
     { label: 'Agentes habilitados', step: 1, value: env ? (enabled.length ? enabled.map((agent) => agent.name).join(', ') : 'Nenhum') : 'Verificando…' },
     { label: 'GitHub', step: 2, value: choices.githubIntent ? GITHUB_LABEL[choices.githubIntent] : 'Não definido' },
     { label: 'Integrações desejadas', step: 3, value: wanted.length ? wanted.map((item) => item.label).join(', ') : 'Nenhuma' },
-    { label: 'Host padrão', step: 3, value: choices.host === 'local' ? 'Este computador' : `${hostName ?? 'Host SSH'} (SSH, sem conexão aberta)` },
   ];
   return (
     <>

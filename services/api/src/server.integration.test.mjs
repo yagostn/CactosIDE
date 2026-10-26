@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
-import { createHmac, randomBytes, randomUUID, scryptSync } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID, scryptSync } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 
 const apiDirectory = join(import.meta.dirname, '..');
@@ -1096,4 +1096,112 @@ test('login limita tentativas por origem/e-mail e mantém resposta genérica par
 
   const overlongPassword = await attemptLogin('other@example.test', 'x'.repeat(10_000));
   assert.deepEqual(overlongPassword, existingInvalid);
+});
+
+test('OAuth do GitHub no Task Hub: PKCE, state, resultado real, recusa, cancelamento e isolamento', async (t) => {
+  const exchanges = [];
+  const fakeGithub = createServer((request, response) => {
+    const chunks = [];
+    request.on('data', (chunk) => chunks.push(chunk));
+    request.on('end', () => {
+      response.setHeader('content-type', 'application/json');
+      if (request.method === 'POST' && request.url === '/login/oauth/access_token') {
+        const form = new URLSearchParams(Buffer.concat(chunks).toString());
+        exchanges.push(Object.fromEntries(form));
+        if (form.get('code') === 'bad-code') return response.end(JSON.stringify({ error: 'bad_verification_code' }));
+        return response.end(JSON.stringify({ access_token: 'gho_fake_token', scope: 'read:user,repo', token_type: 'bearer' }));
+      }
+      if (request.url === '/user') return response.end(JSON.stringify({ id: 42, login: 'octo-test', name: 'Octo' }));
+      response.statusCode = 404;
+      response.end('{}');
+    });
+  });
+  fakeGithub.listen(0, '127.0.0.1');
+  await once(fakeGithub, 'listening');
+  const fakeOrigin = `http://127.0.0.1:${fakeGithub.address().port}`;
+  const api = await startApi('http://localhost:5173', {
+    CACTOS_TASKHUB_TOKEN_KEY: 'b'.repeat(64),
+    CACTOS_TASKHUB_GITHUB_CLIENT_ID: 'gh-client-test',
+    CACTOS_TASKHUB_GITHUB_CLIENT_SECRET: 'gh-secret-test',
+    CACTOS_TASKHUB_GITHUB_REDIRECT_URI: 'http://127.0.0.1:19001/api/taskhub/oauth/callback/github',
+    CACTOS_TEST_GITHUB_ORIGIN: fakeOrigin,
+    CACTOS_TEST_GITHUB_API_ORIGIN: fakeOrigin,
+  });
+  t.after(async () => {
+    api.child.kill();
+    fakeGithub.close();
+    await Promise.race([once(api.child, 'exit'), new Promise((resolve) => setTimeout(resolve, 500))]);
+    await rm(api.temporaryDirectory, { recursive: true, force: true });
+  });
+  const login = await loginAdmin(api.baseUrl, 'admin@example.test', 'admin-password-123');
+  const headers = { authorization: `Bearer ${login.body.sessionToken}`, 'content-type': 'application/json' };
+  const start = async () =>
+    readResponse(await fetch(`${api.baseUrl}/api/taskhub/oauth/start`, { method: 'POST', headers, body: JSON.stringify({ provider: 'github' }) }));
+  const flow = async (id, method = 'GET', h = headers) => readResponse(await fetch(`${api.baseUrl}/api/taskhub/oauth/flows/${id}`, { method, headers: h }));
+  const callback = (query) => fetch(`${api.baseUrl}/api/taskhub/oauth/callback/github?${query}`, { redirect: 'manual' });
+
+  // 1) start exige sessão, devolve PKCE S256 + state + flowId e o fluxo nasce pendente
+  assert.equal((await fetch(`${api.baseUrl}/api/taskhub/oauth/start`, { method: 'POST', body: '{"provider":"github"}' })).status, 401);
+  const first = await start();
+  assert.equal(first.status, 200);
+  const authUrl = new URL(first.body.authorizationUrl);
+  assert.equal(authUrl.origin, 'https://github.com');
+  assert.equal(authUrl.searchParams.get('client_id'), 'gh-client-test');
+  assert.equal(authUrl.searchParams.get('code_challenge_method'), 'S256');
+  assert.match(authUrl.searchParams.get('code_challenge'), /^[A-Za-z0-9_-]{43}$/);
+  assert.ok(authUrl.searchParams.get('state').length >= 32);
+  assert.ok(!authUrl.search.includes('secret'));
+  assert.equal((await flow(first.body.flowId)).body.status, 'pending');
+
+  // 2) state inválido não conclui nada
+  assert.equal((await callback('code=x&state=inexistente')).headers.get('location').includes('taskhub_invalid_state'), true);
+  assert.equal((await flow(first.body.flowId)).body.status, 'pending');
+
+  // 3) sucesso: troca o código com o code_verifier correspondente ao challenge e cria a conexão
+  const state = authUrl.searchParams.get('state');
+  const done = await callback(`code=good-code&state=${state}`);
+  assert.equal(done.status, 302);
+  assert.match(done.headers.get('location'), /taskhub=connected&provider=github/);
+  const exchange = exchanges.at(-1);
+  assert.equal(exchange.code, 'good-code');
+  assert.equal(createHash('sha256').update(exchange.code_verifier).digest('base64url'), authUrl.searchParams.get('code_challenge'));
+  assert.equal((await flow(first.body.flowId)).body.status, 'connected');
+  const connections = await readResponse(await fetch(`${api.baseUrl}/api/taskhub/connections`, { headers }));
+  const github = connections.body.connections.find((item) => item.provider === 'github');
+  assert.equal(github.label, 'octo-test');
+  assert.equal(github.accountName, 'Octo');
+  assert.equal(github.status, 'connected');
+  assert.ok(!JSON.stringify(connections.body).includes('gho_fake_token'));
+
+  // 4) state é de uso único (replay)
+  assert.ok((await callback(`code=good-code&state=${state}`)).headers.get('location').includes('taskhub_invalid_state'));
+
+  // 5) usuário recusa no GitHub
+  const denied = await start();
+  const deniedState = new URL(denied.body.authorizationUrl).searchParams.get('state');
+  assert.ok((await callback(`error=access_denied&state=${deniedState}`)).headers.get('location').includes('taskhub_access_denied'));
+  assert.deepEqual((({ status, error }) => ({ status, error }))((await flow(denied.body.flowId)).body), { status: 'cancelled', error: 'access_denied' });
+
+  // 6) troca de código falha no provedor
+  const failing = await start();
+  const failingState = new URL(failing.body.authorizationUrl).searchParams.get('state');
+  assert.ok((await callback(`code=bad-code&state=${failingState}`)).headers.get('location').includes('taskhub_oauth_failed'));
+  assert.deepEqual((({ status, error }) => ({ status, error }))((await flow(failing.body.flowId)).body), { status: 'failed', error: 'exchange_failed' });
+
+  // 7) cancelamento pelo cliente invalida o state; fluxo de outro usuário é invisível
+  const cancel = await start();
+  const cancelState = new URL(cancel.body.authorizationUrl).searchParams.get('state');
+  assert.equal((await flow(cancel.body.flowId, 'DELETE')).body.status, 'cancelled');
+  assert.ok((await callback(`code=good-code&state=${cancelState}`)).headers.get('location').includes('taskhub_invalid_state'));
+  assert.equal((await flow(cancel.body.flowId, 'GET', {})).status, 401);
+  assert.equal((await flow('00000000-0000-4000-8000-000000000000')).status, 404);
+
+  // 8) expiração
+  const expiring = await start();
+  const database = new DatabaseSync(join(api.temporaryDirectory, 'cactos.sqlite3'));
+  database.prepare("UPDATE taskhub_oauth_states SET expires_at = '2000-01-01T00:00:00.000Z' WHERE flow_id = ?").run(expiring.body.flowId);
+  database.close();
+  assert.equal((await flow(expiring.body.flowId)).body.status, 'expired');
+  const expiredState = new URL(expiring.body.authorizationUrl).searchParams.get('state');
+  assert.ok((await callback(`code=good-code&state=${expiredState}`)).headers.get('location').includes('taskhub_invalid_state'));
 });

@@ -67,6 +67,28 @@ describe('updater', () => {
     expect(updater.sanitizeReleaseNotes('')).toBeNull();
   });
 
+  it('registra a tentativa de verificação mesmo quando o build não tem updater configurado', async () => {
+    mocks.invoke.mockResolvedValue({
+      configured: false,
+      reason: 'chave_publica_ou_endpoint_ausente_no_build',
+    });
+
+    const result = await updater.checkForUpdates();
+
+    expect(result).toMatchObject({ configured: false, available: false });
+    expect(updater.readUpdatePreferences().lastCheckAt).toEqual(expect.any(String));
+    expect(mocks.check).not.toHaveBeenCalled();
+  });
+
+  it('traduz códigos internos conhecidos do updater para mensagens legíveis', () => {
+    expect(updater.describeUpdaterReason('chave_publica_ou_endpoint_ausente_no_build')).toMatch(
+      /não foi configurado com a chave pública e o endpoint/,
+    );
+    expect(updater.describeUpdaterReason('janela_tauri_necessaria')).toMatch(/somente no app desktop/);
+    expect(updater.describeUpdaterReason('falha de rede')).toBe('falha de rede');
+    expect(updater.describeUpdaterReason(null)).toBeNull();
+  });
+
   it('persiste preferências seguras e mantém defaults quando o storage está inválido', () => {
     expect(updater.readUpdatePreferences()).toEqual(updater.defaultUpdatePreferences());
     updater.updateUpdatePreferences({ autoCheck: false, autoDownload: true, channel: 'beta' });

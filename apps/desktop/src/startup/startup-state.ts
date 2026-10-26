@@ -11,7 +11,7 @@ export const STARTUP_SCHEMA_VERSION = 2;
 export const ONBOARDING_STEP_COUNT = 5;
 export const PERSONALIZATION_STEP_COUNT = 5;
 
-export type StartupPhase = 'onboarding' | 'auth' | 'personalization' | 'workspace';
+export type StartupPhase = 'presentation' | 'onboarding' | 'auth' | 'personalization' | 'workspace';
 export type PersonalizationStatus = 'pending' | 'completed' | 'skipped';
 export type GithubIntent = 'connect' | 'existing' | 'later' | null;
 export type IntegrationIntent = 'wanted' | 'skipped';
@@ -24,15 +24,14 @@ export type OnboardingChoices = {
   githubIntent: GithubIntent;
   /** Intenções de conexão efetivadas somente depois do login, com consentimento. */
   integrations: Record<string, IntegrationIntent>;
-  /** `local` ou id de uma conexão SSH existente. Nenhuma conexão é aberta pelo onboarding. */
-  host: string;
   /** Reabrir o projeto mais recente ao iniciar. */
   restoreLastProject: boolean;
 };
 
 export type StartupState = {
   version: typeof STARTUP_SCHEMA_VERSION;
-  onboarding: { step: number; completedAt: string | null; choices: OnboardingChoices };
+  /** `presentedAt`: a apresentação de marca já foi vista (ou pulada). Quem já concluiu o onboarding não a vê. */
+  onboarding: { step: number; presentedAt: string | null; completedAt: string | null; choices: OnboardingChoices };
   personalization: { status: PersonalizationStatus; step: number; at: string | null };
 };
 
@@ -41,14 +40,13 @@ export const DEFAULT_CHOICES: OnboardingChoices = {
   vscodeImport: false,
   githubIntent: null,
   integrations: {},
-  host: 'local',
   restoreLastProject: true,
 };
 
 export function defaultStartupState(): StartupState {
   return {
     version: STARTUP_SCHEMA_VERSION,
-    onboarding: { step: 0, completedAt: null, choices: { ...DEFAULT_CHOICES, integrations: {} } },
+    onboarding: { step: 0, presentedAt: null, completedAt: null, choices: { ...DEFAULT_CHOICES, integrations: {} } },
     personalization: { status: 'pending', step: 0, at: null },
   };
 }
@@ -71,7 +69,6 @@ function sanitizeChoices(value: unknown): OnboardingChoices {
     vscodeImport: value.vscodeImport === true,
     githubIntent: value.githubIntent === 'connect' || value.githubIntent === 'existing' || value.githubIntent === 'later' ? value.githubIntent : null,
     integrations,
-    host: typeof value.host === 'string' && value.host ? value.host : 'local',
     restoreLastProject: value.restoreLastProject !== false,
   };
 }
@@ -85,6 +82,7 @@ export function parseStartupState(rawV2: string | null, rawV1: string | null = n
       if (isRecord(parsed) && isRecord(parsed.onboarding)) {
         state.onboarding = {
           step: clampStep(parsed.onboarding.step, ONBOARDING_STEP_COUNT),
+          presentedAt: isoOrNull(parsed.onboarding.presentedAt) ?? isoOrNull(parsed.onboarding.completedAt),
           completedAt: isoOrNull(parsed.onboarding.completedAt),
           choices: sanitizeChoices(parsed.onboarding.choices),
         };
@@ -109,8 +107,10 @@ export function parseStartupState(rawV2: string | null, rawV1: string | null = n
         if (legacy.completed === true) {
           // Quem já concluiu o onboarding antigo não o repete nem refaz a personalização.
           state.onboarding.completedAt = isoOrNull(legacy.completedAt) ?? new Date(0).toISOString();
+          state.onboarding.presentedAt = state.onboarding.completedAt;
           state.personalization = { status: 'skipped', step: 0, at: state.onboarding.completedAt };
         } else {
+          state.onboarding.presentedAt = new Date(0).toISOString(); // já havia começado o assistente antigo
           state.onboarding.step = clampStep(legacy.step, ONBOARDING_STEP_COUNT);
         }
       }
@@ -125,7 +125,7 @@ export type PhaseInput = { state: StartupState; authRequired: boolean; authentic
 
 /** Única fonte de verdade da fase atual; sem efeitos, sem redirecionamentos encadeados. */
 export function resolveStartupPhase({ state, authRequired, authenticated }: PhaseInput): StartupPhase {
-  if (!state.onboarding.completedAt) return 'onboarding';
+  if (!state.onboarding.completedAt) return state.onboarding.presentedAt ? 'onboarding' : 'presentation';
   if (authRequired && !authenticated) return 'auth';
   if (state.personalization.status === 'pending') return 'personalization';
   return 'workspace';

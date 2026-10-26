@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
-import type { EnvironmentItem, SshConnection } from '@cactos-ide/shared-types';
-import { configureEnvironmentItem, detectEnvironment, isTauriRuntime, listSshConnections, setEnvironmentItemStatus, type EnvironmentSnapshot } from '../lib/runtime';
+import type { EnvironmentItem } from '@cactos-ide/shared-types';
+import { configureEnvironmentItem, detectEnvironment, isTauriRuntime, setEnvironmentItemStatus, type EnvironmentSnapshot } from '../lib/runtime';
 import { listTaskHubConnections, listTaskHubProviders, type TaskHubConnection, type TaskHubProviderInfo } from '../lib/taskhub-client';
 
 /** Camada de serviços do assistente: toda chamada Tauri/API passa por aqui, a UI só consome. */
@@ -44,17 +44,7 @@ export type EnvironmentSummary = {
 
 export function summarizeEnvironment(snapshot: EnvironmentSnapshot): EnvironmentSummary {
   const find = (id: string) => snapshot.items.find((item) => item.id === id) ?? null;
-  const agents = snapshot.items
-    .filter((item) => item.category === 'agent')
-    .map<AgentView>((item) => ({
-      id: item.id,
-      name: item.name,
-      path: item.path,
-      version: item.version,
-      detected: Boolean(item.path || item.version),
-      status: item.status,
-      compatibility: item.compatibility,
-    }));
+  const agents = snapshot.items.filter((item) => item.category === 'agent').map(toAgentView);
   return { environmentKey: snapshot.environmentKey, os: snapshot.os, architecture: snapshot.architecture, shell: snapshot.shell, agents, git: find('git'), gh: find('gh') };
 }
 
@@ -73,6 +63,55 @@ export async function addManualAgent(environmentKey: string, id: string, executa
   await configureEnvironmentItem(environmentKey, null, id, path);
 }
 
+export type AgentProbe = { agent: AgentView; elapsedMs: number; cached: boolean };
+
+type RawProbe = { item: EnvironmentItem; elapsedMs: number; cached: boolean };
+
+const toAgentView = (item: EnvironmentItem): AgentView => ({
+  id: item.id,
+  name: item.name,
+  path: item.path,
+  version: item.version,
+  detected: Boolean(item.path || item.version),
+  status: item.status,
+  compatibility: item.compatibility,
+});
+
+/**
+ * Detecta cada agente em paralelo (no máximo `limit` ao mesmo tempo) e entrega cada resultado assim que chega.
+ * `signal` cancela chamadas obsoletas: respostas de uma varredura cancelada nunca chegam à interface.
+ * Nada é executado além de `--version` do executável encontrado; nenhum agente é iniciado.
+ */
+export async function detectAgentsProgressively(
+  ids: readonly string[],
+  onResult: (probe: AgentProbe) => void,
+  options: { refresh?: boolean; signal?: AbortSignal; limit?: number; detect?: (id: string, refresh: boolean) => Promise<RawProbe> } = {},
+): Promise<{ firstMs: number | null; totalMs: number }> {
+  const { refresh = false, signal, limit = 4 } = options;
+  const detect = options.detect ?? ((id: string, force: boolean) => invoke<RawProbe>('detect_agent_cli', { agentId: id, refresh: force }));
+  const started = performance.now();
+  let firstMs: number | null = null;
+  const queue = [...ids];
+  const worker = async () => {
+    for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
+      if (signal?.aborted) return;
+      try {
+        const raw = await detect(id, refresh);
+        if (signal?.aborted) return;
+        firstMs ??= Math.round(performance.now() - started);
+        onResult({ agent: toAgentView(raw.item), elapsedMs: raw.elapsedMs, cached: raw.cached });
+      } catch {
+        if (signal?.aborted) return;
+        onResult({ agent: { id, name: id, path: null, version: null, detected: false, status: 'detected', compatibility: 'unavailable' }, elapsedMs: 0, cached: false });
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, queue.length) }, worker));
+  return { firstMs, totalMs: Math.round(performance.now() - started) };
+}
+
+export const LOCAL_ENVIRONMENT_KEY = 'local';
+
 export async function readGitSetup(): Promise<SetupGitStatus> {
   if (!isTauriRuntime) return { gitInstalled: false, gitVersion: null, userName: null, userEmail: null, ghInstalled: false, ghAuthenticated: false };
   return invoke<SetupGitStatus>('setup_git_status');
@@ -82,10 +121,6 @@ export async function readGitSetup(): Promise<SetupGitStatus> {
 export async function readGithubLogin(): Promise<string | null> {
   if (!isTauriRuntime) return null;
   return invoke<string | null>('setup_github_login');
-}
-
-export async function readSshHosts(): Promise<SshConnection[]> {
-  return isTauriRuntime ? listSshConnections() : [];
 }
 
 export const SETUP_PROVIDERS = [

@@ -155,6 +155,12 @@ export const ACCENTS: Array<{ name: AccentName; color: string }> = [
   { name: 'Monochrome', color: 'var(--foreground)' },
 ];
 
+/** Tons de texto secundário/discreto por família de tema (verificados contra AA em contrast.test.ts). */
+export const TEXT_TONES = {
+  light: { muted: 'oklch(45% .01 265)', faint: 'oklch(50% .012 265)' },
+  dark: { muted: 'oklch(84% .01 265)', faint: 'oklch(77% .012 265)' },
+} as const;
+
 export function loadPreferences(): Preferences {
   try {
     const saved = readStoredPreferences();
@@ -178,8 +184,8 @@ export function applySavedAppearance(): void {
   root.style.setProperty('--card', theme.card);
   root.style.setProperty('--foreground', theme.foreground);
   const light = preferences.theme === 'Daylight' || preferences.theme === 'Paper';
-  root.style.setProperty('--muted-foreground', light ? 'oklch(45% .01 265)' : 'oklch(71% .01 265)');
-  root.style.setProperty('--faint', light ? 'oklch(50% .012 265)' : 'oklch(62% .012 265)');
+  root.style.setProperty('--muted-foreground', light ? TEXT_TONES.light.muted : TEXT_TONES.dark.muted);
+  root.style.setProperty('--faint', light ? TEXT_TONES.light.faint : TEXT_TONES.dark.faint);
   root.style.setProperty('--hover', light ? 'oklch(90% .006 265)' : 'oklch(27% .009 255)');
   root.style.setProperty('--border', light ? 'oklch(86% .006 265)' : 'oklch(30% .01 260)');
   const accent =

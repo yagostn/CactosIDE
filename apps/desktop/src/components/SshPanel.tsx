@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { askConfirm } from './shared/dialogs';
 import { CheckCircle2, FolderOpen, Link2, Plus, RefreshCw, SquareTerminal, Trash2, WifiOff } from 'lucide-react';
 import type { Project, SshConnection } from '@cactos-ide/shared-types';
 import { createRemoteProject, deleteSshConnection, listSshConnections, runtimeErrorMessage, saveSshConnection, testSshConnection } from '../lib/runtime';
@@ -34,7 +35,7 @@ export function SshPanel({ onOpenTerminal, onProjectCreated }: { onOpenTerminal?
   };
 
   const remove = async (connection: SshConnection) => {
-    if (!window.confirm(`Remover a conexão ${connection.name}?`)) return;
+    if (!(await askConfirm({ title: `Remover a conexão ${connection.name}?`, confirmLabel: 'Remover', destructive: true }))) return;
     try { await deleteSshConnection(connection.id); await refresh(); } catch (caught) { setError(runtimeErrorMessage(caught, 'Não foi possível remover a conexão.')); }
   };
 

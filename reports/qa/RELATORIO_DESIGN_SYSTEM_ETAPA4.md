@@ -1,4 +1,4 @@
-# Etapa 4 — Design system e padronização visual (parcial, em andamento)
+# Etapa 4 — Design system e padronização visual
 
 Data: 26/10/2026 · Escopo: `apps/desktop`. Sem commit, push, deploy ou alteração de produção. Logo e assets da marca intocados. A mensagem do pedido chegou **cortada na Fase 6** ("- m…"); executei até onde o texto permitia.
 Sessão macOS continua **bloqueada**: nenhuma validação em janela Tauri real. Capturas em `assets/etapa4/` vêm de Brave headless com **IPC simulado** (não é E2E nativo).
@@ -66,3 +66,13 @@ Backups: `legacy-backup-design/` (HostSelector, ChatWorkspace e seu teste antigo
 4. Elevar o piso de fonte para 11 px pode apertar layouts densos (Canvas, status bar) — conferir na janela real.
 5. Avatar/Tabs/Popover/ScrollArea/Combobox dedicados e limpeza dos 15 raios soltos seguem pendentes.
 6. Conversas concorrentes, reabertura e SSH do Chat dependem de teste com backend real.
+
+## 8. Rodada de fechamento (26/10/2026)
+- **Titlebar (validado pelo usuário na janela real):** `trafficLightPosition` y 16→19 deixou as luzes alinhadas à marca. Rust força `TitleBarStyle::Overlay` e título vazio em runtime no macOS, porque um `--config` que informe `app.windows` **substitui o array inteiro** e perdia o overlay (causa da faixa nativa dupla vista em "Isolated QA 4"). "Voltar ao app" nas Configurações ganhou largura do conteúdo e alinhamento na faixa (`.cx-titlebar .cx-back`).
+- **Diálogos nativos eliminados:** novo `shared/dialogs.tsx` (`askConfirm`/`askText` + `DialogHost` em `main.tsx`) no lugar de **todos** os `window.prompt/confirm` (Task Hub – comentar/status/transição Jira/propriedade Notion, Workflow – cancelar, SSH – remover, Ambiente – executável/argumentos/aplicar VS Code, voz – consentimento). Foco preso, Esc cancela, fila de pedidos, botão de perigo para ações destrutivas; sem host montado (testes isolados) cai no nativo. Contratos dos chamadores intactos.
+- **Raios:** 77 declarações `border-radius` migraram para `--radius-xs/sm/md/lg/xl` (ficam só `99/999px` das pílulas); `--radius-sm` 5→6 px.
+- **Contraste AA verificado por teste** (`lib/contrast.test.ts`, conversão OKLCH→sRGB própria, 8 temas × fundo/sidebar/card × principal/secundário/discreto). O teste achou falhas reais em Midnight, Aurora, Graphite, Nord e Solarized (discreto 3,9–4,4:1); corrigi `TEXT_TONES` (escuro: secundário 84 %, discreto 77 %; claro: 45 %/50 %). Efeito colateral: menos distância de hierarquia entre os tons no escuro. Texto da UI sobre superfícies fora das três testadas (hover, selected, badges coloridos) **não** foi medido.
+- **Resultados:** Vitest **283 testes / 57 arquivos** (rodado com `--testTimeout=40000`: a máquina esteve com load average 25–60 por apps externos e fez testes de 5 s estourarem de forma aleatória; sem a carga passam no padrão), `tsc`, `eslint`, `vite build`, clippy `-D warnings`, `fmt`, `git diff --check` ok.
+
+### Ainda pendente
+Fases 5 e 6 do prompt original (Git/Processos/Arquivos/modais de projeto e o que vinha após o corte) não receberam redesign estrutural, só tokens/tipografia; Canvas (nós), Editor e Workflow/Debug sem auditoria visual detalhada; Avatar/Tabs/Popover/ScrollArea/Combobox dedicados não criados; validação em janela real além da titlebar; Windows/Linux.

@@ -19,13 +19,14 @@ type Props = {
   attachments: ChatAttachment[];
   onRemoveAttachment: (path: string) => void;
   agentPicker: ReactNode;
+  modelPicker: ReactNode;
   autoFocus?: boolean;
 };
 
 const MAX_HEIGHT = 200;
 
 /** Composer minimalista: textarea que cresce, Enter/Shift+Enter conforme preferência, enviar/parar, anexos e voz. */
-export function ChatComposer({ value, onChange, onSubmit, onStop, onAttach, onToggleVoice, recording, running, canSend, disabledReason, enterSends, attachments, onRemoveAttachment, agentPicker, autoFocus }: Props) {
+export function ChatComposer({ value, onChange, onSubmit, onStop, onAttach, onToggleVoice, recording, running, canSend, disabledReason, enterSends, attachments, onRemoveAttachment, agentPicker, modelPicker, autoFocus }: Props) {
   const ref = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
     const node = ref.current;
@@ -67,6 +68,7 @@ export function ChatComposer({ value, onChange, onSubmit, onStop, onAttach, onTo
       <div className="chat-composer-bar">
         <IconButton label="Anexar arquivo do projeto" size="sm" onClick={onAttach}><Paperclip size={15} aria-hidden /></IconButton>
         {agentPicker}
+        {modelPicker}
         <span className="ds-spacer" />
         {disabledReason && <span className="chat-composer-note" role="status">{disabledReason}</span>}
         <IconButton label={recording ? 'Cancelar gravação' : 'Gravar mensagem'} size="sm" active={recording} onClick={onToggleVoice}>{recording ? <Square size={13} aria-hidden /> : <Mic size={15} aria-hidden />}</IconButton>

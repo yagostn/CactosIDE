@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useContext, useEffect, useState } from 'react';
+import { CactosAuthContext } from '../../components/AuthGate';
+import { GithubConnectCard } from '../shared/GithubConnectCard';
 import { CheckCircle2, CircleAlert, Loader2 } from 'lucide-react';
 import { runtimeErrorMessage } from '../../lib/runtime';
 import { OwnerAvatar } from '../../components/projects/OwnerAvatar';
@@ -15,6 +17,7 @@ export function GitHubSetupStep() {
   const [error, setError] = useState<string | null>(null);
   const [login, setLogin] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const session = useContext(CactosAuthContext) !== null;
 
   const load = useCallback(async () => {
     setError(null);
@@ -61,10 +64,11 @@ export function GitHubSetupStep() {
         {status && status.gitInstalled && (!status.userName || !status.userEmail) && <p className="fr-muted">A identidade do Git não será alterada automaticamente. Você pode defini-la depois, no painel Git de um projeto.</p>}
       </div>
       <div className="fr-grid fr-grid--3" role="radiogroup" aria-label="Como usar o GitHub">
-        <Choice selected={intent === 'connect'} onSelect={() => void choose('connect')} title="Conectar GitHub" text="Registramos sua intenção. A autorização acontece após o login Cactos, com a sua confirmação." />
+        <Choice selected={intent === 'connect'} onSelect={() => void choose('connect')} title="Conectar GitHub" text={session ? 'Abre o navegador no GitHub para você autorizar.' : 'Guardamos sua escolha. Após o login Cactos, você autoriza no navegador.'} />
         <Choice selected={intent === 'existing'} disabled={!ghReady || busy} onSelect={() => void choose('existing')} title="Usar configuração existente" text={ghReady ? 'Usa a sessão do GitHub CLI já presente neste computador.' : 'Indisponível: o GitHub CLI não está instalado ou autenticado.'} />
         <Choice selected={intent === 'later'} onSelect={() => void choose('later')} title="Configurar depois" text="Siga sem GitHub. Git local continua funcionando." />
       </div>
+      {intent === 'connect' && <GithubConnectCard session={session} />}
       {intent === 'existing' && (
         <div className="fr-panel fr-account" aria-live="polite">
           {busy ? <span className="fr-muted"><Loader2 size={13} className="fr-spin" aria-hidden /> Lendo a conta…</span> : login ? <><OwnerAvatar owner={login} fallbackLabel={login} size={28} /><span>Conta GitHub: <strong>{login}</strong></span></> : <span className="fr-muted">Não foi possível identificar a conta. Verifique com <code>gh auth status</code>.</span>}

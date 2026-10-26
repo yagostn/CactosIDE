@@ -20,7 +20,18 @@ export type Workspace = {
   updatedAt: string;
 };
 
-export type PanelKind = 'agent' | 'terminal' | 'editor' | 'note' | 'git' | 'browser' | 'tasks' | 'external-task';
+export type PanelKind =
+  | 'agent'
+  | 'terminal'
+  | 'editor'
+  | 'note'
+  | 'git'
+  | 'browser'
+  | 'tasks'
+  | 'external-task'
+  | 'text'
+  | 'drawing'
+  | 'attachment';
 
 export type WorkspacePanel = {
   id: string;

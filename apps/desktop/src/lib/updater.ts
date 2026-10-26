@@ -164,6 +164,20 @@ export function sanitizeReleaseNotes(notes: string | null | undefined): string |
   return text ? text.slice(0, 20_000) : null;
 }
 
+/** Converte códigos internos de estado em mensagens compreensíveis para a UI. */
+export function describeUpdaterReason(reason: string | null | undefined): string | null {
+  if (!reason) return null;
+  const knownReasons: Record<string, string> = {
+    chave_publica_ou_endpoint_ausente_no_build:
+      'Atualizações indisponíveis: este build não foi configurado com a chave pública e o endpoint de atualização.',
+    janela_tauri_necessaria: 'A verificação de atualizações está disponível somente no app desktop.',
+    versao_remota_nao_superior:
+      'O serviço informou uma versão que não é mais nova; a atualização foi ignorada.',
+    adiada_pelo_usuario: 'Atualização adiada; você poderá verificá-la novamente mais tarde.',
+  };
+  return knownReasons[reason] ?? reason;
+}
+
 export async function getUpdaterStatus(): Promise<UpdaterStatus> {
   if (!isTauriRuntime) return { configured: false, reason: 'janela_tauri_necessaria' };
   return invoke<UpdaterStatus>('updater_status');
@@ -213,6 +227,9 @@ export async function checkForUpdates(
   options: { timeout?: number; ignoreDismissed?: boolean } = {},
 ): Promise<UpdateCheck> {
   const preferences = readUpdatePreferences();
+  // “Última verificação” também deve refletir uma tentativa bloqueada por
+  // configuração ausente ou indisponibilidade, não apenas consultas bem-sucedidas.
+  updateUpdatePreferences({ lastCheckAt: new Date().toISOString() });
   const status = await getUpdaterStatus();
   const info = await getAppUpdateInfo();
   const base = {
@@ -222,7 +239,6 @@ export async function checkForUpdates(
   };
   if (!status.configured) return { ...base, available: false, reason: status.reason };
   const update = await check({ timeout: options.timeout ?? DEFAULT_CHECK_TIMEOUT });
-  updateUpdatePreferences({ lastCheckAt: new Date().toISOString() });
   if (!update) {
     if (pendingUpdate) await pendingUpdate.close().catch(() => undefined);
     pendingUpdate = null;

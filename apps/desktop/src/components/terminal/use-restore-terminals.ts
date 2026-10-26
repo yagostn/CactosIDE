@@ -23,18 +23,18 @@ export function useRestoreTerminals(project: Project | null, workspace: Workspac
   const workspaceId = workspace?.id ?? null;
   const path = project?.path ?? null;
   useEffect(() => {
-    if (!isTauriRuntime || !projectId || !path || !workspaceId) return;
-    const key = `${projectId}:${workspaceId}`;
+    if (!isTauriRuntime || !projectId || !path) return;
+    const key = `${projectId}:${workspaceId ?? 'sem-canvas'}`;
     if (restored.has(key)) return;
     restored.add(key);
     let cancelled = false;
-    void listTerminals(path, workspaceId)
+    void listTerminals(path, workspaceId ?? undefined)
       .then((records) => {
         if (cancelled) return;
         const api = useWorkspaceTabs.getState();
         for (const record of missingSessions(records, api.tabs)) {
           api.open(
-            { kind: 'terminal', projectId, workspaceId, title: `${basename(record.shell)} · ${basename(path)}`, sessionId: record.id, cwd: null },
+            { kind: 'terminal', projectId, workspaceId: workspaceId ?? null, title: `${basename(record.shell)} · ${basename(path)}`, sessionId: record.id, cwd: null },
             { activate: false },
           );
         }

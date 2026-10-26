@@ -1,12 +1,18 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { CactosAuthContext } from '../../components/AuthGate';
 import { PREFERENCES_STORAGE_KEY } from '../../lib/preferences-storage';
 import { STARTUP_STORAGE_KEY, defaultStartupState } from '../startup-state';
 import { useStartupStore } from '../startup-store';
 import { PersonalizationWizard, applyThemeMode, themeModeOf } from './PersonalizationWizard';
 
-const mocks = vi.hoisted(() => ({ scanEnvironment: vi.fn(), readGitSetup: vi.fn() }));
+const mocks = vi.hoisted(() => ({ scanEnvironment: vi.fn() }));
 vi.mock('../setup-service', async (importOriginal) => ({ ...(await importOriginal<typeof import('../setup-service')>()), ...mocks }));
+vi.mock('../../lib/taskhub-client', () => ({
+  listTaskHubProviders: vi.fn(async () => [{ provider: 'github', configured: true, label: 'GitHub' }]),
+  listTaskHubConnections: vi.fn(async () => []),
+  connectTaskHubProvider: vi.fn(), getTaskHubFlow: vi.fn(), cancelTaskHubFlow: vi.fn(), disconnectTaskHubConnection: vi.fn(),
+}));
 vi.mock('../../lib/installed-fonts', () => ({ detectInstalledMonospace: () => ['Menlo', 'JetBrains Mono'] }));
 
 const prefs = () => JSON.parse(localStorage.getItem(PREFERENCES_STORAGE_KEY) ?? '{}');
@@ -17,7 +23,6 @@ describe('PersonalizationWizard', () => {
     localStorage.clear();
     useStartupStore.setState({ ...defaultStartupState(), reviewing: false });
     mocks.scanEnvironment.mockResolvedValue({ environmentKey: 'local', os: 'macos', architecture: 'arm64', shell: 'zsh', git: null, gh: null, agents: [] });
-    mocks.readGitSetup.mockResolvedValue({ gitInstalled: true, gitVersion: 'git version 2.50', userName: 'QA', userEmail: 'qa@test.invalid', ghInstalled: false, ghAuthenticated: false });
   });
 
   it('mapeia o modo de tema escuro/claro/sistema para as preferências existentes', () => {
@@ -54,8 +59,12 @@ describe('PersonalizationWizard', () => {
     fireEvent.change(screen.getByLabelText('Tamanho da tabulação'), { target: { value: '4' } });
     fireEvent.click(screen.getByLabelText(/Quebra de linha/));
     expect(prefs()).toMatchObject({ editorFont: 'Menlo', tabSize: 4, wordWrap: false });
-    const preview = screen.getByRole('img', { name: 'Pré-visualização do editor' }).querySelector('pre')!;
-    expect(preview.style.fontFamily).toContain('Menlo');
+    const preview = screen.getByRole('group', { name: 'Pré-visualização do editor' });
+    expect((preview.querySelector('.cp-body') as HTMLElement).style.fontFamily).toContain('Menlo');
+    const kinds = new Set([...preview.querySelectorAll('[data-token]')].map((node) => node.getAttribute('data-token')));
+    expect(kinds).toEqual(new Set(['comment', 'string', 'keyword', 'number', 'function', 'plain']));
+    fireEvent.click(screen.getByRole('tab', { name: 'Python' }));
+    expect(preview.textContent).toContain('def somar_pares');
   });
 
   it('terminal: shell indisponível não grava configuração inoperante', () => {
@@ -76,15 +85,48 @@ describe('PersonalizationWizard', () => {
     view.unmount();
     useStartupStore.setState({ personalization: { status: 'pending', step: 4, at: null } });
     render(<PersonalizationWizard onDone={done} />);
-    expect(screen.getByText(/Agente padrão para Chat e Canvas:/).textContent).toContain('Indisponível');
+    expect(screen.getByLabelText('Resumo das escolhas')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Concluir/ }));
     expect(startup().personalization.status).toBe('completed');
   });
 
-  it('passo Git/GitHub mostra o estado atual sem criar conexão', async () => {
-    useStartupStore.setState({ personalization: { status: 'pending', step: 3, at: null } });
+  it('os 8 temas aparecem como cartões e escolher um aplica e persiste', () => {
     render(<PersonalizationWizard onDone={vi.fn()} />);
-    expect(await screen.findByText('QA <qa@test.invalid>')).toBeInTheDocument();
-    expect(screen.getByText(/Nenhuma conexão é criada nesta etapa/)).toBeInTheDocument();
+    const cards = screen.getAllByRole('radio', { name: /^Tema / });
+    expect(cards).toHaveLength(8);
+    fireEvent.click(screen.getByRole('radio', { name: 'Tema Aurora' }));
+    expect(prefs()).toMatchObject({ theme: 'Aurora', followSystem: false });
+    expect(screen.getByRole('radio', { name: 'Tema Aurora' })).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('não repete GitHub nem agentes: as 5 etapas são Aparência, Editor, Terminal, VS Code e Resumo', async () => {
+    const labels = ['Aparência', 'Editor', 'Terminal', 'Importar do VS Code', 'Resumo'];
+    for (const [index, title] of labels.entries()) {
+      useStartupStore.setState({ personalization: { status: 'pending', step: index, at: null } });
+      const view = render(<PersonalizationWizard onDone={vi.fn()} />);
+      expect(screen.getByRole('heading', { name: title })).toBeInTheDocument();
+      expect(screen.queryByRole('switch')).not.toBeInTheDocument();
+      expect(screen.queryByText('Host padrão')).not.toBeInTheDocument();
+      view.unmount();
+    }
+  });
+
+  it('resumo mostra as escolhas reais e a intenção do GitHub sem criar conexão', async () => {
+    useStartupStore.setState({ personalization: { status: 'pending', step: 4, at: null }, onboarding: { ...defaultStartupState().onboarding, choices: { ...defaultStartupState().onboarding.choices, githubIntent: 'connect' } } });
+    mocks.scanEnvironment.mockResolvedValue({ environmentKey: 'local', os: 'macos', architecture: 'arm64', shell: 'zsh', git: null, gh: null, agents: [{ id: 'claude', name: 'Claude Code', path: '/x', version: '1', detected: true, status: 'active', compatibility: 'x' }] });
+    render(<PersonalizationWizard onDone={vi.fn()} />);
+    expect(await screen.findByText('Claude Code')).toBeInTheDocument();
+    expect(screen.getByText(/Autorização pendente/)).toBeInTheDocument();
+  });
+
+  it('intenção de GitHub guardada no onboarding é retomada após o login (oferece conectar, sem abrir sozinho)', async () => {
+    const withIntent = { ...defaultStartupState().onboarding, choices: { ...defaultStartupState().onboarding.choices, githubIntent: 'connect' as const } };
+    useStartupStore.setState({ onboarding: withIntent });
+    const view = render(<PersonalizationWizard onDone={vi.fn()} />);
+    expect(screen.queryByRole('region', { name: 'Conexão do GitHub pendente' })).not.toBeInTheDocument();
+    view.unmount();
+    render(<CactosAuthContext.Provider value={{ user: { id: 'u' } } as never}><PersonalizationWizard onDone={vi.fn()} /></CactosAuthContext.Provider>);
+    expect(screen.getByRole('region', { name: 'Conexão do GitHub pendente' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Conectar GitHub/ })).toBeInTheDocument();
   });
 });

@@ -1,3 +1,13 @@
+export function trelloMemberBoardsEndpoint() {
+  return 'https://api.trello.com/1/members/me/boards?fields=id,name,url';
+}
+
+export function trelloBoardDetailsEndpoint(boardId) {
+  const id = encodeURIComponent(String(boardId ?? '').trim());
+  if (!id || id === 'undefined') throw new Error('trello_board_id_required');
+  return `https://api.trello.com/1/boards/${id}?fields=id,name,url&lists=all&list_fields=id,name,closed&cards=all&card_fields=id,idList,name,desc,url,due,dateLastActivity,idMembers,closed,labels&card_members=true&card_member_fields=id,fullName,username&checklists=all&checklist_fields=id,name,idCard,checkItems`;
+}
+
 export function normalizeTrelloStatus(card, listName) {
   if (card?.closed === true) return 'closed';
   if (typeof listName !== 'string' || !listName.trim()) return 'unknown';

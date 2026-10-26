@@ -36,6 +36,9 @@ type SidebarProps = {
   onOpenWorktreeAsProject: (project: Project, item: WorktreeItem) => void;
   onOpenAgents: () => void;
   onCloseProject?: (project: Project) => void;
+  onRenameCanvas?: (workspace: Workspace, name: string) => Promise<void>;
+  onDuplicateCanvas?: (workspace: Workspace, project: Project) => void;
+  onDeleteCanvas?: (workspace: Workspace, project: Project) => void;
   onOpenSettings: (section?: string) => void;
   onRestart: () => void;
   /** Incrementado pelo App quando worktrees foram criados/alterados. */
@@ -54,7 +57,7 @@ export function Sidebar(props: SidebarProps) {
   const {
     activeKind, tasksActive, projects, activeProject, workspacesByProject, activeWorkspace, agentSessions,
     onSearch, onOpenTasks, onOpenKind, onNewInstance, onProjectSelect, onWorkspaceSelect, onCreateWorkspace,
-    onAddProject, onCreateWorktree, onOpenWorktreeTerminal, onOpenWorktreeAsProject, onOpenAgents, onCloseProject, onOpenSettings,
+    onAddProject, onCreateWorktree, onOpenWorktreeTerminal, onOpenWorktreeAsProject, onOpenAgents, onCloseProject, onRenameCanvas, onDuplicateCanvas, onDeleteCanvas, onOpenSettings,
     onRestart, gitRefreshToken = 0,
   } = props;
   const [options, setOptions] = useState<WorkspaceOptions>(loadWorkspaceOptions);
@@ -155,6 +158,9 @@ export function Sidebar(props: SidebarProps) {
             onOpenWorktreeAsProject={onOpenWorktreeAsProject}
             onOpenAgents={onOpenAgents}
             onCloseProject={onCloseProject}
+            onRenameCanvas={onRenameCanvas}
+            onDuplicateCanvas={onDuplicateCanvas}
+            onDeleteCanvas={onDeleteCanvas}
             onCopyPath={copyPath}
           />
         </div>

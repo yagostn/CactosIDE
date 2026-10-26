@@ -11,6 +11,22 @@ export const APP_LINKS = {
   feedback: `${REPOSITORY_URL}/issues/new`,
 } as const;
 
+/** Termos e Privacidade só têm link quando a URL pública é configurada no build (VITE_CACTOS_TERMS_URL / VITE_CACTOS_PRIVACY_URL). */
+export const LEGAL_LINKS = {
+  terms: legalUrl(import.meta.env.VITE_CACTOS_TERMS_URL),
+  privacy: legalUrl(import.meta.env.VITE_CACTOS_PRIVACY_URL),
+};
+
+export function legalUrl(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  try {
+    const url = new URL(value.trim());
+    return url.protocol === 'https:' && !url.username && !url.password ? url.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function openAppLink(url: string): Promise<void> {
   if (isTauriRuntime) await openExternal(url);
   else window.open(url, '_blank', 'noopener,noreferrer');

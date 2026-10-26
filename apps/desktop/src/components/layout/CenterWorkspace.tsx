@@ -53,7 +53,13 @@ export function CenterWorkspace({ tabs, activeTabId, slotOf = defaultSlot, rende
         if (!tab) return null;
         const visible = slot === activeSlot;
         return (
-          <div key={slot} className="cx-center-slot" data-visible={visible || undefined} aria-hidden={!visible} hidden={!visible}>
+          <div
+            key={slot}
+            className="cx-center-slot"
+            data-visible={visible || undefined}
+            aria-hidden={!visible}
+            hidden={!visible}
+          >
             {renderTab(tab)}
           </div>
         );

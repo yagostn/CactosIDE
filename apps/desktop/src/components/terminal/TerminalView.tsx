@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { bufferToText, type TerminalHandle } from './terminal-output';
 import { listen } from '@tauri-apps/api/event';
 import { FitAddon } from '@xterm/addon-fit';
 import { Terminal } from '@xterm/xterm';
@@ -20,6 +21,8 @@ export type TerminalViewProps = {
   variant?: 'tab' | 'panel';
   onSessionId?: (sessionId: string | null) => void;
   onShell?: (shell: string) => void;
+  /** Entrega (e retira ao desmontar) um identificador para ler o texto da saída, ex.: "Copiar saída". */
+  onTerminal?: (handle: TerminalHandle | null) => void;
 };
 /** O FitAddon lança quando o renderer ainda não mediu a célula (contêiner oculto ou recém-criado). */
 function safeFit(fit: FitAddon) {
@@ -33,7 +36,7 @@ function safeFit(fit: FitAddon) {
 type TerminalOutput = { sessionId: string; data: string };
 type TerminalExit = { sessionId: string; code: number | null };
 
-export function TerminalView({ project, workspaceId = null, sshConnectionId = null, preferredSessionId = null, reuseRunning = true, variant = 'panel', onSessionId, onShell }: TerminalViewProps) {
+export function TerminalView({ project, workspaceId = null, sshConnectionId = null, preferredSessionId = null, reuseRunning = true, variant = 'panel', onSessionId, onShell, onTerminal }: TerminalViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<Terminal | null>(null);
   const sessionRef = useRef<string | null>(null);
@@ -46,11 +49,12 @@ export function TerminalView({ project, workspaceId = null, sshConnectionId = nu
   const [background, setBackground] = useState(() => resolveTerminalTheme(readTerminalPreferences()).background ?? '#0a0b0d');
   const onSessionIdRef = useRef(onSessionId);
   const onShellRef = useRef(onShell);
+  const onTerminalRef = useRef(onTerminal);
   const projectPath = project?.path ?? null;
   const remoteTerminal = Boolean(sshConnectionId || projectPath?.startsWith('ssh://'));
   const hasTarget = Boolean(projectPath || sshConnectionId);
 
-  useEffect(() => { onSessionIdRef.current = onSessionId; onShellRef.current = onShell; }, [onSessionId, onShell]);
+  useEffect(() => { onSessionIdRef.current = onSessionId; onShellRef.current = onShell; onTerminalRef.current = onTerminal; }, [onSessionId, onShell, onTerminal]);
 
   useEffect(() => {
     const terminalProjectPath = sshConnectionId ? `ssh://${sshConnectionId}` : projectPath;
@@ -82,6 +86,7 @@ export function TerminalView({ project, workspaceId = null, sshConnectionId = nu
     terminal.open(containerRef.current);
     safeFit(fit);
     terminalRef.current = terminal;
+    onTerminalRef.current?.({ readOutput: () => bufferToText(terminal.buffer.active.length, (index) => terminal.buffer.active.getLine(index)) });
     setStatus('Iniciando shell…');
     let disposed = false;
     let unlistenOutput: (() => void) | undefined;
@@ -187,6 +192,7 @@ export function TerminalView({ project, workspaceId = null, sshConnectionId = nu
       window.removeEventListener('cactos-ide:preferences', applyPreferences);
       unlistenOutput?.();
       unlistenExit?.();
+      onTerminalRef.current?.(null);
       terminal.dispose();
       terminalRef.current = null;
       sessionRef.current = null;

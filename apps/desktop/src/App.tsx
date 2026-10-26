@@ -1,22 +1,6 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { relaunch } from '@tauri-apps/plugin-process';
-import {
-  addEdge,
-  Background,
-  Controls,
-  MiniMap,
-  ReactFlow,
-  Panel,
-  useEdgesState,
-  useNodesState,
-  type Connection,
-  type Edge,
-  type EdgeChange,
-  type Node,
-  type NodeChange,
-  type OnNodeDrag,
-} from '@xyflow/react';
 import {
   Activity,
   Bug,
@@ -36,16 +20,18 @@ import {
 import {
   externalTaskSchema,
   type AgentSessionRecord,
-  type PanelKind,
   type Project,
   type Workspace,
 } from '@cactos-ide/shared-types';
-import { CanvasNode } from './components/CanvasNode';
-import { CanvasInitialFit, CanvasToolbar } from './components/canvas/CanvasToolbar';
+import { CanvasWorkspace } from './components/canvas/CanvasWorkspace';
+import { useCanvasCommands } from './components/canvas/canvas-commands-store';
 import { ChatWorkspace } from './components/ChatWorkspace';
 import { applySavedAppearance } from './components/settings/preferences';
 import { EditorPane } from './components/EditorPane';
 import { HomeView, type TemplatePreset } from './components/HomeView';
+import { CanvasEmptyState } from './components/canvas/CanvasEmptyState';
+import { askConfirm } from './components/shared/dialogs';
+import { copyName, nextCanvasName } from './lib/canvas-names';
 import { EmptyWorkspaceHome, type HomeAction } from './startup/home/EmptyWorkspaceHome';
 import { VSCODE_IMPORT_LABEL, usePendingSetup } from './startup/home/use-pending-setup';
 import { StartupSplash } from './startup/StartupSplash';
@@ -82,15 +68,12 @@ import {
   addExistingProject,
   selectDirectory,
   createWorkspace,
-  deleteWorkspaceConnection,
-  deleteWorkspacePanel,
+  renameWorkspace,
+  deleteWorkspace,
+  duplicateWorkspace,
   initializeRuntime,
   listProjects,
   listWorkspaces,
-  loadWorkspaceConnections,
-  loadWorkspacePanels,
-  saveWorkspaceConnection,
-  saveWorkspacePanel,
   touchProject,
   isTauriRuntime,
   listAgentSessions,
@@ -123,7 +106,6 @@ import { useGlobalTerminal } from './stores/global-terminal-store';
 import { useRightPanelStore, type RightTab } from './stores/right-panel-store';
 import { selectProjectTabs, useWorkspaceTabs, type ToolKind, type WorkspaceTab } from './stores/workspace-tabs-store';
 import { readStoredPreferences } from './lib/preferences-storage';
-import { EXTERNAL_TASK_DRAG_TYPE, parseExternalTaskDrag } from './lib/taskhub-dnd';
 
 const createSettingsPage = () =>
   lazy(() => import('./components/settings/SettingsPage').then((module) => ({ default: module.SettingsPage })));
@@ -157,45 +139,6 @@ function getCanvasPreferences(): CanvasPreferences {
   }
 }
 
-type CanvasTemplateKind = PanelKind | 'project';
-
-const TEMPLATE_KINDS: Record<TemplatePreset, CanvasTemplateKind[]> = {
-  empty: [],
-  fullstack: ['project', 'agent', 'terminal', 'git'],
-  review: ['project', 'agent', 'git'],
-  bugfix: ['project', 'agent', 'terminal'],
-  tests: ['project', 'agent', 'terminal'],
-  deploy: ['project', 'terminal', 'git'],
-  multiagent: ['project', 'agent', 'terminal'],
-  workspace_complete: ['project', 'agent', 'terminal', 'git', 'browser', 'tasks', 'note'],
-};
-
-function templateNodes(template: TemplatePreset, project: Project | null): Node[] {
-  const titles: Record<CanvasTemplateKind, string> = {
-    project: project?.name ?? 'Projeto não selecionado',
-    agent: 'Agente não configurado',
-    terminal: 'Terminal',
-    editor: 'Editor',
-    note: 'Nota',
-    git: 'Git',
-    browser: 'Navegador',
-    tasks: 'Tarefas',
-    'external-task': 'Tarefa externa',
-  };
-  return TEMPLATE_KINDS[template].map((kind, index) => ({
-    id: `template-${crypto.randomUUID()}-${index}`,
-    type: 'canvas',
-    position: { x: (index % 3) * 460, y: Math.floor(index / 3) * 320 },
-    style: { width: kind === 'terminal' ? 520 : 380, height: kind === 'terminal' ? 320 : 280 },
-    data: {
-      kind,
-      title: titles[kind],
-      ...(kind === 'project' && project ? { path: project.path } : {}),
-      ...(kind === 'agent' ? { status: 'not-configured' } : {}),
-    },
-  }));
-}
-
 const SETTINGS_SHORTCUT_CATEGORIES: Record<string, SettingsCategoryId> = {
   integrations: 'integrations',
   privacy: 'privacy',
@@ -210,9 +153,7 @@ export function App() {
   const [settingsCategory, setSettingsCategory] = useState<SettingsCategoryId>('general');
   const [SettingsPageView, setSettingsPageView] = useState(createSettingsPage);
   const [settingsLoadAttempt, setSettingsLoadAttempt] = useState(0);
-  const [nodes, setNodes, onNodesChangeState] = useNodesState<Node>([]);
-  const [edges, setEdges, onEdgesChangeState] = useEdgesState<Edge>([]);
-  const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>([]);
+  const [canvasCounts, setCanvasCounts] = useState({ nodes: 0, edges: 0 });
   const [commandOpen, setCommandOpen] = useState(false);
   const [commandQuery, setCommandQuery] = useState('');
   const [addProjectMode, setAddProjectMode] = useState<'menu' | 'clone' | 'create' | 'remote-folder' | null>(null);
@@ -344,85 +285,6 @@ export function App() {
     void installUpdate();
   }, [installUpdate, updateProgress]);
 
-  const removeNode = useCallback(
-    (nodeId: string) => {
-      setNodes((current) => current.filter((n) => n.id !== nodeId));
-      setEdges((current) => current.filter((e) => e.source !== nodeId && e.target !== nodeId));
-      void deleteWorkspacePanel(nodeId);
-    },
-    [setEdges, setNodes],
-  );
-
-  const onNodesChange = useCallback(
-    (changes: NodeChange<Node>[]) => {
-      onNodesChangeState(changes);
-      for (const change of changes) {
-        if (change.type === 'select') {
-          setSelectedNodeIds((current) =>
-            change.selected
-              ? [...new Set([...current, change.id])]
-              : current.filter((id) => id !== change.id),
-          );
-        }
-        if (change.type === 'remove') {
-          void deleteWorkspacePanel(change.id);
-          setSelectedNodeIds((current) => current.filter((id) => id !== change.id));
-        }
-      }
-    },
-    [onNodesChangeState],
-  );
-
-  const onEdgesChange = useCallback(
-    (changes: EdgeChange<Edge>[]) => {
-      onEdgesChangeState(changes);
-      for (const change of changes) {
-        if (change.type === 'remove') {
-          void deleteWorkspaceConnection(change.id);
-        }
-      }
-    },
-    [onEdgesChangeState],
-  );
-
-  const onConnect = useCallback(
-    (connection: Connection) => {
-      if (!connection.source || !connection.target) return;
-      const edgeId = `edge-${connection.source}-${connection.target}-${Date.now()}`;
-      setEdges((eds) => addEdge({ ...connection, id: edgeId, animated: true }, eds));
-      if (activeWorkspace) {
-        void saveWorkspaceConnection({
-          id: edgeId,
-          workspaceId: activeWorkspace.id,
-          sourcePanelId: connection.source,
-          targetPanelId: connection.target,
-        });
-      }
-    },
-    [activeWorkspace, setEdges],
-  );
-
-  const onNodeDragStop: OnNodeDrag = useCallback(
-    (_event, node) => {
-      if (!activeWorkspace) return;
-      const existing = nodes.find((n) => n.id === node.id);
-      const kind = (existing?.data?.kind as PanelKind) ?? 'note';
-      const title = (existing?.data?.title as string) ?? 'Painel';
-      void saveWorkspacePanel({
-        id: node.id,
-        workspaceId: activeWorkspace.id,
-        title,
-        kind,
-        x: Math.round(node.position.x),
-        y: Math.round(node.position.y),
-        width: Number(node.measured?.width ?? node.width ?? 380),
-        height: Number(node.measured?.height ?? node.height ?? 280),
-        data: (existing?.data as Record<string, unknown>) ?? {},
-      });
-    },
-    [activeWorkspace, nodes],
-  );
-
 
   const [notice, setNotice] = useState<string | null>(null);
   useEffect(() => {
@@ -431,43 +293,12 @@ export function App() {
     return () => window.clearTimeout(timer);
   }, [notice]);
 
+  // O conteúdo do canvas é carregado pelo próprio CanvasWorkspace; aqui só marcamos o workspace ativo.
   const activateWorkspace = useCallback(
     async (workspace: Workspace) => {
       setActiveWorkspace(workspace);
-      if (!isTauriRuntime) {
-        setNodes([]);
-        setEdges([]);
-        return;
-      }
-      try {
-        const [panels, connections] = await Promise.all([
-          loadWorkspacePanels(workspace.id),
-          loadWorkspaceConnections(workspace.id),
-        ]);
-        setNodes(
-          panels.map((panel) => ({
-            id: panel.id,
-            type: 'canvas',
-            position: { x: panel.x, y: panel.y },
-            style: { width: panel.width, height: panel.height },
-            data: { ...panel.data, kind: panel.kind, title: panel.title, onDelete: removeNode },
-          })),
-        );
-        setEdges(
-          connections.map((connection) => ({
-            id: connection.id,
-            source: connection.sourcePanelId,
-            target: connection.targetPanelId,
-            label: connection.label,
-            animated: true,
-          })),
-        );
-      } catch {
-        setNodes([]);
-        setEdges([]);
-      }
     },
-    [removeNode, setActiveWorkspace, setEdges, setNodes],
+    [setActiveWorkspace],
   );
 
   const openCanvasTab = useCallback(
@@ -489,6 +320,7 @@ export function App() {
     [activateWorkspace],
   );
 
+  const createCanvasRef = useRef<((project: Project) => Promise<void>) | null>(null);
   const focusCanvas = useCallback(() => {
     const api = useWorkspaceTabs.getState();
     const { activeProject: project, activeWorkspace: workspace } = useIdeStore.getState();
@@ -497,9 +329,17 @@ export function App() {
     const existing =
       scoped.find((tab) => tab.kind === 'canvas' && tab.workspaceId === workspace?.id) ??
       scoped.find((tab) => tab.kind === 'canvas');
-    if (existing) api.activate(existing.id);
-    else if (workspace) openCanvasTab(workspace);
-  }, [openCanvasTab]);
+    if (existing) return api.activate(existing.id);
+    if (workspace) return openCanvasTab(workspace);
+    // O usuário pediu um Canvas explicitamente: abre o primeiro existente do projeto ou cria um novo.
+    const [first] = workspaceOptions;
+    if (first) {
+      setActiveWorkspace(first);
+      openCanvasTab(first);
+    } else {
+      void createCanvasRef.current?.(project);
+    }
+  }, [openCanvasTab, setActiveWorkspace, workspaceOptions]);
 
   const activateProject = useCallback(
     async (project: Project) => {
@@ -514,19 +354,15 @@ export function App() {
         remembered?.kind === 'canvas'
           ? loaded.find((workspace) => workspace.id === remembered.workspaceId)
           : undefined;
-      const chosen = rememberedWorkspace ?? loaded[0] ?? null;
+      // Abrir um projeto NÃO cria nem abre canvas: só restaura o que o usuário já tinha aberto.
+      const chosen = rememberedWorkspace ?? null;
       if (chosen) {
         await activateWorkspace(chosen);
-        const hasTabs = api.tabs.some((tab) => tab.projectId === project.id && tab.kind !== 'home');
-        if (!hasTabs)
-          api.open({ kind: 'canvas', projectId: project.id, workspaceId: chosen.id, title: chosen.name });
       } else {
         setActiveWorkspace(null);
-        setNodes([]);
-        setEdges([]);
       }
     },
-    [activateWorkspace, setActiveProject, setActiveWorkspace, setEdges, setNodes],
+    [activateWorkspace, setActiveProject, setActiveWorkspace],
   );
 
   // Aba de canvas ativa define qual workspace (canvas) está carregado no ReactFlow.
@@ -543,7 +379,7 @@ export function App() {
     async (project: Project) => {
       try {
         const existing = workspacesByProject[project.id] ?? [];
-        const created = await createWorkspace(project.id, `Canvas ${existing.length + 1}`);
+        const created = await createWorkspace(project.id, nextCanvasName(existing));
         setWorkspacesByProject((current) => ({
           ...current,
           [project.id]: [...(current[project.id] ?? []).filter((item) => item.id !== created.id), created],
@@ -557,6 +393,55 @@ export function App() {
     },
     [openCanvasTab, setActiveProject, workspacesByProject],
   );
+
+  createCanvasRef.current = createCanvas;
+
+  const renameCanvas = useCallback(async (workspace: Workspace, name: string) => {
+    const updated = await renameWorkspace(workspace.id, name);
+    setWorkspacesByProject((current) => ({ ...current, [updated.projectId]: (current[updated.projectId] ?? []).map((item) => (item.id === updated.id ? updated : item)) }));
+    setWorkspaceOptions((current) => current.map((item) => (item.id === updated.id ? updated : item)));
+    if (useIdeStore.getState().activeWorkspace?.id === updated.id) setActiveWorkspace(updated);
+    const api = useWorkspaceTabs.getState();
+    for (const tab of api.tabs) if (tab.kind === 'canvas' && tab.workspaceId === updated.id) api.patch(tab.id, { title: updated.name });
+  }, [setActiveWorkspace]);
+
+  const duplicateCanvas = useCallback(async (workspace: Workspace, project: Project) => {
+    try {
+      const siblings = workspacesByProject[project.id] ?? [];
+      const created = await duplicateWorkspace(workspace.id, copyName(workspace.name, siblings));
+      setWorkspacesByProject((current) => ({ ...current, [project.id]: [...(current[project.id] ?? []), created] }));
+      setWorkspaceOptions((current) => [...current, created]);
+      if (useIdeStore.getState().activeProject?.id !== project.id) setActiveProject(project);
+      openCanvasTab(created);
+    } catch (caught) {
+      setNotice(runtimeErrorMessage(caught, 'Não foi possível duplicar o canvas.'));
+    }
+  }, [openCanvasTab, setActiveProject, workspacesByProject]);
+
+  const deleteCanvas = useCallback(async (workspace: Workspace, project: Project) => {
+    const api = useWorkspaceTabs.getState();
+    const bound = api.tabs.filter((tab) => tab.kind !== 'canvas' && tab.workspaceId === workspace.id);
+    const liveTerminals = bound.filter((tab) => tab.kind === 'terminal' && tab.live).length;
+    const dirty = api.tabs.filter((tab) => tab.kind === 'file' && tab.dirty && tab.workspaceId === workspace.id).length;
+    const warnings = [
+      'Painéis, conexões, anotações e a disposição deste canvas serão excluídos. Isso não pode ser desfeito.',
+      liveTerminals > 0 ? `${liveTerminals} terminal(is) ativo(s) abertos como aba continuam rodando; feche-os separadamente se quiser encerrá-los.` : '',
+      dirty > 0 ? `${dirty} arquivo(s) com alterações não salvas continuam abertos e não serão afetados.` : '',
+    ].filter(Boolean).join('\n\n');
+    const accepted = await askConfirm({ title: `Excluir o canvas “${workspace.name}”?`, description: warnings, confirmLabel: 'Excluir canvas', destructive: true });
+    if (!accepted) return;
+    try {
+      await deleteWorkspace(workspace.id);
+      for (const tab of api.tabs) if (tab.kind === 'canvas' && tab.workspaceId === workspace.id) api.close(tab.id);
+      setWorkspacesByProject((current) => ({ ...current, [project.id]: (current[project.id] ?? []).filter((item) => item.id !== workspace.id) }));
+      setWorkspaceOptions((current) => current.filter((item) => item.id !== workspace.id));
+      if (useIdeStore.getState().activeWorkspace?.id === workspace.id) {
+        setActiveWorkspace(null);
+      }
+    } catch (caught) {
+      setNotice(runtimeErrorMessage(caught, 'Não foi possível excluir o canvas.'));
+    }
+  }, [setActiveWorkspace]);
 
   const openTerminalTab = useCallback(
     (options: { cwd?: string; sshConnectionId?: string; title?: string } = {}) => {
@@ -691,15 +576,6 @@ export function App() {
     [],
   );
 
-  const focusEditor = useCallback(() => {
-    const api = useWorkspaceTabs.getState();
-    const files = selectProjectTabs(api.tabs, useIdeStore.getState().activeProject?.id ?? null).filter(
-      (tab) => tab.kind === 'file',
-    );
-    const target = files.find((tab) => tab.path === lastFile) ?? files[0];
-    if (target) api.activate(target.id);
-  }, [lastFile]);
-
   const patchTab = useCallback<(id: string, patch: Partial<Omit<WorkspaceTab, 'id' | 'kind'>>) => void>(
     (id, patch) => useWorkspaceTabs.getState().patch(id, patch),
     [],
@@ -748,19 +624,15 @@ export function App() {
     return dirty ? `Salve ou feche “${dirty.path}” antes de alterar este caminho.` : null;
   }, []);
 
-  /** Atalho para telas antigas: duplo clique em nós do canvas leva à ferramenta equivalente. */
-  const openToolForNode = useCallback(
-    (kind: string | undefined) => {
+  /** Ação "Abrir" da barra contextual de um painel do Canvas: leva à ferramenta equivalente da IDE. */
+  const openCanvasTool = useCallback(
+    (kind: string) => {
       if (kind === 'project') showRightTab('files');
       else if (kind === 'git') showRightTab('git');
-      else if (kind === 'editor') focusEditor();
-      else if (kind === 'agent') openTool('agents');
       else if (kind === 'terminal') openTerminalTab();
       else if (kind === 'tasks') openTool('tasks');
-      else if (kind === 'browser') openTool('browser');
-      else if (kind === 'note') openTool('notes');
     },
-    [focusEditor, openTerminalTab, openTool, showRightTab],
+    [openTerminalTab, openTool, showRightTab],
   );
 
   const openSshTerminal = useCallback(
@@ -832,125 +704,7 @@ export function App() {
     [handleProjectAdded],
   );
 
-  const handleApplyTemplate = useCallback(
-    (template: TemplatePreset) => {
-      const presetNodes = templateNodes(template, activeProject);
-      const presetEdges: Edge[] = presetNodes.slice(1).map((node, index) => ({
-        id: `template-edge-${crypto.randomUUID()}-${index}`,
-        source: presetNodes[index].id,
-        target: node.id,
-        animated: true,
-      }));
 
-      if (activeWorkspace) {
-        void (async () => {
-          await Promise.all([
-            ...nodes.map((node) => deleteWorkspacePanel(node.id)),
-            ...edges.map((edge) => deleteWorkspaceConnection(edge.id)),
-          ]);
-          await Promise.all(
-            presetNodes.map((node) =>
-              saveWorkspacePanel({
-                id: node.id,
-                workspaceId: activeWorkspace.id,
-                title: String(node.data.title ?? 'Painel'),
-                kind: (node.data.kind as PanelKind) ?? 'note',
-                x: node.position.x,
-                y: node.position.y,
-                width: Number(node.style?.width ?? 380),
-                height: Number(node.style?.height ?? 280),
-                data: node.data as Record<string, unknown>,
-              }),
-            ),
-          );
-          await Promise.all(
-            presetEdges.map((edge) =>
-              saveWorkspaceConnection({
-                id: edge.id,
-                workspaceId: activeWorkspace.id,
-                sourcePanelId: edge.source,
-                targetPanelId: edge.target,
-                ...(typeof edge.label === 'string' ? { label: edge.label } : {}),
-              }),
-            ),
-          );
-        })();
-      }
-
-      setNodes(
-        presetNodes.map((n) => ({
-          ...n,
-          data: {
-            ...n.data,
-            onDelete: removeNode,
-          },
-        })),
-      );
-      setEdges(presetEdges);
-      focusCanvas();
-    },
-    [activeProject, activeWorkspace, edges, focusCanvas, nodes, removeNode, setEdges, setNodes],
-  );
-
-  const addCanvasPanel = useCallback(
-    (kind: PanelKind) => {
-      const titles: Record<PanelKind, string> = {
-        agent: 'Novo agente',
-        terminal: 'Terminal',
-        editor: 'Editor',
-        note: 'Nota',
-        git: 'Git',
-        browser: 'Browser',
-        tasks: 'Tarefas',
-        'external-task': 'Tarefa externa',
-      };
-      const id = `panel-${crypto.randomUUID()}`;
-      const position = {
-        x: 80 + (nodes.length % 4) * 460,
-        y: 80 + Math.floor(nodes.length / 4) * 320,
-      };
-      const data = { kind, title: titles[kind], onDelete: removeNode };
-      const node: Node = { id, type: 'canvas', position, style: { width: 380, height: 280 }, data };
-      setNodes((current) => [...current, node]);
-      if (activeWorkspace) {
-        void saveWorkspacePanel({
-          id,
-          workspaceId: activeWorkspace.id,
-          title: titles[kind],
-          kind,
-          x: position.x,
-          y: position.y,
-          width: 380,
-          height: 280,
-          data,
-        });
-      }
-    },
-    [activeWorkspace, nodes.length, removeNode, setNodes],
-  );
-
-  const autoLayoutCanvas = useCallback(() => {
-    const columns = Math.max(1, Math.ceil(Math.sqrt(nodes.length)));
-    const laidOut = nodes.map((node, index) => {
-      const position = { x: (index % columns) * 480, y: Math.floor(index / columns) * 320 };
-      if (activeWorkspace) {
-        const kind = (node.data.kind as PanelKind) ?? 'note';
-        void saveWorkspacePanel({
-          id: node.id,
-          workspaceId: activeWorkspace.id,
-          title: String(node.data.title ?? 'Painel'),
-          kind,
-          x: position.x,
-          y: position.y,
-          width: Number(node.measured?.width ?? node.width ?? 380),
-          height: Number(node.measured?.height ?? node.height ?? 280),
-          data: node.data as Record<string, unknown>,
-        });
-      }
-      return { ...node, position };
-    });
-    setNodes(laidOut);
-  }, [activeWorkspace, nodes, setNodes]);
 
 
   useEffect(() => {
@@ -1047,52 +801,20 @@ export function App() {
     const addExternalTask = (event: Event) => {
       const parsed = externalTaskSchema.safeParse((event as CustomEvent<unknown>).detail);
       if (!parsed.success) return;
-      const task = parsed.data;
-      const id = `external-task-${task.id}`;
-      const data = {
-        kind: 'external-task',
-        title: task.title,
-        provider: task.provider,
-        connectionId: task.connectionId,
-        externalId: task.externalId,
-        externalUrl: task.externalUrl,
-        containerId: task.containerId,
-        cactosProjectId: task.cactosProjectId,
-        cactosWorkspaceId: task.cactosWorkspaceId,
-        description: task.description,
-        status: task.status,
-        capabilities: task.capabilities,
-        taskId: task.id,
-        onDelete: removeNode,
-      };
-      setNodes((current) => {
-        if (current.some((node) => node.id === id)) return current;
-        const position = {
-          x: 80 + (current.length % 4) * 460,
-          y: 80 + Math.floor(current.length / 4) * 320,
-        };
-        if (activeWorkspace)
-          void saveWorkspacePanel({
-            id,
-            workspaceId: activeWorkspace.id,
-            title: data.title,
-            kind: 'external-task',
-            x: position.x,
-            y: position.y,
-            width: 300,
-            height: 190,
-            data,
-          });
-        return [
-          ...current,
-          { id, type: 'canvas', position, style: { width: 300, height: 190 }, data },
-        ];
-      });
+      useCanvasCommands.getState().push({ type: 'external-task', task: parsed.data });
       focusCanvas();
     };
     window.addEventListener('cactos-ide:add-external-task', addExternalTask);
     return () => window.removeEventListener('cactos-ide:add-external-task', addExternalTask);
-  }, [activeWorkspace, focusCanvas, removeNode, setNodes]);
+  }, [focusCanvas]);
+
+  const handleApplyTemplate = useCallback(
+    (template: TemplatePreset) => {
+      useCanvasCommands.getState().push({ type: 'template', preset: template });
+      focusCanvas();
+    },
+    [focusCanvas],
+  );
 
   useEffect(() => {
     if (!activeProject || !isTauriRuntime) {
@@ -1153,25 +875,19 @@ export function App() {
       if (!defaultProj) {
         setWorkspaceOptions([]);
         setActiveWorkspace(null);
-        setNodes([]);
-        setEdges([]);
         return;
       }
       const available = loadedWorkspacesByProject[defaultProj.id] ?? [];
       setWorkspaceOptions(available);
       const api = useWorkspaceTabs.getState();
       const remembered = api.tabs.find((tab) => tab.id === api.activeByProject[defaultProj.id]);
-      const chosen =
-        (remembered?.kind === 'canvas' && available.find((item) => item.id === remembered.workspaceId)) ||
-        available[0] ||
-        null;
+      // Só restaura um canvas que estava aberto; nunca cria nem abre um por conta própria.
+      const chosen = (remembered?.kind === 'canvas' && available.find((item) => item.id === remembered.workspaceId)) || null;
       if (!chosen) {
         setActiveWorkspace(null);
         return;
       }
       await activateWorkspace(chosen);
-      if (!api.tabs.some((tab) => tab.projectId === defaultProj.id && tab.kind !== 'home'))
-        api.open({ kind: 'canvas', projectId: defaultProj.id, workspaceId: chosen.id, title: chosen.name });
     })()
       .catch((caught: unknown) => {
         if (!cancelled) setNotice(runtimeErrorMessage(caught, 'Não foi possível carregar os projetos.'));
@@ -1184,7 +900,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [activateWorkspace, setActiveProject, setActiveWorkspace, setEdges, setNodes, setProjects]);
+  }, [activateWorkspace, setActiveProject, setActiveWorkspace, setProjects]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -1260,8 +976,6 @@ export function App() {
 
   useRestoreTerminals(activeProject, activeWorkspace);
 
-  const nodeTypes = useMemo(() => ({ canvas: CanvasNode }), []);
-
   const projectOf = (tab: WorkspaceTab): Project | null =>
     projects.find((item) => item.id === tab.projectId) ?? activeProject;
 
@@ -1329,64 +1043,18 @@ export function App() {
       );
     }
     return (
-                    <main
-                      className="relative h-full min-w-0 overflow-hidden bg-background"
-                      onDragOver={(event) => {
-                        if (event.dataTransfer.types.includes(EXTERNAL_TASK_DRAG_TYPE))
-                          event.preventDefault();
-                      }}
-                      onDrop={(event) => {
-                        event.preventDefault();
-                        const task = parseExternalTaskDrag(event.dataTransfer);
-                        if (task)
-                          window.dispatchEvent(
-                            new CustomEvent('cactos-ide:add-external-task', {
-                              detail: externalTaskSchema.parse(task),
-                            }),
-                          );
-                      }}
-                    >
-                      <div className="relative h-full w-full">
-                        <ReactFlow
-                          nodes={nodes}
-                          edges={edges}
-                          onNodesChange={onNodesChange}
-                          onEdgesChange={onEdgesChange}
-                          onConnect={onConnect}
-                          onNodeDragStop={onNodeDragStop}
-                          onNodeDoubleClick={(_event, node) => openToolForNode(node.data.kind as string | undefined)}
-                          nodeTypes={nodeTypes}
-                          fitView
-                          fitViewOptions={{ padding: 0.28, minZoom: 0.2, maxZoom: 0.7 }}
-                          snapToGrid={canvasPreferences.snapToGrid}
-                          snapGrid={[18, 18]}
-                          minZoom={0.2}
-                          maxZoom={2}
-                          defaultEdgeOptions={{ animated: true }}
-                        >
-                          <CanvasInitialFit
-                            key={activeWorkspace?.id ?? activeProject?.id ?? 'empty'}
-                            nodeCount={nodes.length}
-                          />
-                          <Panel position="top-left" className="!m-3">
-                            <CanvasToolbar
-                              selectedCount={selectedNodeIds.length}
-                              onAdd={addCanvasPanel}
-                              onAutoLayout={autoLayoutCanvas}
-                              onDeleteSelected={() => {
-                                for (const id of selectedNodeIds) removeNode(id);
-                                setSelectedNodeIds([]);
-                              }}
-                            />
-                          </Panel>
-                          <Background gap={18} size={1} color="oklch(30% .01 260)" />
-                          {canvasPreferences.minimap && (
-                            <MiniMap pannable zoomable position="top-right" />
-                          )}
-                          <Controls showInteractive={false} position="bottom-left" />
-                        </ReactFlow>
-                      </div>
-                    </main>
+                    <CanvasWorkspace
+                      project={activeProject}
+                      workspace={activeWorkspace}
+                      snapToGrid={canvasPreferences.snapToGrid}
+                      minimap={canvasPreferences.minimap}
+                      onOpenTool={openCanvasTool}
+                      onOpenFile={(path, line) => openEditorFile(path, null, line)}
+                      onOpenDiff={(path, original) => openEditorFile(path, original)}
+                      onOpenAgentSettings={() => openSettings('agents')}
+                      onCountsChange={(nodes, edges) => setCanvasCounts((current) => (current.nodes === nodes && current.edges === edges ? current : { nodes, edges }))}
+                      onNotice={setNotice}
+                    />
     );
   };
 
@@ -1421,8 +1089,6 @@ export function App() {
     setActiveProject(null);
     setActiveWorkspace(null);
     setWorkspaceOptions([]);
-    setNodes([]);
-    setEdges([]);
     setView('workspace');
   }
 
@@ -1509,6 +1175,9 @@ export function App() {
                 })();
               }}
               onCreateWorkspace={(project) => void createCanvas(project)}
+              onRenameCanvas={renameCanvas}
+              onDuplicateCanvas={(workspace, project) => void duplicateCanvas(workspace, project)}
+              onDeleteCanvas={(workspace, project) => void deleteCanvas(workspace, project)}
               onAddProject={() => setAddProjectMode('menu')}
               onCreateWorktree={(project) => setWorktreeDialog({ projectId: project.id })}
               onOpenWorktreeTerminal={(project, path) => {
@@ -1549,6 +1218,7 @@ export function App() {
               activeTabId={currentTab?.id ?? null}
               slotOf={(tab) => (tab.kind === 'canvas' ? 'canvas' : tab.id)}
               renderTab={renderTab}
+              empty={<CanvasEmptyState />}
             />
           }
           rightTitlebar={
@@ -1570,8 +1240,8 @@ export function App() {
               project={activeProject}
               agentSessions={agentSessions}
               terminalCount={terminalCount}
-              nodeCount={nodes.length}
-              edgeCount={edges.length}
+              nodeCount={canvasCounts.nodes}
+              edgeCount={canvasCounts.edges}
               updateVersion={availableUpdate?.version ?? null}
               onOpenGit={() => showRightTab('git')}
               onOpenUpdate={() => openSettings('updates')}

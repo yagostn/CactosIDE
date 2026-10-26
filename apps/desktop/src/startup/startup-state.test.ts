@@ -9,8 +9,10 @@ const completed = (patch: Partial<StartupState['personalization']> = {}): Startu
 };
 
 describe('fases da primeira experiência', () => {
-  it('primeira execução: onboarding → auth → personalização → workspace, sem pular nem repetir', () => {
+  it('primeira execução: apresentação → onboarding → auth → personalização → workspace, sem pular nem repetir', () => {
     const state = defaultStartupState();
+    expect(resolveStartupPhase({ state, authRequired: true, authenticated: false })).toBe('presentation');
+    state.onboarding.presentedAt = '2026-10-26T09:59:00.000Z';
     expect(resolveStartupPhase({ state, authRequired: true, authenticated: false })).toBe('onboarding');
     state.onboarding.completedAt = '2026-10-26T10:00:00.000Z';
     expect(resolveStartupPhase({ state, authRequired: true, authenticated: false })).toBe('auth');
@@ -34,17 +36,20 @@ describe('fases da primeira experiência', () => {
   it('migra o onboarding v1 concluído sem repetir assistentes e retoma o passo do v1 incompleto', () => {
     const done = parseStartupState(null, JSON.stringify({ completed: true, completedAt: '2026-10-01T00:00:00.000Z' }));
     expect(done.onboarding.completedAt).toBe('2026-10-01T00:00:00.000Z');
+    expect(done.onboarding.presentedAt).toBe('2026-10-01T00:00:00.000Z');
     expect(resolveStartupPhase({ state: done, authRequired: false, authenticated: false })).toBe('workspace');
     const partial = parseStartupState(null, JSON.stringify({ step: 3 }));
     expect(partial.onboarding).toMatchObject({ step: 3, completedAt: null });
+    expect(partial.onboarding.presentedAt).not.toBeNull();
+    expect(resolveStartupPhase({ state: partial, authRequired: false, authenticated: false })).toBe('onboarding');
   });
 
   it('descarta JSON corrompido, passos fora do intervalo e escolhas inválidas', () => {
     expect(parseStartupState('{{{')).toEqual(defaultStartupState());
-    const state = parseStartupState(JSON.stringify({ onboarding: { step: 99, completedAt: 'lixo', choices: { vscodeImport: 'sim', integrations: { trello: 'wanted', x: 'hack' }, githubIntent: 'zzz', host: '' } } }));
+    const state = parseStartupState(JSON.stringify({ onboarding: { step: 99, completedAt: 'lixo', choices: { vscodeImport: 'sim', integrations: { trello: 'wanted', x: 'hack' }, githubIntent: 'zzz', } } }));
     expect(state.onboarding.step).toBe(4);
     expect(state.onboarding.completedAt).toBeNull();
-    expect(state.onboarding.choices).toMatchObject({ vscodeImport: false, integrations: { trello: 'wanted' }, githubIntent: null, host: 'local' });
+    expect(state.onboarding.choices).toMatchObject({ vscodeImport: false, integrations: { trello: 'wanted' }, githubIntent: null });
   });
 
   it('só conclui com consentimento e lista integrações pendentes ainda não conectadas', () => {
@@ -54,5 +59,18 @@ describe('fases da primeira experiência', () => {
     expect(canFinishOnboarding(state)).toBe(true);
     state.onboarding.choices.integrations = { trello: 'wanted', notion: 'wanted', github: 'skipped' };
     expect(pendingIntegrations(state, ['notion'])).toEqual(['trello']);
+  });
+});
+
+describe('sem host padrão', () => {
+  it('o estado não tem mais o campo host e ignora valores antigos persistidos', () => {
+    expect(defaultStartupState().onboarding.choices).not.toHaveProperty('host');
+    const state = parseStartupState(JSON.stringify({ onboarding: { step: 1, completedAt: null, choices: { host: 'ssh-9' } } }));
+    expect(state.onboarding.choices).not.toHaveProperty('host');
+  });
+  it('quem concluiu o onboarding v2 sem presentedAt não vê a apresentação', () => {
+    const state = parseStartupState(JSON.stringify({ onboarding: { step: 4, completedAt: '2026-10-20T10:00:00.000Z', choices: {} }, personalization: { status: 'completed' } }));
+    expect(state.onboarding.presentedAt).toBe('2026-10-20T10:00:00.000Z');
+    expect(resolveStartupPhase({ state, authRequired: false, authenticated: false })).toBe('workspace');
   });
 });

@@ -10,11 +10,11 @@ const mocks = vi.hoisted(() => ({
   addManualAgent: vi.fn(),
   readGitSetup: vi.fn(),
   readGithubLogin: vi.fn(),
-  readSshHosts: vi.fn(),
+  detectAgentsProgressively: vi.fn(),
   loadTaskHub: vi.fn(),
 }));
 vi.mock('../setup-service', async (importOriginal) => ({ ...(await importOriginal<typeof import('../setup-service')>()), ...mocks }));
-vi.mock('../../lib/app-links', () => ({ openAppLink: vi.fn() }));
+vi.mock('../../lib/app-links', () => ({ openAppLink: vi.fn(), LEGAL_LINKS: { terms: 'https://cactos.test/termos', privacy: null } }));
 
 const env = {
   environmentKey: 'local',
@@ -44,7 +44,13 @@ describe('FirstRunFlow (5 etapas antes do login)', () => {
     mocks.setAgentEnabled.mockResolvedValue(undefined);
     mocks.addManualAgent.mockResolvedValue(undefined);
     mocks.readGitSetup.mockResolvedValue({ gitInstalled: true, gitVersion: 'git version 2.50.0', userName: 'QA', userEmail: 'qa@test.invalid', ghInstalled: true, ghAuthenticated: false });
-    mocks.readSshHosts.mockResolvedValue([{ id: 'ssh-1', name: 'VPS', host: 'h.test' }]);
+    mocks.detectAgentsProgressively.mockImplementation(async (ids: string[], onResult: (probe: unknown) => void) => {
+      for (const id of ids) {
+        const found = env.agents.find((agent) => agent.id === id);
+        onResult({ agent: found ?? { id, name: id, path: null, version: null, detected: false, status: 'detected', compatibility: 'unavailable' }, elapsedMs: 3, cached: false });
+      }
+      return { firstMs: 3, totalMs: 20 };
+    });
     mocks.loadTaskHub.mockResolvedValue(null);
   });
 
@@ -70,22 +76,25 @@ describe('FirstRunFlow (5 etapas antes do login)', () => {
     render(<FirstRunFlow onFinished={vi.fn()} />);
     const claude = await screen.findByRole('switch', { name: 'Habilitar Claude Code' });
     expect(screen.getAllByText('Autenticação não verificada')).toHaveLength(1);
-    expect(screen.getByRole('switch', { name: 'Habilitar Codex' })).toBeDisabled();
+    expect(screen.getByRole('switch', { name: 'Habilitar Codex CLI' })).toBeDisabled();
+    expect(screen.getAllByText('Não instalado').length).toBeGreaterThan(0);
     fireEvent.click(claude);
     await waitFor(() => expect(mocks.setAgentEnabled).toHaveBeenCalledWith('local', 'claude', true));
-    expect(mocks.scanEnvironment).toHaveBeenCalledTimes(2);
-    fireEvent.click(screen.getByRole('button', { name: 'Informar caminho' }));
-    fireEvent.change(screen.getByLabelText('Caminho do executável de Codex'), { target: { value: '/opt/codex' } });
+    expect(claude).toHaveAttribute('aria-checked', 'true');
+    expect(mocks.detectAgentsProgressively).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(screen.getByText('Codex CLI').closest('li')!).getByRole('button', { name: 'Informar caminho' }));
+    fireEvent.change(screen.getByLabelText('Caminho do executável de Codex CLI'), { target: { value: '/opt/codex' } });
     fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
     await waitFor(() => expect(mocks.addManualAgent).toHaveBeenCalledWith('local', 'codex', '/opt/codex'));
     expect(screen.getByRole('button', { name: 'Pular por enquanto' })).toBeInTheDocument();
   });
 
   it('mostra erro recuperável quando a detecção falha', async () => {
-    mocks.scanEnvironment.mockRejectedValueOnce(new Error('sem permissão'));
+    mocks.detectAgentsProgressively.mockRejectedValueOnce(new Error('sem permissão'));
     useStartupStore.setState({ onboarding: { ...defaultStartupState().onboarding, step: 1 } });
     render(<FirstRunFlow onFinished={vi.fn()} />);
     expect(await screen.findByRole('alert')).toHaveTextContent('sem permissão');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Detectar novamente' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: 'Detectar novamente' }));
     expect(await screen.findByRole('switch', { name: 'Habilitar Claude Code' })).toBeInTheDocument();
   });
@@ -115,7 +124,7 @@ describe('FirstRunFlow (5 etapas antes do login)', () => {
     expect(stored().onboarding.choices.githubIntent).toBe('existing');
   });
 
-  it('integrações sem sessão: "Precisa de autorização", intenção salva e host SSH sem conectar', async () => {
+  it('integrações sem sessão: "Precisa de autorização", intenção salva e nenhuma pergunta de host', async () => {
     useStartupStore.setState({ onboarding: { ...defaultStartupState().onboarding, step: 3 } });
     render(<FirstRunFlow onFinished={vi.fn()} />);
     const list = await screen.findByRole('list', { name: 'Integrações do Task Hub' });
@@ -124,13 +133,14 @@ describe('FirstRunFlow (5 etapas antes do login)', () => {
     const trello = within(within(list).getByText('Trello').closest('li')!);
     fireEvent.click(trello.getByRole('button', { name: 'Conectar depois do login' }));
     expect(stored().onboarding.choices.integrations).toEqual({ trello: 'wanted' });
-    fireEvent.click(await screen.findByRole('radio', { name: /VPS · SSH/ }));
-    expect(stored().onboarding.choices.host).toBe('ssh-1');
+    expect(screen.queryByText('Host padrão')).not.toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup', { name: 'Host padrão' })).not.toBeInTheDocument();
+    expect(stored().onboarding.choices).not.toHaveProperty('host');
   });
 
   it('revisão: lista pendências sem bloquear, permite editar e conclui de forma idempotente', async () => {
     const onFinished = vi.fn();
-    useStartupStore.setState({ onboarding: { step: 4, completedAt: null, choices: { ...defaultStartupState().onboarding.choices, consentAcceptedAt: '2026-10-26T10:00:00.000Z', githubIntent: 'connect', integrations: { trello: 'wanted', github: 'wanted' } } } });
+    useStartupStore.setState({ onboarding: { step: 4, presentedAt: '2026-10-26T09:00:00.000Z', completedAt: null, choices: { ...defaultStartupState().onboarding.choices, consentAcceptedAt: '2026-10-26T10:00:00.000Z', githubIntent: 'connect', integrations: { trello: 'wanted', github: 'wanted' } } } });
     render(<FirstRunFlow onFinished={onFinished} />);
     expect(await screen.findByText('Nenhum agente habilitado ainda.')).toBeInTheDocument();
     expect(screen.getByText('GitHub será autorizado após o login.')).toBeInTheDocument();

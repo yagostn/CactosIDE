@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { askConfirm } from './shared/dialogs';
 import { listen } from '@tauri-apps/api/event';
 import { Check, GitBranch, PauseCircle, Play, Plus, RefreshCw, Square } from 'lucide-react';
 import type { Project, Workspace } from '@cactos-ide/shared-types';
@@ -343,7 +344,7 @@ export function WorkflowPanel({
   };
 
   const cancel = async () => {
-    if (!activeRun || !window.confirm('Cancelar a execução deste workflow?')) return;
+    if (!activeRun || !(await askConfirm({ title: 'Cancelar a execução deste workflow?', confirmLabel: 'Cancelar execução', destructive: true }))) return;
     setBusy(true);
     setError('');
     try {

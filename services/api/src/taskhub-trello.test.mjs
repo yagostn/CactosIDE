@@ -1,6 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeTrelloStatus, normalizeTrelloTasks } from './taskhub-trello.mjs';
+import {
+  normalizeTrelloStatus,
+  normalizeTrelloTasks,
+  trelloBoardDetailsEndpoint,
+  trelloMemberBoardsEndpoint,
+} from './taskhub-trello.mjs';
+
+test('lista quadros sem parâmetros não documentados e consulta recursos no endpoint do quadro escolhido', () => {
+  assert.equal(
+    trelloMemberBoardsEndpoint(),
+    'https://api.trello.com/1/members/me/boards?fields=id,name,url',
+  );
+  const endpoint = trelloBoardDetailsEndpoint('board / 1');
+  assert.match(endpoint, /\/boards\/board%20%2F%201\?/);
+  for (const parameter of ['lists=all', 'cards=all', 'checklists=all', 'card_members=true'])
+    assert.ok(endpoint.includes(parameter));
+  assert.throws(() => trelloBoardDetailsEndpoint(''), /trello_board_id_required/);
+});
 
 test('normaliza status Trello a partir da lista sem perder o nome original', () => {
   assert.equal(normalizeTrelloStatus({}, 'A fazer'), 'open');

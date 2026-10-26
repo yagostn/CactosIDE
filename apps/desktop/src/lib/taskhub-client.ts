@@ -12,6 +12,7 @@ export type TaskHubConnection = {
   id: string;
   provider: TaskProvider;
   label: string;
+  accountName?: string | null;
   externalAccountId: string | null;
   scopes: string[];
   status: string;
@@ -81,13 +82,31 @@ export async function listTaskHubConnections(): Promise<TaskHubConnection[]> {
 export async function connectTaskHubProvider(
   provider: 'github' | 'trello' | 'notion' | 'linear' | 'jira',
   options: { writeAccess?: boolean } = {},
-): Promise<void> {
-  const result = await request<{ authorizationUrl: string }>('/api/taskhub/oauth/start', {
+): Promise<TaskHubFlow> {
+  const result = await request<{ authorizationUrl: string; flowId: string; expiresAt: string }>('/api/taskhub/oauth/start', {
     method: 'POST',
     body: JSON.stringify({ provider, ...options }),
   });
   if ('__TAURI_INTERNALS__' in window) await openExternal(result.authorizationUrl);
   else window.open(result.authorizationUrl, '_blank', 'noopener,noreferrer');
+  return { flowId: result.flowId, provider, status: 'pending', error: null, expiresAt: result.expiresAt };
+}
+
+export type TaskHubFlow = {
+  flowId: string;
+  provider: string;
+  /** `connected` só depois que o backend trocou o código e validou a conta. */
+  status: 'pending' | 'connected' | 'failed' | 'cancelled' | 'expired';
+  error: string | null;
+  expiresAt: string;
+};
+
+export function getTaskHubFlow(flowId: string): Promise<TaskHubFlow> {
+  return request<TaskHubFlow>(`/api/taskhub/oauth/flows/${encodeURIComponent(flowId)}`);
+}
+
+export function cancelTaskHubFlow(flowId: string): Promise<TaskHubFlow> {
+  return request<TaskHubFlow>(`/api/taskhub/oauth/flows/${encodeURIComponent(flowId)}`, { method: 'DELETE' });
 }
 
 export async function listJiraTransitions(input: {

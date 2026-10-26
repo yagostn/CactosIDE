@@ -5,8 +5,8 @@
 .cx-righttab { position: relative; display: grid; place-items: center; width: 34px; height: calc(var(--titlebar-height) - 8px); color: var(--text-muted); background: transparent; border: 0; border-radius: var(--radius-md); cursor: pointer; }
 .cx-righttab:hover { color: var(--text-primary); background: var(--surface-hover); }
 .cx-righttab[data-active='true'] { color: var(--text-primary); background: var(--surface-selected); }
-.cx-righttab[data-active='true']::after { content: ''; position: absolute; left: 8px; right: 8px; bottom: -5px; height: 2px; background: var(--cactos-green); border-radius: 2px; }
-.cx-righttab-badge { position: absolute; top: 2px; right: 2px; min-width: 14px; padding: 0 3px; font-size: 11px; line-height: 14px; color: var(--cactos-on-green); background: var(--cactos-green); border-radius: 7px; }
+.cx-righttab[data-active='true']::after { content: ''; position: absolute; left: 8px; right: 8px; bottom: -5px; height: 2px; background: var(--cactos-green); border-radius: var(--radius-xs); }
+.cx-righttab-badge { position: absolute; top: 2px; right: 2px; min-width: 14px; padding: 0 3px; font-size: 11px; line-height: 14px; color: var(--cactos-on-green); background: var(--cactos-green); border-radius: var(--radius-sm); }
 
 .cx-right-body { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; min-width: 0; }
 .cx-rightpanel-page { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; min-width: 0; }
@@ -68,7 +68,7 @@
 .cx-git-badge[data-tone='added'], .cx-git-badge[data-tone='untracked'] { color: var(--cactos-green); }
 .cx-git-badge[data-tone='deleted'] { color: #f2777a; }
 .cx-git-badge[data-tone='renamed'] { color: #6cb6ff; }
-.cx-git-badge[data-tone='conflict'] { color: #fff; background: var(--danger); border-radius: 3px; }
+.cx-git-badge[data-tone='conflict'] { color: #fff; background: var(--danger); border-radius: var(--radius-xs); }
 .cx-git-badge[data-staged='true']::after { content: ''; display: inline-block; width: 4px; height: 4px; margin-left: 1px; vertical-align: super; background: currentColor; border-radius: 50%; }
 
 /* resultados de busca */
@@ -81,7 +81,7 @@
 .cx-result-line { padding-left: 38px; font-family: var(--font-mono); font-size: 12px; color: var(--text-muted); }
 .cx-result-lineno { flex: 0 0 34px; text-align: right; color: var(--text-faint); }
 .cx-result-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
-.cx-search-results-pane mark { color: inherit; background: color-mix(in oklab, var(--cactos-green) 35%, transparent); border-radius: 2px; }
+.cx-search-results-pane mark { color: inherit; background: color-mix(in oklab, var(--cactos-green) 35%, transparent); border-radius: var(--radius-xs); }
 
 /* ───────── Git ───────── */
 .cx-git { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; min-width: 0; }

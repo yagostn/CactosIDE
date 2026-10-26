@@ -113,6 +113,12 @@ describe('FileExplorer', () => {
     expect(within(item(/\.github/)).getByLabelText(/Modificado/)).toBeInTheDocument();
   });
 
+  it('mostra a contagem de alterações sem a legenda M A D U do Git', async () => {
+    await setup();
+    expect(screen.getByText('3 alterações')).toBeInTheDocument();
+    expect(screen.queryByText(/Adicionado \(staged\)|Modificado|Não rastreado/)).not.toBeInTheDocument();
+  });
+
   it('esmaece itens ignorados e permite ocultá-los', async () => {
     await setup();
     await waitFor(() => expect(item(/node_modules/)).toHaveAttribute('data-ignored', 'true'));

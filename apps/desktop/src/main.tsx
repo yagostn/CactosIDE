@@ -5,6 +5,7 @@ import { ReactFlowProvider } from '@xyflow/react';
 import { App } from './App';
 import { AuthGate } from './components/AuthGate';
 import { TooltipProvider } from './components/shared/Tooltip';
+import { DialogHost } from './components/shared/dialogs';
 import { OnboardingGate } from './startup/OnboardingGate';
 import { StartupGate } from './startup/StartupGate';
 import { PersonalizationGate } from './startup/personalization/PersonalizationGate';
@@ -17,6 +18,7 @@ import './panels.css';
 import './styles/tokens.css';
 import './styles/design-system.css';
 import './styles/chat.css';
+import './styles/canvas.css';
 import './styles/shell.css';
 import './styles/right-panel.css';
 import './styles/status-terminal.css';
@@ -34,6 +36,7 @@ createRoot(document.getElementById('root')!).render(
     <QueryClientProvider client={queryClient}>
       <ReactFlowProvider>
         <TooltipProvider>
+          <DialogHost />
           <StartupGate>
             <OnboardingGate>
               <AuthGate>

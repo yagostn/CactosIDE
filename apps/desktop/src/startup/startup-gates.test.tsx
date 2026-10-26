@@ -23,8 +23,11 @@ const done = (personalization: 'pending' | 'completed' | 'skipped') => {
 describe('ordem: onboarding → login → personalização → workspace', () => {
   beforeEach(() => useStartupStore.setState({ ...defaultStartupState(), reviewing: false }));
 
-  it('primeira execução mostra só o assistente, nunca o app', () => {
+  it('primeira execução mostra só a apresentação e depois o assistente, nunca o app', () => {
     render(<OnboardingGate><p>app</p></OnboardingGate>);
+    expect(screen.queryByText('assistente')).not.toBeInTheDocument();
+    expect(screen.queryByText('app')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Começar configuração/ }));
     expect(screen.getByText('assistente')).toBeInTheDocument();
     expect(screen.queryByText('app')).not.toBeInTheDocument();
   });

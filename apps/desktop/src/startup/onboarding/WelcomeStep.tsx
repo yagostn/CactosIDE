@@ -1,13 +1,18 @@
-import { useEffect, useState } from 'react';
-import { LayoutDashboard, MessageSquare, SquareTerminal } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { MessageSquare, SquareTerminal, Workflow } from 'lucide-react';
+import { LEGAL_LINKS } from '../../lib/app-links';
 import { scanEnvironment, type EnvironmentSummary } from '../setup-service';
 import { useStartupStore } from '../startup-store';
 
 const MODES = [
-  { icon: LayoutDashboard, name: 'Canvas', text: 'Organize agentes, tarefas e notas numa mesa visual.' },
+  { icon: Workflow, name: 'Canvas', text: 'Organize agentes, tarefas e notas numa mesa visual.' },
   { icon: SquareTerminal, name: 'Terminal', text: 'Shell real, local ou via SSH, com abas e temas.' },
   { icon: MessageSquare, name: 'Chat', text: 'Converse com agentes com contexto e permissões claras.' },
 ];
+
+function legal(url: string | null, label: string): ReactNode {
+  return url ? <a href={url} target="_blank" rel="noreferrer">{label}</a> : <span title="URL pública ainda não configurada neste build">{label} <em className="fr-muted">(link não configurado)</em></span>;
+}
 
 export function WelcomeStep() {
   const consent = useStartupStore((state) => state.onboarding.choices.consentAcceptedAt);
@@ -52,8 +57,9 @@ export function WelcomeStep() {
           <li>Código, prompts, chats, comandos e chaves não entram em telemetria.</li>
           <li>Integrações externas só recebem dados quando você autoriza uma ação específica.</li>
         </ul>
-        <label className="fr-check"><input type="checkbox" checked={terms} onChange={(event) => toggle(event.target.checked, privacy)} /><span>Li e aceito os <a href="/terms" target="_blank" rel="noreferrer">Termos de Uso</a>.</span></label>
-        <label className="fr-check"><input type="checkbox" checked={privacy} onChange={(event) => toggle(terms, event.target.checked)} /><span>Li e aceito a <a href="/privacy" target="_blank" rel="noreferrer">Política de Privacidade</a>.</span></label>
+        <label className="fr-check"><input type="checkbox" checked={terms} onChange={(event) => toggle(event.target.checked, privacy)} /><span>Li e aceito os {legal(LEGAL_LINKS.terms, 'Termos de Uso')}.</span></label>
+        <label className="fr-check"><input type="checkbox" checked={privacy} onChange={(event) => toggle(terms, event.target.checked)} /><span>Li e aceito a {legal(LEGAL_LINKS.privacy, 'Política de Privacidade')}.</span></label>
+        {!LEGAL_LINKS.terms && !LEGAL_LINKS.privacy && <small className="fr-muted" role="status">Os documentos públicos ainda não têm URL configurada neste build; o aceite continua sendo registrado apenas neste dispositivo.</small>}
         <small className="fr-muted">Os aceites ficam salvos neste dispositivo para permitir retomar o assistente.</small>
       </div>
     </>

@@ -32,13 +32,13 @@
   --right-max: 760px;
   --right-default: 400px;
   --center-min: 360px;
-  --mac-traffic-safe-area: 78px;
+  --mac-traffic-safe-area: 92px;
 
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
-  --radius-sm: 5px;
+  --radius-sm: 6px;
   --radius-md: 8px;
   --radius-lg: 12px;
   --font-ui: 'Geist', ui-sans-serif, system-ui, sans-serif;

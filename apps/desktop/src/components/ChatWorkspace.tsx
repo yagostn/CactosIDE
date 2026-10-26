@@ -21,6 +21,7 @@ import { readJson, writeJson } from '../lib/safe-storage';
 import { loadPreferences } from './settings/preferences';
 import { AgentAvatar } from './chat/AgentAvatar';
 import { AgentPicker } from './chat/AgentPicker';
+import { ModelPicker } from './chat/ModelPicker';
 import { ChatComposer, type ChatAttachment } from './chat/ChatComposer';
 import { MessageContent } from './chat/MessageContent';
 import { useVoiceCapture } from './chat/use-voice-capture';
@@ -54,6 +55,7 @@ export function ChatWorkspace({ project, workspace, initialProvider, initialProm
   const [adaptersLoaded, setAdaptersLoaded] = useState(false);
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
   const [provider, setProvider] = useState<string>(() => initialProvider ?? rememberedAgent(project?.id) ?? 'claude');
+  const [model, setModel] = useState('');
   const [prompt, setPrompt] = useState(initialPrompt ?? '');
   const [linesBySession, setLinesBySession] = useState<Record<string, ChatLine[]>>({});
   const [busy, setBusy] = useState(false);
@@ -102,6 +104,10 @@ export function ChatWorkspace({ project, workspace, initialProvider, initialProm
     const remembered = rememberedAgent(project?.id);
     if (remembered && !initialProvider) setProvider(remembered);
   }, [project?.id, initialProvider]);
+  useEffect(() => {
+    const key = `cactos-ide.chat-model.v1:${project?.id ?? 'none'}:${provider}`;
+    try { setModel(localStorage.getItem(key) ?? ''); } catch { setModel(''); }
+  }, [project?.id, provider]);
   useEffect(() => {
     if (!project || !selectedSessionId || !isTauriRuntime) return;
     let cancelled = false;
@@ -229,8 +235,8 @@ export function ChatWorkspace({ project, workspace, initialProvider, initialProm
     try {
       const session =
         selectedSession?.externalSessionId && selectedSession.status !== 'running'
-          ? await resumeAgentSession(project.path, selectedSession.id, requestText, selectedSession.sandbox as 'read-only' | 'workspace-write')
-          : await startAgentSession(project.path, provider as 'codex' | 'claude' | 'gemini', requestText, loadPreferences().agentSandbox);
+          ? await resumeAgentSession(project.path, selectedSession.id, requestText, selectedSession.sandbox as 'read-only' | 'workspace-write', null, model || null)
+          : await startAgentSession(project.path, provider as 'codex' | 'claude' | 'gemini', requestText, loadPreferences().agentSandbox, null, model || null);
       if (tempId !== session.id)
         setLinesBySession((current) => {
           const pending = current[tempId] ?? [];
@@ -373,6 +379,10 @@ export function ChatWorkspace({ project, workspace, initialProvider, initialProm
         attachments={attachments}
         onRemoveAttachment={(path) => setAttachments((current) => current.filter((item) => item.path !== path))}
         agentPicker={<AgentPicker adapters={adapters} selected={provider} onSelect={chooseAgent} hostLabel={hostId === 'local' ? 'local' : 'SSH'} sandboxLabel={SANDBOX_LABEL[sandbox]} />}
+        modelPicker={<ModelPicker projectId={project?.id} provider={provider} value={model} onChange={(next) => {
+          setModel(next);
+          try { localStorage.setItem(`cactos-ide.chat-model.v1:${project?.id ?? 'none'}:${provider}`, next); } catch { /* preferência opcional */ }
+        }} />}
       />
     </main>
   );

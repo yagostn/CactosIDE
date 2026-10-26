@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { VscodeImportPanel } from './VscodeImportPanel';
+import { askText } from '../shared/dialogs';
 import {
   Check,
   Github,
@@ -8,6 +10,7 @@ import {
 } from 'lucide-react';
 import {
   checkForUpdates,
+  describeUpdaterReason,
   getAppUpdateInfo,
   getManualDownloadUrl,
   getUpdaterStatus,
@@ -34,14 +37,12 @@ import {
   configureEnvironmentItem,
   detectEnvironment,
   getUpdateSafety,
-  inspectVscodeSettings,
   runtimeErrorMessage,
   setEnvironmentItemStatus,
   type EnvironmentItem,
   type EnvironmentSnapshot,
   type LanguageSupport,
   type UpdateSafety,
-  type VscodeImportPreview,
 } from '../../lib/runtime';
 import { ACCENTS, THEMES, type Preferences } from './preferences';
 
@@ -77,11 +78,11 @@ export function EnvironmentSettings({ projectPath }: { projectPath: string | nul
   const configure = async (item: EnvironmentItem) => {
     if (!snapshot) return;
     const executablePath =
-      window.prompt(`Caminho ou nome do executável para ${item.name}:`, item.path ?? '')?.trim() ??
+      (await askText({ title: `Executável de ${item.name}`, label: 'Caminho ou nome do executável', defaultValue: item.path ?? '' }))?.trim() ??
       '';
     if (!executablePath) return;
     const rawArguments =
-      window.prompt('Argumentos opcionais em JSON (por exemplo: ["--version"]):', '[]')?.trim() ??
+      (await askText({ title: 'Argumentos opcionais', label: 'Lista JSON de argumentos', placeholder: '["--version"]', defaultValue: '[]' }))?.trim() ??
       '[]';
     let arguments_: string[];
     try {
@@ -332,159 +333,11 @@ function EnvironmentItemRow({
   );
 }
 
-export function VscodeImportSettings({
-  preferences,
-  update,
-}: {
+export function VscodeImportSettings(props: {
   preferences: Preferences;
   update: <K extends keyof Preferences>(key: K, value: Preferences[K]) => void;
 }) {
-  const [preview, setPreview] = useState<VscodeImportPreview | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('');
-
-  const detect = async () => {
-    setBusy(true);
-    setMessage('');
-    try {
-      setPreview(await inspectVscodeSettings());
-    } catch (error) {
-      setPreview(null);
-      setMessage(
-        error instanceof Error ? error.message : 'Não foi possível ler a configuração do VS Code.',
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const apply = () => {
-    if (!preview?.found || preview.parseError) return;
-    const values = preview.supported;
-    let applied = 0;
-    const fontFamily = values['editor.fontFamily'];
-    if (typeof fontFamily === 'string') {
-      const normalized = fontFamily.toLowerCase();
-      const font = normalized.includes('jetbrains')
-        ? 'JetBrains Mono'
-        : normalized.includes('sf mono')
-          ? 'SF Mono'
-          : normalized.includes('menlo')
-            ? 'Menlo'
-            : normalized.includes('geist')
-              ? 'Geist Mono'
-              : null;
-      if (font) {
-        update('editorFont', font);
-        applied += 1;
-      }
-    }
-    const fontSize = values['editor.fontSize'];
-    if (typeof fontSize === 'number' && Number.isFinite(fontSize)) {
-      update('editorFontSize', Math.min(16, Math.max(11, Math.round(fontSize))));
-      applied += 1;
-    }
-    const tabSize = values['editor.tabSize'];
-    if (typeof tabSize === 'number' && Number.isFinite(tabSize)) {
-      update('tabSize', tabSize >= 8 ? 8 : tabSize >= 4 ? 4 : 2);
-      applied += 1;
-    }
-    const wordWrap = values['editor.wordWrap'];
-    if (typeof wordWrap === 'boolean' || typeof wordWrap === 'string') {
-      update('wordWrap', wordWrap === true || wordWrap === 'on');
-      applied += 1;
-    }
-    const ligatures = values['editor.fontLigatures'];
-    if (typeof ligatures === 'boolean' || typeof ligatures === 'string') {
-      update('ligatures', ligatures === true || ligatures === 'true');
-      applied += 1;
-    }
-    const minimap = values['editor.minimap.enabled'];
-    if (typeof minimap === 'boolean') {
-      update('minimap', minimap);
-      applied += 1;
-    }
-    setMessage(
-      applied
-        ? `${applied} preferência(s) compatível(is) importada(s).`
-        : 'Nenhuma preferência compatível foi encontrada.',
-    );
-  };
-
-  return (
-    <section className="settings-import-block">
-      <div className="settings-import-heading">
-        <div>
-          <div className="settings-setting-title">Importar do VS Code</div>
-          <p className="settings-setting-description">
-            Somente configurações compatíveis são lidas localmente. Extensões não são copiadas nem
-            instaladas.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => void detect()}
-          disabled={busy}
-          className="settings-reset-button"
-        >
-          {busy ? 'Detectando…' : 'Detectar configuração'}
-        </button>
-      </div>
-      {preview && (
-        <div className="settings-import-preview">
-          {!preview.found && (
-            <p>Nenhum settings.json do VS Code foi encontrado neste dispositivo.</p>
-          )}
-          {preview.found && (
-            <>
-              <p>
-                <strong>Fonte:</strong> <code>{preview.settingsPath}</code>
-              </p>
-              {preview.parseError ? (
-                <p className="settings-import-error">{preview.parseError}</p>
-              ) : (
-                <>
-                  <p>
-                    {Object.keys(preview.supported).length} configuração(ões) compatível(is)
-                    encontrada(s).
-                    {preview.extensionCount !== null
-                      ? ` ${preview.extensionCount} pasta(s) de extensão(ões) detectada(s), não importada(s).`
-                      : ''}
-                  </p>
-                  {preview.unsupported.length > 0 && (
-                    <p className="settings-help">
-                      Outras {preview.unsupported.length} chave(s) foram mantidas fora da
-                      importação.
-                    </p>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (
-                        window.confirm(
-                          'Aplicar as configurações compatíveis encontradas? As preferências atuais serão substituídas apenas nesses campos.',
-                        )
-                      )
-                        apply();
-                    }}
-                    disabled={!Object.keys(preview.supported).length}
-                    className="settings-reset-button"
-                  >
-                    Aplicar configurações compatíveis
-                  </button>
-                </>
-              )}
-            </>
-          )}
-        </div>
-      )}
-      {message && <p className="settings-help">{message}</p>}
-      <span className="sr-only">
-        Preferências atuais: fonte {preferences.editorFont}, tamanho {preferences.editorFontSize},
-        tabulação {preferences.tabSize}.
-      </span>
-    </section>
-  );
+  return <VscodeImportPanel {...props} />;
 }
 
 export function IntegrationsSettings({ onOpenTaskHub }: { onOpenTaskHub?: () => void }) {
@@ -843,7 +696,9 @@ export function UpdaterSettings({ dirtyFileCount }: { dirtyFileCount: number }) 
           </p>
         </div>
         <span className="settings-setting-value">
-          {result?.available ? `v${result.version} disponível` : (result?.reason ?? '—')}
+          {result?.available
+            ? `v${result.version} disponível`
+            : (describeUpdaterReason(result?.reason) ?? '—')}
         </span>
       </div>
       {progress && (
@@ -874,7 +729,7 @@ export function UpdaterSettings({ dirtyFileCount }: { dirtyFileCount: number }) 
           {result.available
             ? `Versão ${result.version} disponível.${result.notes ? ` ${result.notes}` : ''}`
             : result.reason
-              ? `Status: ${result.reason}`
+              ? `Status: ${describeUpdaterReason(result.reason)}`
               : 'Você está usando a versão mais recente.'}
         </p>
       )}

@@ -39,6 +39,7 @@ import {
 } from '../lib/taskhub-client';
 import { TasksPane } from './TasksPane';
 import { Button } from './ui/Button';
+import { askConfirm, askText } from './shared/dialogs';
 import { SegmentedControl } from './ui/Controls';
 import { SearchInput } from './ui/Inputs';
 import { setExternalTaskDragPayload } from '../lib/taskhub-dnd';
@@ -489,22 +490,19 @@ export function TaskHubPane({ project, workspace }: TaskHubPaneProps) {
     if (!project || task.provider !== 'github') return;
     const value =
       action === 'comment'
-        ? (window.prompt('Comentário para a issue do GitHub:')?.trim() ?? '')
+        ? ((await askText({ title: 'Comentar na issue do GitHub', label: 'Comentário' }))?.trim() ?? '')
         : action === 'project-status'
-          ? (window.prompt('Status exato do GitHub Project (por exemplo: In Progress):')?.trim() ??
-            '')
+          ? ((await askText({ title: 'Atualizar status no GitHub Project', label: 'Status exato', placeholder: 'In Progress' }))?.trim() ?? '')
           : task.status === 'closed'
             ? 'open'
             : 'closed';
     if (!value) return;
     if (
-      !window.confirm(
-        action === 'comment'
+      !(await askConfirm({ title: action === 'comment'
           ? 'Publicar este comentário na issue do GitHub?'
           : action === 'project-status'
             ? 'Atualizar o campo Status deste item no GitHub Project?'
-            : `Alterar o estado da issue para ${value}?`,
-      )
+            : `Alterar o estado da issue para ${value}?` }))
     )
       return;
     setLoading(true);
@@ -582,9 +580,11 @@ export function TaskHubPane({ project, workspace }: TaskHubPaneProps) {
             `${index + 1}. ${transition.name}${transition.to ? ` → ${transition.to}` : ''}`,
         )
         .join('\n');
-      const choice = window.prompt(
-        `Transições permitidas pelo Jira:\n${menu}\n\nDigite o número da transição:`,
-      );
+      const choice = await askText({
+        title: 'Transição do Jira',
+        label: 'Número da transição',
+        description: `Transições permitidas pelo Jira:\n${menu}`,
+      });
       if (choice === null) return;
       const index = Number(choice.trim()) - 1;
       if (!Number.isInteger(index) || index < 0 || index >= transitions.length) {
@@ -598,13 +598,11 @@ export function TaskHubPane({ project, workspace }: TaskHubPaneProps) {
     } else {
       value =
         action === 'comment'
-          ? (window.prompt(`Comentário para ${task.provider}:`)?.trim() ?? '')
+          ? ((await askText({ title: `Comentar em ${task.provider}`, label: 'Comentário' }))?.trim() ?? '')
           : task.provider === 'notion'
-            ? (window.prompt('Valor exato do status no Notion (por exemplo: Done):')?.trim() ?? '')
+            ? ((await askText({ title: 'Status no Notion', label: 'Valor exato do status', placeholder: 'Done' }))?.trim() ?? '')
             : task.provider === 'github' && task.capabilities.includes('projects')
-              ? (window
-                  .prompt('Status exato do GitHub Project (por exemplo: In Progress):')
-                  ?.trim() ?? '')
+              ? ((await askText({ title: 'Status no GitHub Project', label: 'Status exato', placeholder: 'In Progress' }))?.trim() ?? '')
               : task.status === 'closed'
                 ? 'open'
                 : 'closed';
@@ -612,24 +610,25 @@ export function TaskHubPane({ project, workspace }: TaskHubPaneProps) {
     if (!value) return;
     const propertyName =
       task.provider === 'notion' && action === 'status'
-        ? (window.prompt('Nome exato da propriedade Status/Select no Notion:')?.trim() ?? '')
+        ? ((await askText({ title: 'Propriedade do Notion', label: 'Nome exato da propriedade Status/Select' }))?.trim() ?? '')
         : undefined;
     const propertyType =
       task.provider === 'notion' && action === 'status'
-        ? window.prompt('Tipo da propriedade: status ou select', 'status')?.trim().toLowerCase() ===
+        ? (await askText({ title: 'Tipo da propriedade', label: 'status ou select', defaultValue: 'status' }))?.trim().toLowerCase() ===
           'select'
           ? 'select'
           : 'status'
         : undefined;
     if (task.provider === 'notion' && action === 'status' && !propertyName) return;
     if (
-      !window.confirm(
-        task.provider === 'jira'
-          ? `Aplicar no Jira a transição disponível “${transitionLabel}”?`
-          : action === 'comment'
-            ? `Publicar este comentário em ${task.provider}?`
-            : `Atualizar a tarefa externa em ${task.provider}?`,
-      )
+      !(await askConfirm({
+        title:
+          task.provider === 'jira'
+            ? `Aplicar no Jira a transição disponível “${transitionLabel}”?`
+            : action === 'comment'
+              ? `Publicar este comentário em ${task.provider}?`
+              : `Atualizar a tarefa externa em ${task.provider}?`,
+      }))
     )
       return;
     setLoading(true);

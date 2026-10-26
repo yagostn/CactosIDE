@@ -1,3 +1,5 @@
+mod agent_detection;
+mod browser;
 mod host_processes;
 mod workspace_tools;
 
@@ -1280,6 +1282,32 @@ fn gemini_args(sandbox: &str, external_session_id: Option<&str>) -> Vec<String> 
         args.extend(["-r".to_string(), external_session_id.to_string()]);
     }
     args
+}
+
+fn validate_agent_model(model: Option<String>) -> Result<Option<String>, AppError> {
+    let Some(model) = model
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+    else {
+        return Ok(None);
+    };
+    if model.len() > 100
+        || model.starts_with('-')
+        || !model
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || "._:/-".contains(character))
+    {
+        return Err(AppError::Terminal(
+            "identificador de modelo inválido".into(),
+        ));
+    }
+    Ok(Some(model))
+}
+
+fn append_model_arg(arguments: &mut Vec<String>, model: Option<&str>) {
+    if let Some(model) = model {
+        arguments.extend(["--model".to_string(), model.to_string()]);
+    }
 }
 
 fn claude_args(sandbox: &str, external_session_id: Option<&str>) -> Vec<String> {
@@ -4744,6 +4772,7 @@ async fn start_agent_session(
     prompt: String,
     sandbox: String,
     approval_id: Option<String>,
+    model: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<AgentSessionRecord, AppError> {
     let database = pool(&state)?;
@@ -4754,6 +4783,7 @@ async fn start_agent_session(
         prompt,
         sandbox,
         approval_id,
+        model,
         database,
         state.agents.clone(),
     )
@@ -4768,6 +4798,7 @@ async fn start_agent_runtime(
     prompt: String,
     sandbox: String,
     approval_id: Option<String>,
+    model: Option<String>,
     database: SqlitePool,
     agents: Arc<Mutex<HashMap<String, AgentSession>>>,
 ) -> Result<AgentSessionRecord, AppError> {
@@ -4810,6 +4841,7 @@ async fn start_agent_runtime(
     if prompt.is_empty() || prompt.len() > 50_000 {
         return Err(AppError::Terminal("o prompt do agente é inválido".into()));
     }
+    let model = validate_agent_model(model)?;
     let session_id = Uuid::new_v4().to_string();
     authorize_agent_sandbox(
         &database,
@@ -4843,14 +4875,17 @@ async fn start_agent_runtime(
             .into_iter()
             .map(ToString::to_string),
         );
+        append_model_arg(&mut agent_arguments, model.as_deref());
         agent_arguments.extend(manual_arguments.clone());
         agent_arguments.push(prompt.to_string());
     } else if adapter.id == "gemini" {
         agent_arguments.extend(gemini_args(sandbox, None));
+        append_model_arg(&mut agent_arguments, model.as_deref());
         agent_arguments.extend(manual_arguments.clone());
         agent_arguments.push(prompt.to_string());
     } else {
         agent_arguments.extend(claude_args(sandbox, None));
+        append_model_arg(&mut agent_arguments, model.as_deref());
         agent_arguments.extend(manual_arguments.clone());
         if sandbox == "workspace-write" {
             command.stdin(Stdio::piped());
@@ -4947,6 +4982,7 @@ async fn resume_agent_runtime(
     prompt: String,
     sandbox: String,
     approval_id: Option<String>,
+    model: Option<String>,
     database: SqlitePool,
     agents: Arc<Mutex<HashMap<String, AgentSession>>>,
 ) -> Result<AgentSessionRecord, AppError> {
@@ -4968,6 +5004,7 @@ async fn resume_agent_runtime(
         .await?
         .ok_or_else(|| AppError::Terminal("sessão de agente não encontrada".into()))?;
     let sandbox = validate_agent_sandbox(&record.sandbox)?;
+    let model = validate_agent_model(model)?;
     if requested_sandbox != sandbox {
         return Err(AppError::Permission(
             "a retomada deve preservar o sandbox original da sessão".into(),
@@ -5044,14 +5081,17 @@ async fn resume_agent_runtime(
             .into_iter()
             .map(ToString::to_string),
         );
+        append_model_arg(&mut agent_arguments, model.as_deref());
         agent_arguments.extend(manual_arguments.clone());
         agent_arguments.push(prompt.to_string());
     } else if adapter.id == "gemini" {
         agent_arguments.extend(gemini_args(sandbox, Some(external_session_id.as_str())));
+        append_model_arg(&mut agent_arguments, model.as_deref());
         agent_arguments.extend(manual_arguments.clone());
         agent_arguments.push(prompt.to_string());
     } else {
         agent_arguments.extend(claude_args(sandbox, Some(external_session_id.as_str())));
+        append_model_arg(&mut agent_arguments, model.as_deref());
         agent_arguments.extend(manual_arguments.clone());
         if sandbox == "workspace-write" {
             command.stdin(Stdio::piped());
@@ -5144,6 +5184,7 @@ async fn resume_agent_session(
     prompt: String,
     sandbox: String,
     approval_id: Option<String>,
+    model: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<AgentSessionRecord, AppError> {
     let database = pool(&state)?;
@@ -5154,6 +5195,7 @@ async fn resume_agent_session(
         prompt,
         sandbox,
         approval_id,
+        model,
         database,
         state.agents.clone(),
     )
@@ -5526,6 +5568,7 @@ async fn dispatch_agent_message_runtime(
         recipient_id.clone(),
         prompt,
         recipient.sandbox.clone(),
+        None,
         None,
         database.clone(),
         agents,
@@ -6562,7 +6605,6 @@ async fn create_project(
     .bind(&project.updated_at)
     .execute(&mut *transaction)
     .await?;
-    sqlx::query("INSERT INTO workspaces (id, project_id, name, layout, created_at, updated_at) VALUES (?, ?, 'Principal', '{}', ?, ?)").bind(Uuid::new_v4().to_string()).bind(&project.id).bind(&project.created_at).bind(&project.updated_at).execute(&mut *transaction).await?;
     transaction.commit().await?;
     Ok(project)
 }
@@ -6626,7 +6668,6 @@ async fn add_existing_project(
     .bind(&project.updated_at)
     .execute(&mut *transaction)
     .await?;
-    sqlx::query("INSERT INTO workspaces (id, project_id, name, layout, created_at, updated_at) VALUES (?, ?, 'Principal', '{}', ?, ?)").bind(Uuid::new_v4().to_string()).bind(&project.id).bind(&project.created_at).bind(&project.updated_at).execute(&mut *transaction).await?;
     transaction.commit().await?;
     Ok(project)
 }
@@ -6683,13 +6724,6 @@ async fn create_remote_project(
     .bind(&project.updated_at)
     .execute(&mut *transaction)
     .await?;
-    sqlx::query("INSERT INTO workspaces (id, project_id, name, layout, created_at, updated_at) VALUES (?, ?, 'Principal', '{}', ?, ?)")
-        .bind(Uuid::new_v4().to_string())
-        .bind(&project.id)
-        .bind(&project.created_at)
-        .bind(&project.updated_at)
-        .execute(&mut *transaction)
-        .await?;
     transaction.commit().await?;
     Ok(project)
 }
@@ -6829,13 +6863,6 @@ async fn clone_project(
     .bind(&project.updated_at)
     .execute(&mut *transaction)
     .await?;
-    sqlx::query("INSERT INTO workspaces (id, project_id, name, layout, created_at, updated_at) VALUES (?, ?, 'Principal', '{}', ?, ?)")
-        .bind(Uuid::new_v4().to_string())
-        .bind(&project.id)
-        .bind(&project.created_at)
-        .bind(&project.updated_at)
-        .execute(&mut *transaction)
-        .await?;
     transaction.commit().await?;
     Ok(project)
 }
@@ -6858,6 +6885,367 @@ async fn create_workspace(
     };
     sqlx::query("INSERT INTO workspaces (id, project_id, name, layout, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)").bind(&workspace.id).bind(&workspace.project_id).bind(&workspace.name).bind(&workspace.layout).bind(&workspace.created_at).bind(&workspace.updated_at).execute(&database).await?;
     Ok(workspace)
+}
+
+/// Abre a PASTA do projeto no iTerm2 (somente macOS, projeto local). Ação separada do terminal embutido.
+#[tauri::command]
+async fn open_in_iterm(project_path: String) -> Result<(), AppError> {
+    if parse_remote_project_path(&project_path)?.is_some() {
+        return Err(AppError::Permission(
+            "Abrir no iTerm2 só funciona em projetos locais.".into(),
+        ));
+    }
+    let root = project_root(&project_path)?;
+    #[cfg(target_os = "macos")]
+    {
+        let output = Command::new("open")
+            .args(["-a", "iTerm"])
+            .arg(&root)
+            .output()
+            .map_err(|error| {
+                AppError::Terminal(format!("não foi possível abrir o iTerm2: {error}"))
+            })?;
+        if !output.status.success() {
+            return Err(AppError::Terminal(
+                "O iTerm2 não está instalado ou não abriu a pasta.".into(),
+            ));
+        }
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = root;
+        Err(AppError::Permission(
+            "Abrir no iTerm2 só existe no macOS.".into(),
+        ))
+    }
+}
+
+const MAX_ATTACHMENT_PREVIEW_BYTES: u64 = 4 * 1024 * 1024;
+const MAX_TEXT_EXPORT_BYTES: usize = 2 * 1024 * 1024;
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AttachmentInfo {
+    pub name: String,
+    pub size: u64,
+    pub mime: String,
+    pub is_image: bool,
+    pub exists: bool,
+}
+
+fn mime_from_extension(path: &Path) -> &'static str {
+    match path
+        .extension()
+        .and_then(|value| value.to_str())
+        .map(str::to_ascii_lowercase)
+        .as_deref()
+    {
+        Some("png") => "image/png",
+        Some("jpg") | Some("jpeg") => "image/jpeg",
+        Some("gif") => "image/gif",
+        Some("webp") => "image/webp",
+        Some("pdf") => "application/pdf",
+        Some("md") | Some("txt") | Some("log") => "text/plain",
+        Some("json") => "application/json",
+        Some("csv") => "text/csv",
+        _ => "application/octet-stream",
+    }
+}
+
+/// Confere a assinatura do arquivo para só tratar como imagem o que realmente é (não confia só na extensão).
+fn image_magic_matches(bytes: &[u8], mime: &str) -> bool {
+    match mime {
+        "image/png" => bytes.starts_with(&[0x89, b'P', b'N', b'G']),
+        "image/jpeg" => bytes.starts_with(&[0xFF, 0xD8, 0xFF]),
+        "image/gif" => bytes.starts_with(b"GIF8"),
+        "image/webp" => bytes.len() > 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP",
+        _ => false,
+    }
+}
+
+fn attachment_info_for(path: &str) -> Result<AttachmentInfo, AppError> {
+    let target = PathBuf::from(path);
+    if !target.is_absolute() || path.contains('\0') {
+        return Err(AppError::Permission(
+            "O anexo precisa de um caminho absoluto válido.".into(),
+        ));
+    }
+    let name = target
+        .file_name()
+        .map(|value| value.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.to_string());
+    let mime = mime_from_extension(&target);
+    match std::fs::metadata(&target) {
+        Ok(meta) if meta.is_file() => Ok(AttachmentInfo {
+            name,
+            size: meta.len(),
+            mime: mime.into(),
+            is_image: mime.starts_with("image/"),
+            exists: true,
+        }),
+        _ => Ok(AttachmentInfo {
+            name,
+            size: 0,
+            mime: mime.into(),
+            is_image: mime.starts_with("image/"),
+            exists: false,
+        }),
+    }
+}
+
+/// Metadados de um anexo (não lê o conteúdo). Arquivo movido/ausente volta `exists: false`, sem erro.
+#[tauri::command]
+async fn attachment_info(path: String) -> Result<AttachmentInfo, AppError> {
+    attachment_info_for(&path)
+}
+
+fn attachment_preview_for(path: &str) -> Result<Option<String>, AppError> {
+    use base64::Engine;
+    let info = attachment_info_for(path)?;
+    if !info.exists || !info.is_image || info.size > MAX_ATTACHMENT_PREVIEW_BYTES {
+        return Ok(None);
+    }
+    let bytes = std::fs::read(path)?;
+    if !image_magic_matches(&bytes, &info.mime) {
+        return Ok(None);
+    }
+    Ok(Some(format!(
+        "data:{};base64,{}",
+        info.mime,
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    )))
+}
+
+/// Miniatura de imagens de até 4 MiB cuja assinatura confere com a extensão; outros arquivos nunca são lidos.
+#[tauri::command]
+async fn attachment_preview(path: String) -> Result<Option<String>, AppError> {
+    attachment_preview_for(&path)
+}
+
+/// Mostra o anexo no gerenciador de arquivos (não abre nem executa o arquivo).
+#[tauri::command]
+async fn reveal_attachment(path: String) -> Result<(), AppError> {
+    let info = attachment_info_for(&path)?;
+    if !info.exists {
+        return Err(AppError::Permission(
+            "O arquivo não existe mais nesse caminho.".into(),
+        ));
+    }
+    #[cfg(target_os = "macos")]
+    let mut command = {
+        let mut command = Command::new("open");
+        command.arg("-R").arg(&path);
+        command
+    };
+    #[cfg(target_os = "windows")]
+    let mut command = {
+        let mut command = Command::new("explorer");
+        command.arg(format!("/select,{path}"));
+        command
+    };
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut command = {
+        let mut command = Command::new("xdg-open");
+        command.arg(Path::new(&path).parent().unwrap_or_else(|| Path::new("/")));
+        command
+    };
+    command.spawn().map_err(|error| {
+        AppError::Terminal(format!(
+            "não foi possível abrir o gerenciador de arquivos: {error}"
+        ))
+    })?;
+    Ok(())
+}
+
+/// Grava texto em um arquivo escolhido pelo usuário (diálogo nativo). Só .md/.txt, até 2 MiB, pasta existente.
+#[tauri::command]
+async fn write_text_export(path: String, content: String) -> Result<(), AppError> {
+    if content.len() > MAX_TEXT_EXPORT_BYTES {
+        return Err(AppError::Permission("O texto excede 2 MiB.".into()));
+    }
+    let target = PathBuf::from(&path);
+    let extension = target
+        .extension()
+        .and_then(|value| value.to_str())
+        .map(str::to_ascii_lowercase);
+    if !target.is_absolute() || !matches!(extension.as_deref(), Some("md") | Some("txt")) {
+        return Err(AppError::Permission(
+            "A exportação só grava arquivos .md ou .txt em caminho absoluto.".into(),
+        ));
+    }
+    if !target.parent().is_some_and(Path::is_dir) {
+        return Err(AppError::Permission(
+            "A pasta de destino não existe.".into(),
+        ));
+    }
+    std::fs::write(&target, content)?;
+    Ok(())
+}
+
+const MAX_WORKSPACE_NAME: usize = 60;
+
+fn validate_workspace_name(name: &str) -> Result<String, AppError> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return Err(AppError::Permission(
+            "O nome do canvas não pode ficar vazio.".into(),
+        ));
+    }
+    if trimmed.chars().count() > MAX_WORKSPACE_NAME {
+        return Err(AppError::Permission(format!(
+            "O nome do canvas aceita até {MAX_WORKSPACE_NAME} caracteres."
+        )));
+    }
+    if trimmed.chars().any(char::is_control) {
+        return Err(AppError::Permission(
+            "O nome do canvas contém caracteres inválidos.".into(),
+        ));
+    }
+    Ok(trimmed.to_string())
+}
+
+/// Renomeia um canvas (nome único por projeto, sem diferenciar maiúsculas).
+#[tauri::command]
+async fn rename_workspace(
+    workspace_id: String,
+    name: String,
+    state: State<'_, AppState>,
+) -> Result<Workspace, AppError> {
+    rename_workspace_in(&pool(&state)?, &workspace_id, &name).await
+}
+
+async fn rename_workspace_in(
+    database: &SqlitePool,
+    workspace_id: &str,
+    name: &str,
+) -> Result<Workspace, AppError> {
+    let name = validate_workspace_name(name)?;
+    let current = sqlx::query_as::<_, Workspace>(
+        "SELECT id, project_id, name, layout, created_at, updated_at FROM workspaces WHERE id = ?",
+    )
+    .bind(workspace_id)
+    .fetch_optional(database)
+    .await?
+    .ok_or_else(|| AppError::Permission("Canvas não encontrado.".into()))?;
+    let duplicate: Option<String> = sqlx::query_scalar(
+        "SELECT id FROM workspaces WHERE project_id = ? AND lower(name) = lower(?) AND id != ?",
+    )
+    .bind(&current.project_id)
+    .bind(&name)
+    .bind(workspace_id)
+    .fetch_optional(database)
+    .await?;
+    if duplicate.is_some() {
+        return Err(AppError::Permission(
+            "Já existe um canvas com esse nome neste projeto.".into(),
+        ));
+    }
+    let now = Utc::now().to_rfc3339();
+    sqlx::query("UPDATE workspaces SET name = ?, updated_at = ? WHERE id = ?")
+        .bind(&name)
+        .bind(&now)
+        .bind(workspace_id)
+        .execute(database)
+        .await?;
+    Ok(Workspace {
+        name,
+        updated_at: now,
+        ..current
+    })
+}
+
+/// Exclui um canvas e seus painéis/conexões numa transação. Sessões PTY/agentes não são tocadas aqui: a interface avisa antes.
+#[tauri::command]
+async fn delete_workspace(
+    workspace_id: String,
+    state: State<'_, AppState>,
+) -> Result<(), AppError> {
+    delete_workspace_in(&pool(&state)?, &workspace_id).await
+}
+
+async fn delete_workspace_in(database: &SqlitePool, workspace_id: &str) -> Result<(), AppError> {
+    let mut transaction = database.begin().await?;
+    sqlx::query("DELETE FROM workspace_connections WHERE workspace_id = ?")
+        .bind(workspace_id)
+        .execute(&mut *transaction)
+        .await?;
+    sqlx::query("DELETE FROM workspace_panels WHERE workspace_id = ?")
+        .bind(workspace_id)
+        .execute(&mut *transaction)
+        .await?;
+    sqlx::query("DELETE FROM workspaces WHERE id = ?")
+        .bind(workspace_id)
+        .execute(&mut *transaction)
+        .await?;
+    transaction.commit().await?;
+    Ok(())
+}
+
+/// Duplica um canvas: novos IDs para painéis e conexões, mesmo layout/conteúdo persistido (sessões ao vivo não são copiadas).
+#[tauri::command]
+async fn duplicate_workspace(
+    workspace_id: String,
+    name: String,
+    state: State<'_, AppState>,
+) -> Result<Workspace, AppError> {
+    duplicate_workspace_in(&pool(&state)?, &workspace_id, &name).await
+}
+
+async fn duplicate_workspace_in(
+    database: &SqlitePool,
+    workspace_id: &str,
+    name: &str,
+) -> Result<Workspace, AppError> {
+    let name = validate_workspace_name(name)?;
+    let source = sqlx::query_as::<_, Workspace>(
+        "SELECT id, project_id, name, layout, created_at, updated_at FROM workspaces WHERE id = ?",
+    )
+    .bind(workspace_id)
+    .fetch_optional(database)
+    .await?
+    .ok_or_else(|| AppError::Permission("Canvas não encontrado.".into()))?;
+    let now = Utc::now().to_rfc3339();
+    let copy = Workspace {
+        id: Uuid::new_v4().to_string(),
+        project_id: source.project_id.clone(),
+        name,
+        layout: source.layout.clone(),
+        created_at: now.clone(),
+        updated_at: now.clone(),
+    };
+    let mut transaction = database.begin().await?;
+    sqlx::query("INSERT INTO workspaces (id, project_id, name, layout, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)")
+        .bind(&copy.id).bind(&copy.project_id).bind(&copy.name).bind(&copy.layout).bind(&copy.created_at).bind(&copy.updated_at)
+        .execute(&mut *transaction).await?;
+    let panels = sqlx::query_as::<_, WorkspacePanel>("SELECT id, workspace_id, kind, title, x, y, width, height, data, updated_at FROM workspace_panels WHERE workspace_id = ?")
+        .bind(workspace_id)
+        .fetch_all(&mut *transaction)
+        .await?;
+    let mut remap = std::collections::HashMap::new();
+    for panel in &panels {
+        let new_id = Uuid::new_v4().to_string();
+        remap.insert(panel.id.clone(), new_id.clone());
+        sqlx::query("INSERT INTO workspace_panels (id, workspace_id, kind, title, x, y, width, height, data, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+            .bind(&new_id).bind(&copy.id).bind(&panel.kind).bind(&panel.title).bind(panel.x).bind(panel.y).bind(panel.width).bind(panel.height).bind(&panel.data).bind(&now)
+            .execute(&mut *transaction).await?;
+    }
+    let connections = sqlx::query_as::<_, WorkspaceConnectionRecord>("SELECT id, workspace_id, source_panel_id, target_panel_id, label FROM workspace_connections WHERE workspace_id = ?")
+        .bind(workspace_id)
+        .fetch_all(&mut *transaction)
+        .await?;
+    for connection in connections {
+        if let (Some(source_id), Some(target_id)) = (
+            remap.get(&connection.source_panel_id),
+            remap.get(&connection.target_panel_id),
+        ) {
+            sqlx::query("INSERT INTO workspace_connections (id, workspace_id, source_panel_id, target_panel_id, label) VALUES (?, ?, ?, ?, ?)")
+                .bind(Uuid::new_v4().to_string()).bind(&copy.id).bind(source_id).bind(target_id).bind(&connection.label)
+                .execute(&mut *transaction).await?;
+        }
+    }
+    transaction.commit().await?;
+    Ok(copy)
 }
 
 #[tauri::command]
@@ -10794,17 +11182,109 @@ async fn search_project(
     Ok(results)
 }
 
+const MAX_PANEL_DATA_BYTES: usize = 512 * 1024;
+const MAX_PANELS_PER_BATCH: usize = 500;
+const MAX_LAYOUT_BYTES: usize = 64 * 1024;
+
+fn validate_panel(panel: &WorkspacePanelInput) -> Result<String, AppError> {
+    let finite = [panel.x, panel.y, panel.width, panel.height]
+        .iter()
+        .all(|value| value.is_finite() && value.abs() <= 1_000_000.0);
+    if !finite || panel.width < 0.0 || panel.height < 0.0 {
+        return Err(AppError::Permission(
+            "Posição ou tamanho de painel inválido.".into(),
+        ));
+    }
+    if panel.id.is_empty()
+        || panel.id.len() > 128
+        || panel.kind.is_empty()
+        || panel.kind.len() > 40
+        || panel.title.chars().count() > 200
+    {
+        return Err(AppError::Permission(
+            "Identificação de painel inválida.".into(),
+        ));
+    }
+    let data = serde_json::to_string(&panel.data)?;
+    if data.len() > MAX_PANEL_DATA_BYTES {
+        return Err(AppError::Permission("O conteúdo do painel excede 512 KiB; use uma referência a arquivo em vez de embutir dados.".into()));
+    }
+    Ok(data)
+}
+
+/// Grava vários painéis de forma atômica (tudo ou nada): organizar, desfazer e mover em lote.
+async fn save_panels_in(
+    database: &SqlitePool,
+    panels: &[WorkspacePanelInput],
+) -> Result<(), AppError> {
+    if panels.len() > MAX_PANELS_PER_BATCH {
+        return Err(AppError::Permission(
+            "Lote de painéis grande demais.".into(),
+        ));
+    }
+    let validated = panels
+        .iter()
+        .map(|panel| validate_panel(panel).map(|data| (panel, data)))
+        .collect::<Result<Vec<_>, _>>()?;
+    let now = Utc::now().to_rfc3339();
+    let mut transaction = database.begin().await?;
+    for (panel, data) in validated {
+        sqlx::query("INSERT INTO workspace_panels (id, workspace_id, kind, title, x, y, width, height, data, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET title=excluded.title, x=excluded.x, y=excluded.y, width=excluded.width, height=excluded.height, data=excluded.data, updated_at=excluded.updated_at")
+            .bind(&panel.id).bind(&panel.workspace_id).bind(&panel.kind).bind(&panel.title).bind(panel.x).bind(panel.y).bind(panel.width).bind(panel.height).bind(data).bind(&now)
+            .execute(&mut *transaction).await?;
+    }
+    transaction.commit().await?;
+    Ok(())
+}
+
 #[tauri::command]
 async fn save_workspace_panel(
     panel: WorkspacePanelInput,
     state: State<'_, AppState>,
 ) -> Result<(), AppError> {
-    let database = pool(&state)?;
-    let now = Utc::now().to_rfc3339();
-    let data = serde_json::to_string(&panel.data)?;
-    sqlx::query("INSERT INTO workspace_panels (id, workspace_id, kind, title, x, y, width, height, data, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET x=excluded.x, y=excluded.y, width=excluded.width, height=excluded.height, data=excluded.data, updated_at=excluded.updated_at")
-        .bind(panel.id).bind(panel.workspace_id).bind(panel.kind).bind(panel.title).bind(panel.x).bind(panel.y).bind(panel.width).bind(panel.height).bind(data).bind(now).execute(&database).await?;
+    save_panels_in(&pool(&state)?, &[panel]).await
+}
+
+#[tauri::command]
+async fn save_workspace_panels(
+    panels: Vec<WorkspacePanelInput>,
+    state: State<'_, AppState>,
+) -> Result<(), AppError> {
+    save_panels_in(&pool(&state)?, &panels).await
+}
+
+/// Guarda o layout do canvas (viewport, preferências de grade) como JSON versionado.
+async fn save_layout_in(
+    database: &SqlitePool,
+    workspace_id: &str,
+    layout: &str,
+) -> Result<(), AppError> {
+    if layout.len() > MAX_LAYOUT_BYTES {
+        return Err(AppError::Permission(
+            "Layout do canvas grande demais.".into(),
+        ));
+    }
+    serde_json::from_str::<serde_json::Value>(layout)
+        .map_err(|_| AppError::Permission("Layout do canvas não é um JSON válido.".into()))?;
+    let result = sqlx::query("UPDATE workspaces SET layout = ?, updated_at = ? WHERE id = ?")
+        .bind(layout)
+        .bind(Utc::now().to_rfc3339())
+        .bind(workspace_id)
+        .execute(database)
+        .await?;
+    if result.rows_affected() == 0 {
+        return Err(AppError::Permission("Canvas não encontrado.".into()));
+    }
     Ok(())
+}
+
+#[tauri::command]
+async fn save_workspace_layout(
+    workspace_id: String,
+    layout: String,
+    state: State<'_, AppState>,
+) -> Result<(), AppError> {
+    save_layout_in(&pool(&state)?, &workspace_id, &layout).await
 }
 
 #[tauri::command]
@@ -11955,6 +12435,7 @@ async fn execute_workflow_run_inner(
                     prompt.clone(),
                     sandbox.clone(),
                     None,
+                    node.model.clone(),
                     database.clone(),
                     agents.clone(),
                 )
@@ -12981,6 +13462,20 @@ pub fn run() {
             clone_project,
             create_workspace,
             list_workspaces,
+            rename_workspace,
+            open_in_iterm,
+            agent_detection::detect_agent_cli,
+            browser::browser_probe,
+            browser::open_browser_window,
+            browser::browser_window_action,
+            browser::close_browser_window,
+            browser::browser_window_exists,
+            attachment_info,
+            attachment_preview,
+            reveal_attachment,
+            write_text_export,
+            delete_workspace,
+            duplicate_workspace,
             list_directory,
             read_file,
             write_file,
@@ -13085,6 +13580,8 @@ pub fn run() {
             list_shared_context,
             delete_shared_context,
             save_workspace_panel,
+            save_workspace_panels,
+            save_workspace_layout,
             list_workspace_panels,
             delete_workspace_panel,
             save_workspace_connection,
@@ -13928,6 +14425,21 @@ mod tests {
     }
 
     #[test]
+    fn seleciona_modelo_como_argumento_estruturado_e_rejeita_identificadores_invalidos() {
+        let mut args = vec!["exec".to_string()];
+        append_model_arg(
+            &mut args,
+            validate_agent_model(Some("claude-sonnet-4-5".into()))
+                .unwrap()
+                .as_deref(),
+        );
+        assert_eq!(args, ["exec", "--model", "claude-sonnet-4-5"]);
+        assert!(validate_agent_model(Some("modelo com espaços".into())).is_err());
+        assert!(validate_agent_model(Some("--help".into())).is_err());
+        assert_eq!(validate_agent_model(Some("  ".into())).unwrap(), None);
+    }
+
+    #[test]
     fn restringe_ferramentas_das_sessoes_claude_read_only() {
         let start = claude_args("read-only", None);
         let resume = claude_args("read-only", Some("session-1"));
@@ -14027,6 +14539,13 @@ mod tests {
             .run(&database)
             .await
             .expect("aplicar migrations");
+        let trello_metadata_columns: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM pragma_table_info('external_tasks') WHERE name IN ('list_name', 'labels_json', 'checklists_json')",
+        )
+        .fetch_one(&database)
+        .await
+        .expect("verificar colunas de metadados Trello");
+        assert_eq!(trello_metadata_columns, 3);
         let tables: Vec<String> = sqlx::query_scalar(
             "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('agents', 'agent_messages', 'agent_sessions', 'projects', 'editor_states', 'terminals', 'git_worktrees', 'processes', 'permissions', 'approvals', 'audit_events', 'message_bus_messages', 'shared_context', 'claude_permission_requests', 'ssh_connections', 'workflow_approvals', 'workflow_edges', 'workflow_node_runs', 'workflow_nodes', 'workflow_runs', 'workflows', 'task_connections', 'task_links', 'external_tasks', 'task_containers', 'environment_item_configs') ORDER BY name",
         )
@@ -14539,6 +15058,314 @@ mod tests {
     fn marcos_de_boot_desconhecidos_sao_ignorados_sem_panico() {
         log_frontend_boot("html-parsed".into(), 12);
         log_frontend_boot("dado-do-usuario".into(), 1);
+    }
+
+    #[tokio::test]
+    async fn canvases_renomeiam_duplicam_e_excluem_sem_tocar_em_outros_projetos() {
+        let database = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(
+                SqliteConnectOptions::new()
+                    .filename(":memory:")
+                    .foreign_keys(true),
+            )
+            .await
+            .expect("abrir SQLite de teste");
+        sqlx::migrate!()
+            .run(&database)
+            .await
+            .expect("aplicar migrations");
+        let now = Utc::now().to_rfc3339();
+        for project in ["p1", "p2"] {
+            sqlx::query("INSERT INTO projects (id, name, path, created_at, updated_at) VALUES (?, ?, ?, ?, ?)").bind(project).bind(project).bind(format!("/tmp/{project}")).bind(&now).bind(&now).execute(&database).await.unwrap();
+        }
+        let add = |id: &'static str, project: &'static str, name: &'static str| {
+            let database = database.clone();
+            let now = now.clone();
+            async move {
+                sqlx::query("INSERT INTO workspaces (id, project_id, name, layout, created_at, updated_at) VALUES (?, ?, ?, '{}', ?, ?)").bind(id).bind(project).bind(name).bind(&now).bind(&now).execute(&database).await.unwrap();
+            }
+        };
+        add("w1", "p1", "Canvas 1").await;
+        add("w2", "p1", "Canvas 2").await;
+        add("w3", "p2", "Canvas 1").await;
+        for (panel, workspace) in [("a", "w1"), ("b", "w1")] {
+            sqlx::query("INSERT INTO workspace_panels (id, workspace_id, kind, title, x, y, width, height, data, updated_at) VALUES (?, ?, 'note', 'n', 1, 2, 3, 4, '{}', ?)").bind(panel).bind(workspace).bind(&now).execute(&database).await.unwrap();
+        }
+        sqlx::query("INSERT INTO workspace_connections (id, workspace_id, source_panel_id, target_panel_id, label) VALUES ('c', 'w1', 'a', 'b', 'liga')").execute(&database).await.unwrap();
+
+        // renomear: valida, recusa duplicado no mesmo projeto, aceita o mesmo nome em outro projeto
+        assert!(rename_workspace_in(&database, "w1", "   ").await.is_err());
+        assert!(rename_workspace_in(&database, "w1", &"x".repeat(61))
+            .await
+            .is_err());
+        assert!(
+            rename_workspace_in(&database, "w1", "canvas 2")
+                .await
+                .is_err(),
+            "duplicado ignorando caixa"
+        );
+        assert_eq!(
+            rename_workspace_in(&database, "w1", "  Planejamento ")
+                .await
+                .unwrap()
+                .name,
+            "Planejamento"
+        );
+        assert!(rename_workspace_in(&database, "w3", "Planejamento")
+            .await
+            .is_ok());
+        assert!(rename_workspace_in(&database, "nao-existe", "X")
+            .await
+            .is_err());
+
+        // duplicar: novos IDs, conexão remapeada para os painéis novos
+        let copy = duplicate_workspace_in(&database, "w1", "Planejamento (cópia)")
+            .await
+            .unwrap();
+        assert_ne!(copy.id, "w1");
+        let panels: Vec<(String,)> =
+            sqlx::query_as("SELECT id FROM workspace_panels WHERE workspace_id = ?")
+                .bind(&copy.id)
+                .fetch_all(&database)
+                .await
+                .unwrap();
+        assert_eq!(panels.len(), 2);
+        assert!(panels.iter().all(|(id,)| id != "a" && id != "b"));
+        let links: Vec<(String, String)> = sqlx::query_as("SELECT source_panel_id, target_panel_id FROM workspace_connections WHERE workspace_id = ?").bind(&copy.id).fetch_all(&database).await.unwrap();
+        assert_eq!(links.len(), 1);
+        assert!(
+            panels.iter().any(|(id,)| *id == links[0].0)
+                && panels.iter().any(|(id,)| *id == links[0].1)
+        );
+
+        // excluir: remove só o canvas escolhido com painéis e conexões
+        delete_workspace_in(&database, "w1").await.unwrap();
+        let left: Vec<(String,)> = sqlx::query_as("SELECT id FROM workspaces ORDER BY id")
+            .fetch_all(&database)
+            .await
+            .unwrap();
+        assert!(
+            !left.iter().any(|(id,)| id == "w1")
+                && left.iter().any(|(id,)| id == "w2" || id == "w3")
+        );
+        let orphan: (i64,) =
+            sqlx::query_as("SELECT COUNT(*) FROM workspace_panels WHERE workspace_id = 'w1'")
+                .fetch_one(&database)
+                .await
+                .unwrap();
+        assert_eq!(orphan.0, 0);
+        let kept: (i64,) =
+            sqlx::query_as("SELECT COUNT(*) FROM workspace_panels WHERE workspace_id = ?")
+                .bind(&copy.id)
+                .fetch_one(&database)
+                .await
+                .unwrap();
+        assert_eq!(kept.0, 2, "a cópia continua intacta");
+    }
+
+    #[tokio::test]
+    async fn salva_paineis_em_lote_de_forma_atomica_e_valida_entradas() {
+        let database = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(
+                SqliteConnectOptions::new()
+                    .filename(":memory:")
+                    .foreign_keys(true),
+            )
+            .await
+            .unwrap();
+        sqlx::migrate!().run(&database).await.unwrap();
+        let now = Utc::now().to_rfc3339();
+        sqlx::query("INSERT INTO projects (id, name, path, created_at, updated_at) VALUES ('p', 'P', '/tmp/p', ?, ?)").bind(&now).bind(&now).execute(&database).await.unwrap();
+        sqlx::query("INSERT INTO workspaces (id, project_id, name, layout, created_at, updated_at) VALUES ('w', 'p', 'W', '{}', ?, ?)").bind(&now).bind(&now).execute(&database).await.unwrap();
+        let panel = |id: &str, x: f64, w: f64| WorkspacePanelInput {
+            id: id.into(),
+            workspace_id: "w".into(),
+            kind: "note".into(),
+            title: format!("Painel {id}"),
+            x,
+            y: 2.0,
+            width: w,
+            height: 100.0,
+            data: serde_json::json!({"texto": "oi"}),
+        };
+
+        save_panels_in(&database, &[panel("a", 1.0, 300.0), panel("b", 2.0, 320.0)])
+            .await
+            .unwrap();
+        // atualização: título, posição e tamanho persistem
+        let mut renamed = panel("a", 50.0, 480.0);
+        renamed.title = "Renomeado".into();
+        save_panels_in(&database, &[renamed]).await.unwrap();
+        let row: (String, f64, f64) =
+            sqlx::query_as("SELECT title, x, width FROM workspace_panels WHERE id = 'a'")
+                .fetch_one(&database)
+                .await
+                .unwrap();
+        assert_eq!(row, ("Renomeado".to_string(), 50.0, 480.0));
+
+        // lote com um item inválido não grava nenhum
+        let bad = save_panels_in(
+            &database,
+            &[panel("c", 1.0, 300.0), panel("d", f64::NAN, 300.0)],
+        )
+        .await;
+        assert!(bad.is_err());
+        let count: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM workspace_panels")
+            .fetch_one(&database)
+            .await
+            .unwrap();
+        assert_eq!(count.0, 2, "o lote inválido não deixa painéis parciais");
+        let mut huge = panel("e", 1.0, 1.0);
+        huge.data = serde_json::json!({"blob": "x".repeat(600 * 1024)});
+        assert!(save_panels_in(&database, &[huge]).await.is_err());
+        assert!(save_panels_in(&database, &[panel("f", 1.0, -5.0)])
+            .await
+            .is_err());
+
+        // layout versionado: JSON válido, limite e canvas existente
+        save_layout_in(
+            &database,
+            "w",
+            r#"{"version":2,"viewport":{"x":1,"y":2,"zoom":0.5}}"#,
+        )
+        .await
+        .unwrap();
+        let layout: (String,) = sqlx::query_as("SELECT layout FROM workspaces WHERE id = 'w'")
+            .fetch_one(&database)
+            .await
+            .unwrap();
+        assert!(layout.0.contains("\"zoom\":0.5"));
+        assert!(save_layout_in(&database, "w", "{quebrado").await.is_err());
+        assert!(save_layout_in(&database, "nao-existe", "{}").await.is_err());
+    }
+
+    #[test]
+    fn anexos_informam_metadados_geram_miniatura_so_de_imagem_real_e_tratam_ausencia() {
+        let root = test_root("anexos");
+        fs::create_dir_all(&root).unwrap();
+        let png = root.join("a.png");
+        fs::write(&png, [0x89, b'P', b'N', b'G', 1, 2, 3]).unwrap();
+        let fake = root.join("fake.png");
+        fs::write(&fake, "isto não é um png").unwrap();
+        let text = root.join("nota.txt");
+        fs::write(&text, "segredo").unwrap();
+
+        let info = attachment_info_for(png.to_str().unwrap()).unwrap();
+        assert!(info.exists && info.is_image && info.mime == "image/png" && info.size == 7);
+        let preview = attachment_preview_for(png.to_str().unwrap())
+            .unwrap()
+            .expect("miniatura");
+        assert!(preview.starts_with("data:image/png;base64,"));
+        assert_eq!(
+            attachment_preview_for(fake.to_str().unwrap()).unwrap(),
+            None,
+            "assinatura não confere"
+        );
+        assert_eq!(
+            attachment_preview_for(text.to_str().unwrap()).unwrap(),
+            None,
+            "texto nunca é lido"
+        );
+        let missing = attachment_info_for(root.join("sumiu.pdf").to_str().unwrap()).unwrap();
+        assert!(!missing.exists && missing.mime == "application/pdf");
+        assert!(attachment_info_for("relativo/arquivo.png").is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn exportacao_de_texto_so_grava_md_ou_txt_em_pasta_existente() {
+        let root = test_root("export-texto");
+        fs::create_dir_all(&root).unwrap();
+        let ok = root.join("nota.md");
+        write_text_export(ok.to_string_lossy().into_owned(), "# oi".into())
+            .await
+            .unwrap();
+        assert_eq!(fs::read_to_string(&ok).unwrap(), "# oi");
+        assert!(write_text_export(
+            root.join("x.sh").to_string_lossy().into_owned(),
+            "echo".into()
+        )
+        .await
+        .is_err());
+        assert!(write_text_export(
+            root.join("faltando/x.md").to_string_lossy().into_owned(),
+            "a".into()
+        )
+        .await
+        .is_err());
+        assert!(write_text_export("relativo.md".into(), "a".into())
+            .await
+            .is_err());
+        assert!(write_text_export(
+            ok.to_string_lossy().into_owned(),
+            "x".repeat(2 * 1024 * 1024 + 1)
+        )
+        .await
+        .is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cli_de_agente_inicia_no_pty_mesmo_com_espaco_e_aspas_no_caminho() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::sync::mpsc;
+        let root = test_root("agente-pty");
+        let dir = root.join("pasta com espaço e o'brien");
+        fs::create_dir_all(&dir).unwrap();
+        let cli = dir.join("fake-agent");
+        fs::write(
+            &cli,
+            "#!/bin/sh\necho AGENTE-INTERATIVO-OK:$PWD\nread linha\necho ECO:$linha\n",
+        )
+        .unwrap();
+        fs::set_permissions(&cli, fs::Permissions::from_mode(0o755)).unwrap();
+        let cwd = fs::canonicalize(&root).unwrap();
+        let shell = default_shell();
+        let mut pty =
+            spawn_terminal_pty(&shell, &["-l".to_string()], &cwd, 24, 80).expect("abrir PTY");
+        let (sender, receiver) = mpsc::channel::<String>();
+        let mut reader = pty.reader;
+        std::thread::spawn(move || {
+            let mut buffer = [0_u8; 4096];
+            while let Ok(size) = reader.read(&mut buffer) {
+                if size == 0
+                    || sender
+                        .send(String::from_utf8_lossy(&buffer[..size]).into_owned())
+                        .is_err()
+                {
+                    break;
+                }
+            }
+        });
+        let wait_for = |needle: &str| {
+            let mut seen = String::new();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+            while std::time::Instant::now() < deadline {
+                if let Ok(chunk) = receiver.recv_timeout(std::time::Duration::from_millis(200)) {
+                    seen.push_str(&chunk);
+                    if seen.contains(needle) {
+                        return seen;
+                    }
+                }
+            }
+            panic!("não apareceu {needle:?}; saída: {seen:?}");
+        };
+        // Mesma citação POSIX de `agentLaunchLine` (shell-command.ts).
+        let quoted = format!("'{}'", cli.to_string_lossy().replace('\'', "'\\''"));
+        pty.writer
+            .write_all(format!("{quoted}\r").as_bytes())
+            .unwrap();
+        pty.writer.flush().unwrap();
+        wait_for("AGENTE-INTERATIVO-OK");
+        // A CLI é interativa de verdade: recebe teclado pelo PTY.
+        pty.writer.write_all(b"ola-agente\r").unwrap();
+        pty.writer.flush().unwrap();
+        wait_for("ECO:ola-agente");
+        let _ = pty.child.kill();
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

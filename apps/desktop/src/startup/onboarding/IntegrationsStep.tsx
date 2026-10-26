@@ -3,9 +3,8 @@ import { Loader2 } from 'lucide-react';
 import { CactosAuthContext } from '../../components/AuthGate';
 import { runtimeErrorMessage } from '../../lib/runtime';
 import type { TaskHubConnection, TaskHubProviderInfo } from '../../lib/taskhub-client';
-import { SETUP_PROVIDERS, loadTaskHub, providerState, readSshHosts, type ProviderState } from '../setup-service';
+import { SETUP_PROVIDERS, loadTaskHub, providerState, type ProviderState } from '../setup-service';
 import { useStartupStore } from '../startup-store';
-import type { SshConnection } from '@cactos-ide/shared-types';
 
 const STATE_LABEL: Record<ProviderState, string> = {
   connected: 'Conectado',
@@ -20,13 +19,11 @@ export function IntegrationsStep() {
   const choices = useStartupStore((state) => state.onboarding.choices);
   const updateChoices = useStartupStore((state) => state.updateChoices);
   const [hub, setHub] = useState<{ providers: TaskHubProviderInfo[]; connections: TaskHubConnection[] } | null>(null);
-  const [hosts, setHosts] = useState<SshConnection[]>([]);
   const [loading, setLoading] = useState(session);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    readSshHosts().then((value) => !cancelled && setHosts(value)).catch(() => undefined);
     if (session) {
       loadTaskHub(true)
         .then((value) => !cancelled && setHub(value))
@@ -66,14 +63,7 @@ export function IntegrationsStep() {
           );
         })}
       </ul>
-      <div className="fr-panel">
-        <h2>Host padrão</h2>
-        <div className="fr-segmented fr-segmented--wrap" role="radiogroup" aria-label="Host padrão">
-          <button type="button" role="radio" aria-checked={choices.host === 'local'} onClick={() => updateChoices({ host: 'local' })}>Este computador</button>
-          {hosts.map((host) => <button key={host.id} type="button" role="radio" aria-checked={choices.host === host.id} onClick={() => updateChoices({ host: host.id })}>{host.name} · SSH</button>)}
-        </div>
-        <small className="fr-muted">Escolher um host SSH não abre nenhuma conexão. Ela só acontece quando você abrir um terminal ou projeto remoto.</small>
-      </div>
+      <p className="fr-muted">Este computador é sempre o ambiente inicial. Hosts SSH são configurados depois, dentro da IDE.</p>
     </>
   );
 }

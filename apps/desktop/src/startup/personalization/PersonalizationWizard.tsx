@@ -1,22 +1,24 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Bot, GitBranch, Palette, SquareTerminal, Code2 } from 'lucide-react';
+import { useContext, useEffect, useMemo, useState } from 'react';
+import { CactosAuthContext } from '../../components/AuthGate';
+import { ClipboardList, FileDown, Palette, SquareTerminal, Code2 } from 'lucide-react';
 import { TerminalThemeSettings } from '../../components/settings/TerminalThemeSettings';
 import { ACCENTS, THEMES, usePreferences, type AccentName, type Preferences, type ThemeName } from '../../components/settings/preferences';
 import { detectInstalledMonospace } from '../../lib/installed-fonts';
-import { runtimeErrorMessage } from '../../lib/runtime';
-import { AgentDiscoveryStep } from '../onboarding/AgentDiscoveryStep';
+import { VscodeImportPanel } from '../../components/settings/VscodeImportPanel';
+import { CodePreview } from '../shared/CodePreview';
+import { GithubConnectCard } from '../shared/GithubConnectCard';
 import { OnboardingStepShell } from '../onboarding/OnboardingStepShell';
-import { readGitSetup, type SetupGitStatus } from '../setup-service';
+import { scanEnvironment, type EnvironmentSummary } from '../setup-service';
 import { PERSONALIZATION_STEP_COUNT } from '../startup-state';
 import { useStartupStore } from '../startup-store';
 
-const LABELS = ['Aparência', 'Editor', 'Terminal', 'Git e GitHub', 'Agentes'] as const;
+const LABELS = ['Aparência', 'Editor', 'Terminal', 'Importar VS Code', 'Resumo'] as const;
 const COPY = [
   { icon: <Palette size={20} />, title: 'Aparência', description: 'Tema, destaque e densidade. A pré-visualização é a própria interface.' },
   { icon: <Code2 size={20} />, title: 'Editor', description: 'Fonte, tamanho e comportamento do código.' },
   { icon: <SquareTerminal size={20} />, title: 'Terminal', description: 'Tema, fonte e cursor do terminal integrado.' },
-  { icon: <GitBranch size={20} />, title: 'Git e GitHub', description: 'O que já está conectado. Nada é exigido aqui.' },
-  { icon: <Bot size={20} />, title: 'Agentes', description: 'Revise os agentes aprovados. Nenhum é executado automaticamente.' },
+  { icon: <FileDown size={20} />, title: 'Importar do VS Code', description: 'Opcional. Escolha item a item o que trazer; extensões nunca são instaladas.' },
+  { icon: <ClipboardList size={20} />, title: 'Resumo', description: 'Suas escolhas. Agentes e GitHub já foram tratados antes e ficam em Configurações.' },
 ] as const;
 
 type Update = <K extends keyof Preferences>(key: K, value: Preferences[K]) => void;
@@ -36,6 +38,8 @@ export function PersonalizationWizard({ onDone }: { onDone: () => void }) {
   const setStep = useStartupStore((state) => state.setPersonalizationStep);
   const finish = useStartupStore((state) => state.finishPersonalization);
   const { preferences, update } = usePreferences();
+  const session = useContext(CactosAuthContext) !== null;
+  const githubIntent = useStartupStore((state) => state.onboarding.choices.githubIntent);
   const last = step === PERSONALIZATION_STEP_COUNT - 1;
   const copy = COPY[step];
 
@@ -64,9 +68,15 @@ export function PersonalizationWizard({ onDone }: { onDone: () => void }) {
           {step === 0 && <AppearanceStep preferences={preferences} update={update} />}
           {step === 1 && <EditorStep preferences={preferences} update={update} />}
           {step === 2 && <TerminalStep preferences={preferences} update={update} />}
-          {step === 3 && <GitStep />}
-          {step === 4 && <AgentsStep />}
+          {step === 3 && <VscodeImportPanel preferences={preferences} update={update} />}
+          {step === 4 && <SummaryStep preferences={preferences} />}
         </OnboardingStepShell>
+        {githubIntent === 'connect' && session && (
+          <div className="fr-resume" role="region" aria-label="Conexão do GitHub pendente">
+            <p className="fr-muted">Você pediu para conectar o GitHub. Agora que está logado, continue quando quiser:</p>
+            <GithubConnectCard session={session} />
+          </div>
+        )}
         <p className="fr-muted" style={{ textAlign: 'center', marginTop: 10 }}>Você pode refazer isto em Configurações a qualquer momento. “Pular por enquanto” mantém os padrões.</p>
       </div>
     </main>
@@ -93,6 +103,17 @@ function AppearanceStep({ preferences, update }: { preferences: Preferences; upd
     <div className="fr-split">
       <div className="fr-body">
         <Radio<ThemeMode> label="Tema" value={themeModeOf(preferences)} options={[{ id: 'dark', label: 'Escuro' }, { id: 'light', label: 'Claro' }, { id: 'system', label: 'Sistema' }]} onChange={(mode) => applyThemeMode(mode, update)} />
+        <div className="fr-field">
+          <span id="fr-temas">Tema da interface</span>
+          <div className="theme-cards" role="radiogroup" aria-labelledby="fr-temas">
+            {THEMES.map((theme) => (
+              <button key={theme.name} type="button" role="radio" aria-checked={!preferences.followSystem && preferences.theme === theme.name} aria-label={`Tema ${theme.name}`} className="theme-card" onClick={() => { update('followSystem', false); update('theme', theme.name); }}>
+                <i style={{ background: theme.background }}><b style={{ background: theme.sidebar }} /><u style={{ background: theme.foreground }} /><s style={{ background: ACCENTS.find((item) => item.name === preferences.accent)?.color ?? 'var(--primary)' }} /></i>
+                <span>{theme.name}</span>
+              </button>
+            ))}
+          </div>
+        </div>
         <Radio<AccentName> label="Cor de destaque" value={preferences.accent} options={ACCENTS.filter((accent) => ['Emerald', 'Blue', 'Violet', 'Amber', 'Monochrome'].includes(accent.name)).map((accent) => ({ id: accent.name, label: accent.name === 'Emerald' ? 'Verde Cactos' : accent.name, swatch: accent.color }))} onChange={(value) => update('accent', value)} />
         <Radio<Preferences['density']> label="Densidade" value={preferences.density === 'minimal' ? 'compact' : preferences.density} options={[{ id: 'compact', label: 'Compacta' }, { id: 'comfortable', label: 'Confortável' }]} onChange={(value) => update('density', value)} />
       </div>
@@ -143,9 +164,7 @@ function EditorStep({ preferences, update }: { preferences: Preferences; update:
         <label className="fr-check"><input type="checkbox" checked={preferences.wordWrap} onChange={(event) => update('wordWrap', event.target.checked)} /><span>Quebra de linha automática</span></label>
         <label className="fr-check"><input type="checkbox" checked={preferences.ligatures} onChange={(event) => update('ligatures', event.target.checked)} /><span>Ligaduras (só têm efeito em fontes que as suportam)</span></label>
       </div>
-      <div className="fr-preview" role="img" aria-label="Pré-visualização do editor">
-        <pre style={{ fontFamily: `"${preferences.editorFont}", monospace`, fontSize: preferences.editorFontSize, tabSize: preferences.tabSize, fontVariantLigatures: preferences.ligatures ? 'normal' : 'none', whiteSpace: preferences.wordWrap ? 'pre-wrap' : 'pre', overflowX: 'auto' }}>{`function saudacao(nome) {\n\tif (nome !== undefined && nome.length > 0) {\n\t\treturn \`Olá, \${nome}! => ligaduras ->\`;\n\t}\n\treturn 'Olá!';\n}`}</pre>
-      </div>
+      <CodePreview preferences={preferences} light={themeModeOf(preferences) === 'light'} />
     </div>
   );
 }
@@ -170,27 +189,23 @@ function TerminalStep({ preferences, update }: { preferences: Preferences; updat
   );
 }
 
-function GitStep() {
-  const intent = useStartupStore((state) => state.onboarding.choices.githubIntent);
-  const [status, setStatus] = useState<SetupGitStatus | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => { readGitSetup().then(setStatus).catch((caught) => setError(runtimeErrorMessage(caught, 'Não foi possível verificar o Git.'))); }, []);
-  const label = { connect: 'Você pediu para conectar; a autorização é feita em Configurações → Integrações.', existing: 'Usando a sessão do GitHub CLI.', later: 'Você escolheu configurar depois.' };
-  return (
-    <div className="fr-panel" aria-live="polite">
-      {error && <p role="alert" className="fr-error">{error}</p>}
-      {!status && !error && <p className="fr-muted">Verificando…</p>}
-      {status && <dl className="fr-kv"><dt>Git</dt><dd>{status.gitInstalled ? status.gitVersion : 'não instalado'}</dd><dt>Identidade</dt><dd>{status.userName && status.userEmail ? `${status.userName} <${status.userEmail}>` : 'não configurada'}</dd><dt>GitHub CLI</dt><dd>{status.ghAuthenticated ? 'com sessão ativa' : status.ghInstalled ? 'sem login' : 'não instalado'}</dd></dl>}
-      <p className="fr-muted">{intent ? label[intent] : 'GitHub ainda não configurado.'} Nenhuma conexão é criada nesta etapa.</p>
-    </div>
-  );
-}
+const GITHUB_LABEL = { connect: 'Autorização pendente (feita após o login, em Configurações → Integrações)', existing: 'Usando a sessão do GitHub CLI', later: 'Configurar depois' } as const;
 
-function AgentsStep() {
+function SummaryStep({ preferences }: { preferences: Preferences }) {
+  const githubIntent = useStartupStore((state) => state.onboarding.choices.githubIntent);
+  const [env, setEnv] = useState<EnvironmentSummary | null>(null);
+  useEffect(() => { let cancelled = false; scanEnvironment().then((value) => !cancelled && setEnv(value)).catch(() => undefined); return () => { cancelled = true; }; }, []);
+  const enabled = env?.agents.filter((agent) => agent.status === 'active') ?? [];
+  const rows: Array<[string, string]> = [
+    ['Tema', preferences.followSystem ? 'Segue o sistema' : preferences.theme],
+    ['Editor', `${preferences.editorFont} · ${preferences.editorFontSize}px · tab ${preferences.tabSize}`],
+    ['Terminal', `${preferences.terminalFont} · ${preferences.terminalFontSize}px`],
+    ['Agentes habilitados', env ? (enabled.length ? enabled.map((agent) => agent.name).join(', ') : 'Nenhum') : 'Verificando…'],
+    ['GitHub', githubIntent ? GITHUB_LABEL[githubIntent] : 'Não configurado'],
+  ];
   return (
-    <>
-      <AgentDiscoveryStep />
-      <p className="fr-muted">Agente padrão para Chat e Canvas: <strong>Indisponível</strong> — a IDE ainda não guarda um agente padrão; você escolhe ao iniciar cada conversa.</p>
-    </>
+    <dl className="sum-grid" aria-label="Resumo das escolhas">
+      {rows.map(([label, value]) => <div key={label} className="sum-row"><dt>{label}</dt><dd>{value}</dd></div>)}
+    </dl>
   );
 }

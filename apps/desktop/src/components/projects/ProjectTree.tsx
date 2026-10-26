@@ -7,6 +7,7 @@ import { readJson, writeJson } from '../../lib/safe-storage';
 import { EmptyState } from '../shared/EmptyState';
 import { IconButton } from '../shared/IconButton';
 import { Menu, MenuItem } from '../shared/Menu';
+import { CanvasList } from '../canvas/CanvasSidebarItems';
 import { OwnerAvatar } from './OwnerAvatar';
 import { ProjectCard } from './ProjectCard';
 import type { ProjectGitInfo } from './use-project-worktrees';
@@ -31,6 +32,9 @@ type ProjectTreeProps = {
   onOpenWorktreeAsProject: (project: Project, item: WorktreeItem) => void;
   onOpenAgents?: () => void;
   onCloseProject?: (project: Project) => void;
+  onRenameCanvas?: (workspace: Workspace, name: string) => Promise<void>;
+  onDuplicateCanvas?: (workspace: Workspace, project: Project) => void;
+  onDeleteCanvas?: (workspace: Workspace, project: Project) => void;
   onCopyPath: (path: string) => void;
 };
 
@@ -47,7 +51,7 @@ export function ProjectTree(props: ProjectTreeProps) {
   const {
     projects, activeProject, workspacesByProject, activeWorkspace, gitInfo, agentSessions,
     sshConnections, options, onProjectSelect, onWorkspaceSelect, onCreateWorkspace,
-    onCreateWorktree, onOpenWorktreeTerminal, onOpenWorktreeAsProject, onOpenAgents, onCloseProject, onCopyPath,
+    onCreateWorktree, onOpenWorktreeTerminal, onOpenWorktreeAsProject, onOpenAgents, onCloseProject, onRenameCanvas, onDuplicateCanvas, onDeleteCanvas, onCopyPath,
   } = props;
   const [expanded, setExpanded] = useState<Set<string>>(
     () => new Set(readJson<string[]>(EXPANDED_KEY, [], isStringArray)),
@@ -209,23 +213,15 @@ export function ProjectTree(props: ProjectTreeProps) {
                   <div className="cx-muted cx-pad">{total} worktree{total === 1 ? '' : 's'} oculto{total === 1 ? '' : 's'} pelos filtros</div>
                 )}
                 {canvases.length > 0 && (
-                  <div className="cx-canvas-list">
-                    <div className="cx-group-label">Canvas<span>{canvases.length}</span></div>
-                    {canvases.map((workspace) => (
-                      <button
-                        key={workspace.id}
-                        type="button"
-                        className="cx-canvas-row"
-                        aria-current={project.id === activeProject?.id && workspace.id === activeWorkspace?.id ? 'true' : undefined}
-                        aria-label={`Abrir ${workspace.name}`}
-                        title={`Abrir ${workspace.name}`}
-                        onClick={() => onWorkspaceSelect(workspace, project)}
-                      >
-                        <LayoutGrid size={13} aria-hidden />
-                        <span className="cx-truncate">{workspace.name}</span>
-                      </button>
-                    ))}
-                  </div>
+                  <CanvasList
+                    workspaces={canvases}
+                    activeId={project.id === activeProject?.id ? (activeWorkspace?.id ?? null) : null}
+                    onCreate={() => onCreateWorkspace(project)}
+                    onOpen={(workspace) => onWorkspaceSelect(workspace, project)}
+                    onRename={(workspace, name) => onRenameCanvas?.(workspace, name) ?? Promise.resolve()}
+                    onDuplicate={(workspace) => onDuplicateCanvas?.(workspace, project)}
+                    onDelete={(workspace) => onDeleteCanvas?.(workspace, project)}
+                  />
                 )}
                 {canvases.length === 0 && (
                   <button type="button" className="cx-inline-action" onClick={() => onCreateWorkspace(project)}>

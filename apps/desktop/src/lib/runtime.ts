@@ -1149,6 +1149,7 @@ export async function startAgentSession(
   prompt: string,
   sandbox: 'read-only' | 'workspace-write' = 'read-only',
   approvalId?: string | null,
+  model?: string | null,
 ): Promise<AgentSessionRecord> {
   if (!isTauriRuntime) throw new Error('Sessões de agentes exigem a janela Tauri.');
   return agentSessionRecordSchema.parse(
@@ -1158,6 +1159,7 @@ export async function startAgentSession(
       prompt,
       sandbox,
       approvalId,
+      model,
     }),
   );
 }
@@ -1168,6 +1170,7 @@ export async function resumeAgentSession(
   prompt: string,
   sandbox: 'read-only' | 'workspace-write' = 'read-only',
   approvalId?: string | null,
+  model?: string | null,
 ): Promise<AgentSessionRecord> {
   if (!isTauriRuntime) throw new Error('Sessões de agentes exigem a janela Tauri.');
   return agentSessionRecordSchema.parse(
@@ -1177,6 +1180,7 @@ export async function resumeAgentSession(
       prompt,
       sandbox,
       approvalId,
+      model,
     }),
   );
 }
@@ -1366,6 +1370,21 @@ export async function saveEditorState(
   await invoke('save_editor_state', { workspaceId, editorState });
 }
 
+export async function renameWorkspace(workspaceId: string, name: string): Promise<Workspace> {
+  if (!isTauriRuntime) throw new Error('Renomear canvas exige a janela desktop.');
+  return invoke<Workspace>('rename_workspace', { workspaceId, name });
+}
+
+export async function deleteWorkspace(workspaceId: string): Promise<void> {
+  if (!isTauriRuntime) return;
+  await invoke('delete_workspace', { workspaceId });
+}
+
+export async function duplicateWorkspace(workspaceId: string, name: string): Promise<Workspace> {
+  if (!isTauriRuntime) throw new Error('Duplicar canvas exige a janela desktop.');
+  return invoke<Workspace>('duplicate_workspace', { workspaceId, name });
+}
+
 export async function createWorkspace(projectId: string, name: string): Promise<Workspace> {
   if (!isTauriRuntime) {
     return {
@@ -1394,6 +1413,19 @@ export async function loadWorkspacePanels(workspaceId: string): Promise<Workspac
     ...panel,
     data: JSON.parse(panel.data) as Record<string, unknown>,
   }));
+}
+
+export type PanelInput = Omit<WorkspacePanel, 'workspaceId'> & { workspaceId: string };
+
+/** Grava vários painéis numa única transação (organizar, desfazer, mover em lote). */
+export async function saveWorkspacePanels(panels: PanelInput[]): Promise<void> {
+  if (!isTauriRuntime || panels.length === 0) return;
+  await invoke('save_workspace_panels', { panels });
+}
+
+export async function saveWorkspaceLayout(workspaceId: string, layout: string): Promise<void> {
+  if (!isTauriRuntime) return;
+  await invoke('save_workspace_layout', { workspaceId, layout });
 }
 
 export async function deleteWorkspacePanel(panelId: string): Promise<void> {

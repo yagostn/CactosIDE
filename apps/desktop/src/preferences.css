@@ -41,7 +41,7 @@ html[data-motion='reduced'] *::after {
   color: var(--foreground);
   background: var(--card);
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--radius-xl);
   box-shadow:
     0 28px 90px rgba(0, 0, 0, 0.62),
     0 0 0 1px rgba(255, 255, 255, 0.025);
@@ -100,7 +100,7 @@ html[data-motion='reduced'] *::after {
   place-items: center;
   color: var(--faint);
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
 }
 .settings-close:hover {
@@ -141,7 +141,7 @@ html[data-motion='reduced'] *::after {
   color: var(--muted-foreground);
   background: transparent;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   font-size: 12px;
   text-align: left;
   cursor: pointer;
@@ -203,7 +203,7 @@ html[data-motion='reduced'] *::after {
   color: var(--muted-foreground);
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   text-align: left;
   cursor: pointer;
   transition:
@@ -232,18 +232,18 @@ html[data-motion='reduced'] *::after {
 .settings-theme-sidebar {
   width: 12px;
   flex: 0 0 12px;
-  border-radius: 3px;
+  border-radius: var(--radius-xs);
 }
 .settings-theme-window {
   flex: 1;
   padding: 7px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
 }
 .settings-theme-window div {
   width: 74%;
   height: 4px;
   margin-bottom: 5px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   opacity: 0.9;
 }
 .settings-theme-window div + div {
@@ -297,7 +297,7 @@ html[data-motion='reduced'] *::after {
   color: var(--foreground);
   background: var(--background);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   outline: 0;
   font-size: 11px;
 }
@@ -388,7 +388,7 @@ html[data-motion='reduced'] *::after {
   color: var(--foreground);
   background: var(--background);
   border: 1px solid var(--border);
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   font-family: var(--default-mono-font-family);
   font-size: 11px;
   text-align: center;
@@ -405,7 +405,7 @@ html[data-motion='reduced'] *::after {
   margin: 16px 0;
   padding: 13px;
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--background) 36%, transparent);
 }
 .settings-import-heading {
@@ -419,7 +419,7 @@ html[data-motion='reduced'] *::after {
   flex-direction: column;
   gap: 7px;
   padding: 10px;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: var(--background);
   color: var(--muted-foreground);
   font-size: 11px;
@@ -445,7 +445,7 @@ html[data-motion='reduced'] *::after {
   color: var(--foreground);
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   font-size: 11px;
   cursor: pointer;
 }
@@ -551,7 +551,7 @@ html[data-motion='reduced'] *::after {
     var(--card)
   );
   border: 1px solid color-mix(in oklab, var(--primary) 24%, var(--border));
-  border-radius: 14px;
+  border-radius: var(--radius-xl);
 }
 .home-header-copy {
   min-width: 0;
@@ -586,7 +586,7 @@ html[data-motion='reduced'] *::after {
   color: var(--primary-foreground);
   background: var(--primary);
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
@@ -613,7 +613,7 @@ html[data-motion='reduced'] *::after {
   min-width: 0;
   background: color-mix(in oklab, var(--card) 78%, transparent);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
 }
 .home-projects-panel,
 .home-activity-panel {
@@ -664,7 +664,7 @@ html[data-motion='reduced'] *::after {
   padding: 14px;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   transition:
     border-color 0.15s,
     transform 0.15s,
@@ -688,7 +688,7 @@ html[data-motion='reduced'] *::after {
   flex: 0 0 28px;
   color: var(--primary);
   background: color-mix(in oklab, var(--primary) 12%, var(--surface));
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
 }
 .home-project-name {
   min-width: 0;
@@ -705,7 +705,7 @@ html[data-motion='reduced'] *::after {
   color: var(--faint);
   background: var(--background);
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -751,7 +751,7 @@ html[data-motion='reduced'] *::after {
   padding: 0 6px;
   color: var(--muted-foreground);
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   font-size: 11px;
   text-align: left;
   cursor: pointer;
@@ -809,7 +809,7 @@ html[data-motion='reduced'] *::after {
   color: var(--foreground);
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   font-size: 11px;
   cursor: pointer;
 }
@@ -907,7 +907,7 @@ html[data-motion='reduced'] *::after {
   flex: 0 0 25px;
   color: var(--primary);
   background: color-mix(in oklab, var(--primary) 12%, var(--surface));
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
 }
 .home-template-card > span:nth-child(2) {
   min-width: 0;
@@ -1101,7 +1101,7 @@ html[data-motion='reduced'] *::after {
 .cx-settings-card {
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--surface);
 }
 .cx-chip {
@@ -1139,7 +1139,7 @@ html[data-motion='reduced'] *::after {
   align-items: center;
   gap: 8px;
   padding: 0 9px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--muted-foreground);
   font-size: 11px;
   text-align: left;
@@ -1179,7 +1179,7 @@ html[data-motion='reduced'] *::after {
 .cx-settings-host select {
   min-width: 0;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--foreground);
 }
@@ -1281,7 +1281,7 @@ html[data-motion='reduced'] *::after {
   color: var(--primary);
   background: color-mix(in oklab, var(--primary) 10%, var(--surface));
   border: 1px solid color-mix(in oklab, var(--primary) 25%, var(--border));
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   font-size: 11px;
   cursor: pointer;
 }
@@ -1359,7 +1359,7 @@ html[data-motion='reduced'] *::after {
   width: min(420px, calc(100vw - 32px));
   padding: 34px;
   border: 1px solid var(--border);
-  border-radius: 16px;
+  border-radius: var(--radius-xl);
   background: color-mix(in srgb, var(--surface) 92%, transparent);
   box-shadow: 0 30px 90px rgb(0 0 0 / 0.35);
   display: flex;
@@ -1394,7 +1394,7 @@ html[data-motion='reduced'] *::after {
   margin-top: 5px;
   padding: 9px 10px;
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: var(--background);
   color: var(--foreground);
   outline: none;
@@ -1423,7 +1423,7 @@ html[data-motion='reduced'] *::after {
 .cactos-auth-error,
 .cactos-auth-notice {
   padding: 9px 10px;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   font-size: 11px;
 }
 .cactos-auth-error {
@@ -1458,7 +1458,7 @@ html[data-motion='reduced'] *::after {
   gap: 7px;
   padding: 5px 8px;
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--surface) 94%, transparent);
   color: var(--muted-foreground);
   font-size: 11px;
@@ -1486,7 +1486,7 @@ html[data-motion='reduced'] *::after {
   color: var(--err);
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   font-size: 11px;
 }
 .onboarding-backdrop {
@@ -1504,7 +1504,7 @@ html[data-motion='reduced'] *::after {
   width: min(560px, 100%);
   padding: 34px;
   border: 1px solid var(--border);
-  border-radius: 18px;
+  border-radius: var(--radius-xl);
   background: var(--surface);
   box-shadow: 0 30px 100px rgb(0 0 0 / 0.45);
 }
@@ -1517,7 +1517,7 @@ html[data-motion='reduced'] *::after {
   width: 28px;
   height: 28px;
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   color: var(--muted-foreground);
   background: transparent;
 }
@@ -1585,7 +1585,7 @@ html[data-motion='reduced'] *::after {
   min-height: 68px;
   padding: 12px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   color: var(--muted-foreground);
   font-size: 11px;
 }
@@ -1595,7 +1595,7 @@ html[data-motion='reduced'] *::after {
   margin-top: 28px;
   padding: 14px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   color: var(--foreground);
   font-size: 11px;
   line-height: 1.5;
@@ -1637,7 +1637,7 @@ html[data-motion='reduced'] *::after {
   margin-top: 12px;
   padding: 8px 10px;
   border: 1px solid color-mix(in srgb, var(--primary) 35%, var(--border));
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   color: var(--primary);
   background: transparent;
   font-size: 11px;

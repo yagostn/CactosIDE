@@ -67,7 +67,7 @@ describe('ChatWorkspace (sem backend)', () => {
     localStorage.removeItem('cactos-ide.voice-consent.v1');
     renderChat();
     fireEvent.click(screen.getByRole('button', { name: 'Gravar mensagem' }));
-    await waitFor(() => expect(screen.getByText(/Transcrição de voz indisponível neste ambiente/)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/Este WebView não oferece reconhecimento de voz/)).toBeInTheDocument());
     expect(confirmSpy).toHaveBeenCalled();
     confirmSpy.mockRestore();
   });
@@ -117,7 +117,7 @@ describe('ChatWorkspace (com backend simulado)', () => {
     await screen.findByRole('button', { name: 'Agente: Claude Code' });
     fireEvent.change(screen.getByLabelText('Mensagem'), { target: { value: 'Explique o projeto' } });
     fireEvent.keyDown(screen.getByLabelText('Mensagem'), { key: 'Enter' });
-    await waitFor(() => expect(mocks.startAgentSession).toHaveBeenCalledWith('/tmp/chat', 'claude', 'Explique o projeto', 'read-only'));
+    await waitFor(() => expect(mocks.startAgentSession).toHaveBeenCalledWith('/tmp/chat', 'claude', 'Explique o projeto', 'read-only', null, null));
   });
 
   it('escrita no projeto só vale quando o usuário a configurou e fica sinalizada no cabeçalho', async () => {
@@ -126,7 +126,17 @@ describe('ChatWorkspace (com backend simulado)', () => {
     expect(await screen.findByText('Escrita no projeto')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Mensagem'), { target: { value: 'edite' } });
     fireEvent.click(screen.getByRole('button', { name: 'Enviar' }));
-    await waitFor(() => expect(mocks.startAgentSession).toHaveBeenCalledWith('/tmp/chat', 'claude', 'edite', 'workspace-write'));
+    await waitFor(() => expect(mocks.startAgentSession).toHaveBeenCalledWith('/tmp/chat', 'claude', 'edite', 'workspace-write', null, null));
+  });
+
+  it('seleciona e passa o modelo escolhido para o CLI do agente', async () => {
+    renderChat();
+    await screen.findByRole('button', { name: 'Agente: Claude Code' });
+    fireEvent.change(screen.getByLabelText('Modelo de IA'), { target: { value: 'claude-sonnet-4-5' } });
+    fireEvent.change(screen.getByLabelText('Mensagem'), { target: { value: 'Explique o projeto' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar' }));
+    await waitFor(() => expect(mocks.startAgentSession).toHaveBeenCalledWith('/tmp/chat', 'claude', 'Explique o projeto', 'read-only', null, 'claude-sonnet-4-5'));
+    expect(localStorage.getItem('cactos-ide.chat-model.v1:project-chat:claude')).toBe('claude-sonnet-4-5');
   });
 
   it('cada resposta mostra o agente REAL da sessão, não o selecionado no momento', async () => {

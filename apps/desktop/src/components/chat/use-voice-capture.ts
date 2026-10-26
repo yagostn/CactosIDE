@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { runtimeErrorMessage } from '../../lib/runtime';
+import { askConfirm } from '../shared/dialogs';
 
 type SpeechResultLike = { isFinal: boolean; 0?: { transcript?: string } };
 type SpeechEventLike = Event & { resultIndex?: number; results: { length: number; [index: number]: SpeechResultLike } };
@@ -19,15 +20,11 @@ export const VOICE_CONSENT_KEY = 'cactos-ide.voice-consent.v1';
 /** Captura de voz do composer (lógica preservada do Chat anterior): consentimento, SpeechRecognition ou aviso de indisponibilidade. */
 export function useVoiceCapture(prompt: string, setPrompt: (value: string) => void, setError: (message: string) => void) {
   const [isRecording, setIsRecording] = useState(false);
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const mediaStreamRef = useRef<MediaStream | null>(null);
   const speechRecognitionRef = useRef<SpeechRecognitionLike | null>(null);
 
   useEffect(
     () => () => {
       speechRecognitionRef.current?.stop();
-      mediaRecorderRef.current?.stop();
-      mediaStreamRef.current?.getTracks().forEach((track) => track.stop());
     },
     [],
   );
@@ -36,7 +33,7 @@ export function useVoiceCapture(prompt: string, setPrompt: (value: string) => vo
     let hasConsent = false;
     try { hasConsent = localStorage.getItem(VOICE_CONSENT_KEY) === 'accepted'; } catch { hasConsent = false; }
     if (!hasConsent) {
-      hasConsent = window.confirm('A transcrição usa o motor de voz disponível no WebView/sistema. Dependendo da plataforma, o áudio pode ser processado pelo provedor do sistema; a Cactos não enviará esse áudio ao próprio servidor. Deseja continuar?');
+      hasConsent = await askConfirm({ title: 'Usar transcrição de voz?', description: 'A transcrição usa o motor de voz disponível no WebView/sistema. Dependendo da plataforma, o áudio pode ser processado pelo provedor do sistema; a Cactos não enviará esse áudio ao próprio servidor.', confirmLabel: 'Continuar' });
       if (hasConsent) { try { localStorage.setItem(VOICE_CONSENT_KEY, 'accepted'); } catch { /* storage opcional */ } }
     }
     if (!hasConsent) return;
@@ -69,23 +66,7 @@ export function useVoiceCapture(prompt: string, setPrompt: (value: string) => vo
         setIsRecording(true);
         return;
       }
-      if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-        setError('Transcrição de voz indisponível neste ambiente. Nenhum áudio foi enviado; configure um motor de voz compatível com a IDE.');
-        return;
-      }
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const recorder = new MediaRecorder(stream);
-      mediaStreamRef.current = stream;
-      mediaRecorderRef.current = recorder;
-      recorder.onstop = () => {
-        stream.getTracks().forEach((track) => track.stop());
-        mediaStreamRef.current = null;
-        mediaRecorderRef.current = null;
-        setIsRecording(false);
-        setError('Áudio capturado localmente, mas nenhum motor de transcrição está configurado nesta instalação. O áudio não foi enviado para a Cactos.');
-      };
-      recorder.start();
-      setIsRecording(true);
+      setError('Este WebView não oferece reconhecimento de voz. O microfone não grava nem envia áudio: o Chat só aceita texto e esta instalação ainda não tem um motor de transcrição configurado.');
     } catch (caught) {
       setError(runtimeErrorMessage(caught, 'Não foi possível acessar o microfone.'));
     }
@@ -99,15 +80,7 @@ export function useVoiceCapture(prompt: string, setPrompt: (value: string) => vo
       setIsRecording(false);
       return;
     }
-    const recorder = mediaRecorderRef.current;
-    if (!recorder) return;
-    recorder.onstop = () => {
-      mediaStreamRef.current?.getTracks().forEach((track) => track.stop());
-      mediaStreamRef.current = null;
-      mediaRecorderRef.current = null;
-      setIsRecording(false);
-    };
-    recorder.stop();
+    setIsRecording(false);
   };
 
   return { isRecording, toggle: () => (isRecording ? cancel() : void start()) };

@@ -42,7 +42,11 @@ import {
   linearIssuesFilter,
   normalizeLinearTask,
 } from './taskhub-linear.mjs';
-import { normalizeTrelloTasks } from './taskhub-trello.mjs';
+import {
+  normalizeTrelloTasks,
+  trelloBoardDetailsEndpoint,
+  trelloMemberBoardsEndpoint,
+} from './taskhub-trello.mjs';
 
 const port = Number(process.env.CACTOS_API_PORT ?? 8787);
 const host = process.env.CACTOS_API_HOST ?? '127.0.0.1';
@@ -255,6 +259,20 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_taskhub_connections_user ON taskhub_connections(user_id, provider, status);
 `);
 
+// Acompanhamento do fluxo OAuth do Task Hub (cliente consulta o resultado real em vez de presumir).
+{
+  if (!db.prepare('PRAGMA table_info(taskhub_connections)').all().some((column) => column.name === 'account_name'))
+    db.exec('ALTER TABLE taskhub_connections ADD COLUMN account_name TEXT');
+  const columns = db.prepare('PRAGMA table_info(taskhub_oauth_states)').all().map((column) => column.name);
+  for (const [name, ddl] of [
+    ['flow_id', 'ALTER TABLE taskhub_oauth_states ADD COLUMN flow_id TEXT'],
+    ['status', "ALTER TABLE taskhub_oauth_states ADD COLUMN status TEXT NOT NULL DEFAULT 'pending'"],
+    ['error_code', 'ALTER TABLE taskhub_oauth_states ADD COLUMN error_code TEXT'],
+  ])
+    if (!columns.includes(name)) db.exec(ddl);
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_taskhub_oauth_flow ON taskhub_oauth_states(flow_id) WHERE flow_id IS NOT NULL');
+}
+
 const now = () => new Date();
 const iso = (date = now()) => date.toISOString();
 const future = (milliseconds) => iso(new Date(Date.now() + milliseconds));
@@ -338,6 +356,16 @@ function decryptTaskHubSecret(value) {
   ]).toString('utf8');
 }
 
+/** Origem do GitHub; só em NODE_ENV=test pode apontar para um servidor falso. */
+function githubOrigin() {
+  const override = process.env.NODE_ENV === 'test' ? String(process.env.CACTOS_TEST_GITHUB_ORIGIN ?? '').trim() : '';
+  return override || 'https://github.com';
+}
+function githubApiOrigin() {
+  const override = process.env.NODE_ENV === 'test' ? String(process.env.CACTOS_TEST_GITHUB_API_ORIGIN ?? '').trim() : '';
+  return override || 'https://api.github.com';
+}
+
 function taskHubProviderConfig(provider) {
   if (provider === 'github') {
     const clientId = String(process.env.CACTOS_TASKHUB_GITHUB_CLIENT_ID ?? '').trim();
@@ -353,9 +381,9 @@ function taskHubProviderConfig(provider) {
       clientSecret,
       redirectUri,
       authorizationEndpoint: 'https://github.com/login/oauth/authorize',
-      tokenEndpoint: 'https://github.com/login/oauth/access_token',
+      tokenEndpoint: `${githubOrigin()}/login/oauth/access_token`,
       scope,
-      pkce: false,
+      pkce: true,
     };
   }
   if (provider === 'trello') {
@@ -447,17 +475,11 @@ function taskHubAuthorizationUrl(config, userId, { jiraWriteAccess = false } = {
   const verifier = config.pkce ? newToken() : null;
   const stateProvider =
     config.provider === 'jira' && jiraWriteAccess ? 'jira_write' : config.provider;
+  const flowId = randomUUID();
+  const expiresAt = future(10 * 60_000);
   db.prepare(
-    'INSERT INTO taskhub_oauth_states (state_hash, user_id, provider, code_verifier, redirect_uri, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-  ).run(
-    hashToken(state),
-    userId,
-    stateProvider,
-    verifier,
-    config.redirectUri,
-    iso(),
-    future(10 * 60_000),
-  );
+    'INSERT INTO taskhub_oauth_states (state_hash, user_id, provider, code_verifier, redirect_uri, created_at, expires_at, flow_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+  ).run(hashToken(state), userId, stateProvider, verifier, config.redirectUri, iso(), expiresAt, flowId);
   const params = new URLSearchParams({
     client_id: config.clientId,
     redirect_uri: config.redirectUri,
@@ -465,7 +487,7 @@ function taskHubAuthorizationUrl(config, userId, { jiraWriteAccess = false } = {
     state,
   });
   if (config.provider === 'jira') {
-    return buildJiraAuthorizationUrl(config, state, { writeAccess: jiraWriteAccess });
+    return { url: buildJiraAuthorizationUrl(config, state, { writeAccess: jiraWriteAccess }), flowId, expiresAt };
   } else if (config.provider === 'trello') {
     params.set('scope', config.scope);
     params.set('prompt', 'consent');
@@ -479,8 +501,12 @@ function taskHubAuthorizationUrl(config, userId, { jiraWriteAccess = false } = {
     params.set('code_challenge_method', 'S256');
   } else {
     params.set('scope', config.scope);
+    if (config.pkce) {
+      params.set('code_challenge', pkceChallenge(verifier));
+      params.set('code_challenge_method', 'S256');
+    }
   }
-  return `${config.authorizationEndpoint}?${params}`;
+  return { url: `${config.authorizationEndpoint}?${params}`, flowId, expiresAt };
 }
 
 async function exchangeTaskHubCode(config, code, stateRow) {
@@ -497,7 +523,7 @@ async function exchangeTaskHubCode(config, code, stateRow) {
 
 async function taskHubAccount(config, accessToken) {
   if (config.provider === 'github') {
-    const profile = await fetchJson('https://api.github.com/user', {
+    const profile = await fetchJson(`${githubApiOrigin()}/user`, {
       headers: {
         authorization: `Bearer ${accessToken}`,
         accept: 'application/vnd.github+json',
@@ -508,6 +534,7 @@ async function taskHubAccount(config, accessToken) {
     return {
       id: String(profile.login ?? profile.id),
       label: String(profile.login ?? profile.name ?? profile.id),
+      name: profile.name ? String(profile.name).slice(0, 120) : null,
       metadata: { login: String(profile.login ?? '') },
     };
   }
@@ -2584,9 +2611,12 @@ async function handle(request, response) {
           message:
             'A autorização de gravação Jira está desabilitada neste ambiente. A conexão de leitura continua disponível.',
         });
+      const flow = taskHubAuthorizationUrl(config, auth.user.id, { jiraWriteAccess });
       return send(response, 200, {
         provider,
-        authorizationUrl: taskHubAuthorizationUrl(config, auth.user.id, { jiraWriteAccess }),
+        authorizationUrl: flow.url,
+        flowId: flow.flowId,
+        expiresAt: flow.expiresAt,
       });
     }
 
@@ -2600,6 +2630,15 @@ async function handle(request, response) {
         return redirectOAuthError(response, 'taskhub_not_configured');
       const state = String(url.searchParams.get('state') ?? '');
       const code = String(url.searchParams.get('code') ?? '');
+      const providerError = String(url.searchParams.get('error') ?? '');
+      if (state && providerError) {
+        // Usuário recusou (access_denied) ou o provedor falhou: encerra o fluxo pendente com o motivo real.
+        const denied = providerError === 'access_denied';
+        db.prepare(
+          "UPDATE taskhub_oauth_states SET consumed_at = ?, status = ?, error_code = ? WHERE state_hash = ? AND consumed_at IS NULL AND provider IN (?, ?)",
+        ).run(iso(), denied ? 'cancelled' : 'failed', denied ? 'access_denied' : 'provider_error', hashToken(state), provider, `${provider}_write`);
+        return redirectOAuthError(response, denied ? 'taskhub_access_denied' : 'taskhub_oauth_failed');
+      }
       if (!state || !code) return redirectOAuthError(response, 'taskhub_invalid_callback');
       const stateRow = db
         .prepare(
@@ -2630,7 +2669,7 @@ async function handle(request, response) {
           .filter(Boolean);
         const timestamp = iso();
         db.prepare(
-          "INSERT INTO taskhub_connections (id, user_id, provider, label, external_account_id, scopes_json, access_token_ciphertext, refresh_token_ciphertext, token_expires_at, status, last_sync_at, error, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?) ON CONFLICT(user_id, provider, external_account_id) DO UPDATE SET label=excluded.label, scopes_json=excluded.scopes_json, access_token_ciphertext=excluded.access_token_ciphertext, refresh_token_ciphertext=excluded.refresh_token_ciphertext, token_expires_at=excluded.token_expires_at, status='connected', error=NULL, updated_at=excluded.updated_at",
+          "INSERT INTO taskhub_connections (id, user_id, provider, label, external_account_id, scopes_json, access_token_ciphertext, refresh_token_ciphertext, token_expires_at, status, last_sync_at, error, created_at, updated_at, account_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?) ON CONFLICT(user_id, provider, external_account_id) DO UPDATE SET account_name=excluded.account_name, label=excluded.label, scopes_json=excluded.scopes_json, access_token_ciphertext=excluded.access_token_ciphertext, refresh_token_ciphertext=excluded.refresh_token_ciphertext, token_expires_at=excluded.token_expires_at, status='connected', error=NULL, updated_at=excluded.updated_at",
         ).run(
           randomUUID(),
           stateRow.user_id,
@@ -2644,7 +2683,9 @@ async function handle(request, response) {
           'connected',
           timestamp,
           timestamp,
+          account.name ?? null,
         );
+        db.prepare("UPDATE taskhub_oauth_states SET status = 'connected' WHERE state_hash = ?").run(stateRow.state_hash);
         recordEvent(stateRow.user_id, {
           eventType: 'taskhub.connected',
           source: provider,
@@ -2658,9 +2699,33 @@ async function handle(request, response) {
         response.end();
       } catch (error) {
         console.error('[cactos-api] falha no callback do Task Hub', error?.message ?? error);
+        db.prepare("UPDATE taskhub_oauth_states SET status = 'failed', error_code = 'exchange_failed' WHERE state_hash = ?").run(stateRow.state_hash);
         return redirectOAuthError(response, 'taskhub_oauth_failed');
       }
       return;
+    }
+
+    const taskHubFlowMatch = path.match(/^\/api\/taskhub\/oauth\/flows\/([0-9a-f-]{36})$/);
+    if (taskHubFlowMatch && (request.method === 'GET' || request.method === 'DELETE')) {
+      const auth = requireAuth(request, response);
+      if (!auth) return;
+      const row = db
+        .prepare('SELECT * FROM taskhub_oauth_states WHERE flow_id = ? AND user_id = ?')
+        .get(taskHubFlowMatch[1], auth.user.id);
+      if (!row) return send(response, 404, { error: 'taskhub_flow_not_found', message: 'Fluxo de autorização não encontrado.' });
+      if (request.method === 'DELETE' && row.status === 'pending') {
+        db.prepare("UPDATE taskhub_oauth_states SET consumed_at = COALESCE(consumed_at, ?), status = 'cancelled', error_code = 'cancelled_by_user' WHERE flow_id = ?").run(iso(), row.flow_id);
+        row.status = 'cancelled';
+        row.error_code = 'cancelled_by_user';
+      }
+      const expired = row.status === 'pending' && row.expires_at <= iso();
+      return send(response, 200, {
+        flowId: row.flow_id,
+        provider: row.provider === 'jira_write' ? 'jira' : row.provider,
+        status: expired ? 'expired' : row.status,
+        error: expired ? 'expired' : row.error_code,
+        expiresAt: row.expires_at,
+      });
     }
 
     if (request.method === 'GET' && path === '/api/taskhub/providers') {
@@ -2687,13 +2752,14 @@ async function handle(request, response) {
       if (!auth) return;
       const connections = db
         .prepare(
-          'SELECT id, provider, label, external_account_id, scopes_json, status, token_expires_at, last_sync_at, error, created_at, updated_at FROM taskhub_connections WHERE user_id = ? ORDER BY provider, label',
+          'SELECT id, provider, label, account_name, external_account_id, scopes_json, status, token_expires_at, last_sync_at, error, created_at, updated_at FROM taskhub_connections WHERE user_id = ? ORDER BY provider, label',
         )
         .all(auth.user.id)
         .map((connection) => ({
           id: connection.id,
           provider: connection.provider,
           label: connection.label,
+          accountName: connection.account_name,
           externalAccountId: connection.external_account_id,
           scopes: JSON.parse(connection.scopes_json),
           status: connection.status,
@@ -2811,8 +2877,9 @@ async function handle(request, response) {
         } else if (provider === 'trello') {
           const result = await taskHubFetch(
             connection,
-            'https://api.trello.com/1/members/me/boards?fields=id,name,url&lists=open&list_fields=id,name,closed&cards=all&card_fields=id,idList,name,desc,url,due,dateLastActivity,idMembers,closed,labels&card_members=true&card_member_fields=id,fullName,username&checklists=all&checklist_fields=id,name,idCard,checkItems&limit=1000',
+            trelloMemberBoardsEndpoint(),
           );
+          connection = result.connection;
           const boards = Array.isArray(result.body) ? result.body : [];
           containers = boards.map((board) => ({
             id: String(board.id),
@@ -2822,19 +2889,32 @@ async function handle(request, response) {
             title: String(board.name ?? board.id),
             externalUrl: board.url ?? null,
           }));
-          tasks = normalizeTrelloTasks(boards, connection.id, containerId || null);
+          let selectedBoard = null;
+          if (containerId) {
+            if (!boards.some((board) => String(board.id) === containerId))
+              throw Object.assign(new Error('trello_board_not_accessible'), { status: 404 });
+            const boardResult = await taskHubFetch(
+              connection,
+              trelloBoardDetailsEndpoint(containerId),
+            );
+            connection = boardResult.connection;
+            if (!boardResult.body || String(boardResult.body.id) !== containerId)
+              throw Object.assign(new Error('trello_board_response_invalid'), { status: 502 });
+            selectedBoard = boardResult.body;
+            tasks = normalizeTrelloTasks([selectedBoard], connection.id, containerId);
+          }
           // Trello caps long lists at 1,000 objects. The nested board response
           // does not expose a continuation cursor, so never claim completeness
           // when a returned board/list reaches that boundary.
-          const selectedBoards = containerId
-            ? boards.filter((board) => String(board.id) === containerId)
-            : boards;
+          const selectedBoards = selectedBoard ? [selectedBoard] : [];
           const hitTrelloLimit =
             boards.length >= 1000 ||
-            selectedBoards.some((board) =>
-              (Array.isArray(board.lists) ? board.lists : []).some(
-                (list) => Array.isArray(list.cards) && list.cards.length >= 1000,
-              ),
+            selectedBoards.some(
+              (board) =>
+                (Array.isArray(board.cards) && board.cards.length >= 1000) ||
+                (Array.isArray(board.lists) ? board.lists : []).some(
+                  (list) => Array.isArray(list.cards) && list.cards.length >= 1000,
+                ),
             );
           if (hitTrelloLimit) {
             paginationComplete = false;

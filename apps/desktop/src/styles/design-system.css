@@ -60,7 +60,7 @@ button:disabled { cursor: not-allowed; }
 .ds-search { display: flex; align-items: center; gap: 6px; height: var(--control-md); padding: 0 8px; border: 1px solid var(--ds-border); border-radius: var(--radius-md); background: var(--ds-canvas); color: var(--ds-text-secondary); }
 .ds-search:focus-within { border-color: var(--ds-focus); }
 .ds-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ds-text); font: inherit; font-size: var(--text-sm); }
-.ds-search button { display: grid; place-items: center; width: 18px; height: 18px; border: 0; border-radius: 4px; background: transparent; color: inherit; }
+.ds-search button { display: grid; place-items: center; width: 18px; height: 18px; border: 0; border-radius: var(--radius-xs); background: transparent; color: inherit; }
 .ds-search button:hover { background: var(--ds-hover); }
 .ds-switch { width: 32px; height: 18px; padding: 2px; border: 0; border-radius: 99px; background: var(--ds-selected); transition: background var(--transition-fast); }
 .ds-switch span { display: block; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: transform var(--transition-fast); }
@@ -85,7 +85,7 @@ button:disabled { cursor: not-allowed; }
 .ds-toast[data-tone="success"] svg { color: var(--ds-success); }
 .ds-toast[data-tone="error"] { border-color: color-mix(in oklab, var(--ds-danger) 50%, transparent); }
 .ds-toast[data-tone="error"] svg { color: var(--ds-danger); }
-.ds-toast button { margin-left: auto; display: grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: 4px; background: transparent; color: var(--ds-text-secondary); }
+.ds-toast button { margin-left: auto; display: grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: var(--radius-xs); background: transparent; color: var(--ds-text-secondary); }
 .ds-toast button:hover { background: var(--ds-hover); }
 .settings-agent-row { align-items: flex-start; justify-content: flex-start; gap: 12px; }
 .settings-agent-copy { min-width: 0; flex: 1; }
@@ -94,3 +94,10 @@ button:disabled { cursor: not-allowed; }
 .settings-setting-row .cx-segmented { flex: none; }
 /* "Voltar ao app" vive na faixa da titlebar: largura do conteúdo, alinhado ao centro das luzes do macOS. */
 .cx-titlebar .cx-back { width: auto; min-height: 0; flex: 0 0 auto; padding: 0 10px 0 6px; font-size: var(--text-md); color: var(--ds-text); }
+.ds-dialog-form { display: flex; flex-direction: column; gap: 14px; }
+.cx-modal-description { white-space: pre-line; }
+.ds-choice-list { display: flex; flex-direction: column; gap: 6px; max-height: 50vh; overflow: auto; }
+.ds-choice { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 10px 12px; border: 1px solid var(--ds-border); border-radius: var(--radius-lg); background: transparent; color: var(--ds-text); font: inherit; text-align: left; }
+.ds-choice:hover, .ds-choice:focus-visible { background: var(--ds-hover); border-color: var(--cactos-green-border); }
+.ds-choice strong { font-size: var(--text-sm); font-weight: var(--weight-medium); }
+.ds-choice small { font-size: var(--text-xs); color: var(--ds-text-secondary); }

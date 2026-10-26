@@ -26,6 +26,8 @@ type StartupStore = StartupState & {
   reviewing: boolean;
   startReview: () => void;
   endReview: () => void;
+  /** A apresentação de marca foi vista ou pulada. */
+  markPresented: () => void;
   setOnboardingStep: (step: number) => void;
   updateChoices: (patch: Partial<OnboardingChoices>) => void;
   /** Idempotente: chamar duas vezes mantém a primeira data. */
@@ -48,6 +50,7 @@ export const useStartupStore = create<StartupStore>()((set, get) => {
     reviewing: false,
     startReview: () => set({ reviewing: true, onboarding: { ...get().onboarding, step: 0 } }),
     endReview: () => set({ reviewing: false }),
+    markPresented: () => { if (!get().onboarding.presentedAt) commit({ onboarding: { ...get().onboarding, presentedAt: new Date().toISOString() } }); },
     setOnboardingStep: (step) => commit({ onboarding: { ...get().onboarding, step: Math.min(Math.max(step, 0), ONBOARDING_STEP_COUNT - 1) } }),
     updateChoices: (patch) => commit({ onboarding: { ...get().onboarding, choices: { ...get().onboarding.choices, ...patch } } }),
     completeOnboarding: () => {
