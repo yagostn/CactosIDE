@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
-import { CheckSquare, Square, Plus, Trash2, LayoutGrid, CheckCircle2 } from 'lucide-react';
+import { CheckSquare, Square, Plus, Trash2, CheckCircle2 } from 'lucide-react';
 import type { Project, SharedContextRecord } from '@cactos-ide/shared-types';
 import { listSharedContext, saveSharedContext } from '../lib/runtime';
+import { CanvasIcon } from './shared/CanvasIcon';
 
 type Task = {
   id: string;
@@ -122,7 +123,7 @@ export function TasksPane({ project, onAddNodeToCanvas }: TasksPaneProps) {
           {completedCount} de {tasks.length} tarefas concluídas
         </span>
         <button className="secondary-button" onClick={addTasksToCanvas} style={{ height: '24px', padding: '0 7px', fontSize: '9px' }}>
-          <LayoutGrid size={12} /> Canvas
+          <CanvasIcon size={12} /> Canvas
         </button>
       </div>
 

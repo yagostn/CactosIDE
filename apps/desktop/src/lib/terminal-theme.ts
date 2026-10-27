@@ -24,11 +24,17 @@ export const TERMINAL_THEMES: Record<Exclude<TerminalThemeId, 'custom'>, ITheme>
   white: { background: '#fbfbfa', foreground: '#1f2328', cursor: '#0b7a55', cursorAccent: '#fbfbfa', selectionBackground: '#bfe6d6' },
 };
 
+/**
+ * Ícones do Powerline/Oh My Zsh/Starship ficam na área privada do Unicode. Nenhuma fonte de texto os tem:
+ * tenta Nerd Fonts instaladas (como o Orca) e termina na fonte de símbolos embutida (`/fonts`).
+ */
+export const NERD_FALLBACKS = '"MesloLGS Nerd Font Mono", "MesloLGS NF", "MesloLGM Nerd Font Mono", "JetBrainsMono Nerd Font Mono", "FiraCode Nerd Font Mono", "Hack Nerd Font Mono", "Symbols Nerd Font Mono"';
+
 const FONT_STACKS: Record<string, string> = {
-  'SF Mono': 'SFMono-Regular, Menlo, monospace',
-  'JetBrains Mono': 'JetBrains Mono, monospace',
-  Menlo: 'Menlo, monospace',
-  'Geist Mono': 'Geist Mono, monospace',
+  'SF Mono': `SFMono-Regular, Menlo, ${NERD_FALLBACKS}, monospace`,
+  'JetBrains Mono': `JetBrains Mono, ${NERD_FALLBACKS}, monospace`,
+  Menlo: `Menlo, ${NERD_FALLBACKS}, monospace`,
+  'Geist Mono': `Geist Mono, ${NERD_FALLBACKS}, monospace`,
 };
 
 function hexToRgb(hex: string): [number, number, number] | null {

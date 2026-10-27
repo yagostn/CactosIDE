@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { ExternalLink, Globe, LayoutGrid, RefreshCw, ArrowLeft, ArrowRight } from 'lucide-react';
+import { ExternalLink, Globe, RefreshCw, ArrowLeft, ArrowRight } from 'lucide-react';
 import type { Project } from '@cactos-ide/shared-types';
+import { CanvasIcon } from './shared/CanvasIcon';
 
 type BrowserPaneProps = {
   project: Project | null;
@@ -76,7 +77,7 @@ export function BrowserPane({ project, onAddNodeToCanvas }: BrowserPaneProps) {
             <ExternalLink size={13} />
           </button>
           <button type="button" className="secondary-button" onClick={addBrowserToCanvas} style={{ height: '26px', padding: '0 6px', fontSize: '9px' }} title="Adicionar ao canvas">
-            <LayoutGrid size={12} />
+            <CanvasIcon size={12} />
           </button>
         </form>
 

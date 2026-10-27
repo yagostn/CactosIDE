@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { ArrowRight } from 'lucide-react';
-import { MessageSquare, SquareTerminal, Workflow } from 'lucide-react';
+import { MessageSquare, SquareTerminal } from 'lucide-react';
 import { BrandMark } from '../shared/BrandMark';
+import { CanvasIcon } from '../../components/shared/CanvasIcon';
 
 /** Apresentação de produto do primeiro acesso (diferente da splash técnica de carregamento). Sem animação obrigatória. */
 export function BrandPresentation({ onStart }: { onStart: () => void }) {
@@ -19,7 +20,7 @@ export function BrandPresentation({ onStart }: { onStart: () => void }) {
           <button type="button" className="fr-btn fr-btn--ghost" onClick={onStart}>Pular apresentação</button>
         </div>
         <div className="fr-brand-pillars" aria-hidden>
-          <span><Workflow size={14} /> Canvas</span>
+          <span><CanvasIcon size={14} /> Canvas</span>
           <span><SquareTerminal size={14} /> Terminal</span>
           <span><MessageSquare size={14} /> Chat</span>
         </div>

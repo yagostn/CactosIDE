@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   startAgentSession: vi.fn(),
   resumeAgentSession: vi.fn(),
   stopAgentSession: vi.fn(),
+  listAgentModels: vi.fn(),
   listeners: new Map<string, (event: { payload: unknown }) => void>(),
 }));
 
@@ -33,6 +34,7 @@ vi.mock('../lib/runtime', () => ({
   startAgentSession: (...args: unknown[]) => mocks.startAgentSession(...args),
   resumeAgentSession: (...args: unknown[]) => mocks.resumeAgentSession(...args),
   stopAgentSession: (...args: unknown[]) => mocks.stopAgentSession(...args),
+  listAgentModels: (...args: unknown[]) => mocks.listAgentModels(...args),
   readProjectFile: vi.fn(),
   selectFile: vi.fn(),
   runtimeErrorMessage: (error: unknown, fallback: string) => (error instanceof Error ? error.message : typeof error === 'string' ? error : fallback),
@@ -94,6 +96,9 @@ describe('ChatWorkspace (com backend simulado)', () => {
     mocks.detectAgents.mockResolvedValue([adapter('claude', 'Claude Code', true), adapter('codex', 'Codex', true), adapter('gemini', 'Gemini CLI', false)]);
     mocks.listAgentSessions.mockResolvedValue([]);
     mocks.listAgentHistory.mockResolvedValue([]);
+    mocks.listAgentModels.mockImplementation(async (agent: string) => agent === 'codex'
+      ? { agentId: 'codex', sourceNote: 'Lista lida do cache do próprio Codex CLI.', models: [{ id: 'gpt-6-sol', label: 'GPT-6-Sol', source: 'cli-cache', note: null }] }
+      : { agentId: agent, sourceNote: 'lista do Cactos', models: [{ id: 'sonnet', label: 'Sonnet (mais recente)', source: 'catalog', note: null }, { id: 'claude-opus-5-5', label: 'Opus 5.5', source: 'catalog', note: null }] });
     mocks.startAgentSession.mockImplementation(async (_path: string, agent: string) => session('s-new', agent, 'running'));
   });
 
@@ -132,11 +137,30 @@ describe('ChatWorkspace (com backend simulado)', () => {
   it('seleciona e passa o modelo escolhido para o CLI do agente', async () => {
     renderChat();
     await screen.findByRole('button', { name: 'Agente: Claude Code' });
-    fireEvent.change(screen.getByLabelText('Modelo de IA'), { target: { value: 'claude-sonnet-4-5' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Modelo: padrão' }));
+    const menu = await screen.findByRole('menu', { name: 'Escolher modelo' });
+    expect(within(menu).getByRole('menuitemradio', { name: /Padrão do agente/ })).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(await within(menu).findByRole('menuitemradio', { name: /Opus 5.5/ }));
+    expect(await screen.findByRole('button', { name: 'Modelo: Opus 5.5' })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Mensagem'), { target: { value: 'Explique o projeto' } });
     fireEvent.click(screen.getByRole('button', { name: 'Enviar' }));
-    await waitFor(() => expect(mocks.startAgentSession).toHaveBeenCalledWith('/tmp/chat', 'claude', 'Explique o projeto', 'read-only', null, 'claude-sonnet-4-5'));
-    expect(localStorage.getItem('cactos-ide.chat-model.v1:project-chat:claude')).toBe('claude-sonnet-4-5');
+    await waitFor(() => expect(mocks.startAgentSession).toHaveBeenCalledWith('/tmp/chat', 'claude', 'Explique o projeto', 'read-only', null, 'claude-opus-5-5'));
+    expect(localStorage.getItem('cactos-ide.chat-model.v1:project-chat:claude')).toBe('claude-opus-5-5');
+  });
+
+  it('trocar de agente puxa os modelos DAQUELE agente, sem campo de ID nem nota de origem', async () => {
+    renderChat();
+    fireEvent.click(await screen.findByRole('button', { name: 'Agente: Claude Code' }));
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: /Codex/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Modelo: padrão' }));
+    const menu = await screen.findByRole('menu', { name: 'Escolher modelo' });
+    expect(await within(menu).findByRole('menuitemradio', { name: /GPT-6-Sol/ })).toBeInTheDocument();
+    expect(within(menu).queryByRole('menuitemradio', { name: /Opus/ })).not.toBeInTheDocument();
+    expect(mocks.listAgentModels).toHaveBeenCalledWith('codex');
+    expect(within(menu).queryByText(/lista do Cactos|Lista lida do cache/)).not.toBeInTheDocument();
+    expect(within(menu).queryByLabelText('ID de outro modelo')).not.toBeInTheDocument();
+    fireEvent.click(within(menu).getByRole('menuitemradio', { name: /GPT-6-Sol/ }));
+    expect(await screen.findByRole('button', { name: 'Modelo: GPT-6-Sol' })).toBeInTheDocument();
   });
 
   it('cada resposta mostra o agente REAL da sessão, não o selecionado no momento', async () => {
@@ -199,5 +223,86 @@ describe('ChatWorkspace (com backend simulado)', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Copiar código' }));
     await waitFor(() => expect(write).toHaveBeenCalledWith('pnpm test'));
     expect(await screen.findByRole('button', { name: 'Código copiado' })).toBeInTheDocument();
+  });
+
+  describe('abas e histórico', () => {
+    const withPreview = (id: string, agentId: string, preview: string, createdAt = '2026-10-26T10:00:00Z'): AgentSessionRecord => ({ ...session(id, agentId), preview, createdAt });
+
+    it('"+" abre OUTRA aba (onNewChat) e não limpa a conversa atual', async () => {
+      mocks.listAgentSessions.mockResolvedValue([withPreview('s1', 'claude', 'Corrigir login')]);
+      const onNewChat = vi.fn();
+      renderChat({ onNewChat });
+      await screen.findByRole('button', { name: 'Agente: Claude Code' });
+      fireEvent.click(screen.getByRole('button', { name: 'Nova conversa' }));
+      expect(onNewChat).toHaveBeenCalledTimes(1);
+    });
+
+    it('aba nova (initialSessionId=null) fica em branco mesmo havendo conversas; aba antiga (undefined) abre a mais recente', async () => {
+      mocks.listAgentSessions.mockResolvedValue([withPreview('s1', 'claude', 'Corrigir login')]);
+      mocks.listAgentHistory.mockResolvedValue([{ id: '1', sessionId: 's1', role: 'user', eventType: 'message', content: 'Corrigir login', createdAt: '' }]);
+      const blank = renderChat({ initialSessionId: null });
+      await screen.findByRole('button', { name: 'Agente: Claude Code' });
+      expect(screen.getByText('O que vamos construir?')).toBeInTheDocument();
+      expect(mocks.listAgentHistory).not.toHaveBeenCalled();
+      blank.unmount();
+      renderChat();
+      await waitFor(() => expect(mocks.listAgentHistory).toHaveBeenCalledWith('/tmp/chat', 's1'));
+    });
+
+    it('restaura a conversa da aba e avisa a troca de conversa', async () => {
+      mocks.listAgentSessions.mockResolvedValue([withPreview('s1', 'claude', 'A'), withPreview('s2', 'codex', 'B')]);
+      const onSessionChange = vi.fn();
+      renderChat({ initialSessionId: 's2', onSessionChange });
+      await waitFor(() => expect(mocks.listAgentHistory).toHaveBeenCalledWith('/tmp/chat', 's2'));
+      expect(onSessionChange).toHaveBeenCalledWith('s2');
+    });
+
+    it('histórico mostra título pela 1ª pergunta, agente, tempo e status; abre a conversa e carrega as mensagens', async () => {
+      mocks.listAgentSessions.mockResolvedValue([withPreview('s1', 'claude', 'Corrigir o login'), withPreview('s2', 'codex', 'Refatorar o painel')]);
+      mocks.listAgentHistory.mockImplementation(async (_p: string, id: string) => [{ id: `m-${id}`, sessionId: id, role: 'agent', eventType: 'result', content: `resposta de ${id}`, createdAt: '' }]);
+      renderChat({ initialSessionId: null });
+      await screen.findByRole('button', { name: 'Agente: Claude Code' });
+      fireEvent.click(screen.getByRole('button', { name: 'Histórico de conversas' }));
+      const refactor = await screen.findByRole('menuitem', { name: /Refatorar o painel/ });
+      expect(refactor).toHaveTextContent(/Codex/);
+      expect(refactor).toHaveTextContent(/Encerrado/);
+      fireEvent.click(refactor);
+      expect(await screen.findByText('resposta de s2')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Agente: Codex' })).toBeInTheDocument();
+    });
+
+    it('histórico foca a aba onde a conversa já está aberta e oferece abrir em nova aba', async () => {
+      mocks.listAgentSessions.mockResolvedValue([withPreview('s1', 'claude', 'Corrigir o login')]);
+      const onFocusSession = vi.fn(() => true);
+      const onOpenSessionInNewTab = vi.fn();
+      renderChat({ initialSessionId: null, onFocusSession, onOpenSessionInNewTab });
+      await screen.findByRole('button', { name: 'Agente: Claude Code' });
+      fireEvent.click(screen.getByRole('button', { name: 'Histórico de conversas' }));
+      fireEvent.click(await screen.findByRole('menuitem', { name: /Corrigir o login/ }));
+      expect(onFocusSession).toHaveBeenCalledWith('s1');
+      expect(mocks.listAgentHistory).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'Histórico de conversas' }));
+      fireEvent.click(await screen.findByRole('button', { name: /em nova aba/ }));
+      expect(onOpenSessionInNewTab).toHaveBeenCalledWith(expect.objectContaining({ id: 's1' }));
+    });
+
+    it('busca no histórico aparece com 6+ conversas e informa quando nada combina', async () => {
+      mocks.listAgentSessions.mockResolvedValue(Array.from({ length: 6 }, (_, index) => withPreview(`s${index}`, 'claude', index === 3 ? 'Ajustar autenticação' : `Tarefa ${index}`)));
+      renderChat({ initialSessionId: null });
+      await screen.findByRole('button', { name: 'Agente: Claude Code' });
+      fireEvent.click(screen.getByRole('button', { name: 'Histórico de conversas' }));
+      fireEvent.change(await screen.findByRole('searchbox', { name: 'Buscar conversas' }), { target: { value: 'autenticacao' } });
+      expect(screen.getAllByRole('menuitem')).toHaveLength(1);
+      fireEvent.change(screen.getByRole('searchbox', { name: 'Buscar conversas' }), { target: { value: 'zzz' } });
+      expect(screen.getByText('Nenhuma conversa encontrada.')).toBeInTheDocument();
+    });
+  });
+
+  it('usa o agente padrão explícito da central quando não há agente lembrado nem pedido', async () => {
+    localStorage.setItem('cactos-ide.agent-settings.v1', JSON.stringify({ hosts: { local: { defaultAgent: 'gemini' } } }));
+    mocks.detectAgents.mockResolvedValue([adapter('claude', 'Claude Code', true), adapter('gemini', 'Gemini CLI', true)]);
+    renderChat();
+    expect(await screen.findByRole('button', { name: 'Agente: Gemini CLI' })).toBeInTheDocument();
+    localStorage.removeItem('cactos-ide.agent-settings.v1');
   });
 });

@@ -1,8 +1,9 @@
 import {
-  Bell, Bot, Cloud, Code2, GitBranch, Info, Keyboard, LayoutGrid, MessageSquare, Palette,
+  Bell, Bot, Cloud, Code2, GitBranch, Info, Keyboard, MessageSquare, Palette,
   RefreshCw, Settings2, ShieldCheck, SquareTerminal, Users, FolderGit2, ListTodo,
   type LucideIcon,
 } from 'lucide-react';
+import { CanvasIcon } from '../shared/CanvasIcon';
 
 export type SettingsScope = 'global' | 'host' | 'project';
 export type SettingsCategoryId =
@@ -15,7 +16,7 @@ export type SettingsCategory = {
   title: string;
   description: string;
   group: 'Aplicativo' | 'Capacidades de IA' | 'Fluxos de trabalho' | 'Sistema';
-  icon: LucideIcon;
+  icon: LucideIcon | typeof CanvasIcon;
   scope: SettingsScope;
 };
 
@@ -26,9 +27,9 @@ export const SETTINGS_CATEGORIES: SettingsCategory[] = [
   { id: 'terminal', label: 'Terminal', title: 'Terminal', description: 'Tema, fonte e comportamento do terminal. Valem para todos os hosts.', group: 'Aplicativo', icon: SquareTerminal, scope: 'global' },
   { id: 'shortcuts', label: 'Atalhos', title: 'Atalhos de teclado', description: 'Atalhos atuais, agrupados e ajustados ao seu sistema operacional.', group: 'Aplicativo', icon: Keyboard, scope: 'global' },
   { id: 'projects', label: 'Projetos e worktrees', title: 'Projetos e worktrees', description: 'Como projetos e worktrees aparecem na sidebar.', group: 'Fluxos de trabalho', icon: FolderGit2, scope: 'global' },
-  { id: 'agents', label: 'Agentes CLI', title: 'Agentes CLI', description: 'CLIs de agentes detectados neste host.', group: 'Capacidades de IA', icon: Bot, scope: 'host' },
+  { id: 'agents', label: 'Agentes', title: 'Agentes de IA', description: 'Gerencie seus agentes, conexões, comandos e permissões.', group: 'Capacidades de IA', icon: Bot, scope: 'host' },
   { id: 'accounts', label: 'Contas de provedores', title: 'Contas de provedores', description: 'Conta Cactos e autenticação dos provedores usados pela IDE.', group: 'Capacidades de IA', icon: Users, scope: 'global' },
-  { id: 'canvas', label: 'Orquestração / Canvas', title: 'Orquestração e Canvas', description: 'Preferências do canvas multiagente.', group: 'Capacidades de IA', icon: LayoutGrid, scope: 'global' },
+  { id: 'canvas', label: 'Orquestração / Canvas', title: 'Orquestração e Canvas', description: 'Preferências do canvas multiagente.', group: 'Capacidades de IA', icon: CanvasIcon, scope: 'global' },
   { id: 'chat', label: 'Chat', title: 'Chat', description: 'Como conversas com agentes são abertas e mantidas.', group: 'Capacidades de IA', icon: MessageSquare, scope: 'project' },
   { id: 'remote', label: 'Remote SSH e hosts', title: 'Remote SSH e hosts', description: 'Conexões SSH usadas por projetos, terminais e clonagem.', group: 'Fluxos de trabalho', icon: Cloud, scope: 'global' },
   { id: 'git', label: 'Git e GitHub', title: 'Git e GitHub', description: 'Autenticação do GitHub CLI e avatares de repositórios.', group: 'Fluxos de trabalho', icon: GitBranch, scope: 'host' },
@@ -96,4 +97,3 @@ export function searchSettings(query: string): SettingsEntry[] {
     return terms.every((term) => haystack.includes(term));
   });
 }
-

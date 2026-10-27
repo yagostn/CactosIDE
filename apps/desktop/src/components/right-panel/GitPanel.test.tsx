@@ -221,4 +221,54 @@ describe('GitPanel', () => {
     await waitFor(() => expect(onOpenDiff).toHaveBeenCalledWith('src/a b.ts', 'versão base'));
     expect(mocks.gitFetch).not.toHaveBeenCalled();
   });
+
+  describe('botão principal inteligente (como no Orca)', () => {
+    const clean = (overrides = {}) => status({ changes: [], ...overrides });
+    const primary = () => document.querySelector('.cx-composer-commit') as HTMLButtonElement;
+
+    it('com alterações fora do stage o botão é "Colocar tudo em stage" e faz stage de tudo', async () => {
+      mocks.gitStatus.mockResolvedValue(status({ changes: [{ path: 'a.ts', indexStatus: ' ', worktreeStatus: 'M', conflicted: false }, { path: 'b.ts', indexStatus: '?', worktreeStatus: '?', conflicted: false }] }));
+      await setup();
+      expect(primary()).toHaveTextContent('Colocar tudo em stage');
+      fireEvent.click(primary());
+      await waitFor(() => expect(mocks.gitStage).toHaveBeenCalledTimes(2));
+      expect(mocks.gitStage).toHaveBeenCalledWith(project.path, 'a.ts');
+      expect(mocks.gitStage).toHaveBeenCalledWith(project.path, 'b.ts');
+    });
+
+    it('limpo e à frente do remoto: "Enviar (N)" com confirmação; atrás: "Atualizar (N)"; divergente: bloqueado; em dia: desabilitado', async () => {
+      mocks.gitStatus.mockResolvedValue(clean({ ahead: 2 }));
+      await setup(undefined, false);
+      await waitFor(() => expect(primary()).toHaveTextContent('Enviar (2)'));
+      fireEvent.click(primary());
+      expect(await screen.findByText(/Envia a branch/)).toBeInTheDocument();
+    });
+
+    it('atrás do remoto oferece atualizar; divergência e "em dia" não oferecem ação', async () => {
+      mocks.gitStatus.mockResolvedValue(clean({ behind: 3 }));
+      const view = render(<TooltipProvider><GitPanel project={project} active onOpenDiff={vi.fn()} onOpenFile={vi.fn()} /></TooltipProvider>);
+      await waitFor(() => expect(primary()).toHaveTextContent('Atualizar (3)'));
+      view.unmount();
+      useRepoStatus.setState({ byProject: {} });
+      mocks.gitStatus.mockResolvedValue(clean({ ahead: 1, behind: 1 }));
+      const divergent = render(<TooltipProvider><GitPanel project={project} active onOpenDiff={vi.fn()} onOpenFile={vi.fn()} /></TooltipProvider>);
+      await waitFor(() => expect(primary()).toHaveTextContent('Branch divergiu'));
+      expect(primary()).toBeDisabled();
+      divergent.unmount();
+      useRepoStatus.setState({ byProject: {} });
+      mocks.gitStatus.mockResolvedValue(clean());
+      render(<TooltipProvider><GitPanel project={project} active onOpenDiff={vi.fn()} onOpenFile={vi.fn()} /></TooltipProvider>);
+      await waitFor(() => expect(primary()).toHaveTextContent('Tudo em dia'));
+      expect(primary()).toBeDisabled();
+    });
+
+    it('o menu traz todas as ações e mostra os totais +/− e o link do repositório', async () => {
+      await setup();
+      fireEvent.click(screen.getByRole('button', { name: 'Mais ações do Git' }));
+      const menu = await screen.findByRole('menu', { name: 'Mais ações do Git' });
+      for (const name of ['Colocar tudo em stage', 'Remover tudo do stage', 'Commit', 'Commit e enviar (push)…', 'Enviar (push)…', 'Atualizar (pull)…', 'Buscar do remoto (fetch)…']) expect(within(menu).getAllByRole('menuitem').some((item) => item.textContent === name)).toBe(true);
+      expect(screen.getByTitle('Linhas adicionadas e removidas nas alterações')).toHaveTextContent(/\+\d+/);
+      expect(screen.getByRole('button', { name: 'Abrir o repositório no navegador' })).toBeInTheDocument();
+    });
+  });
 });

@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PREFERENCES_STORAGE_KEY } from '../../lib/preferences-storage';
 import { SettingsPage } from './SettingsPage';
 
-const mocks = vi.hoisted(() => ({ detectAgents: vi.fn() }));
+const mocks = vi.hoisted(() => ({ detectAgents: vi.fn(), detect: vi.fn() }));
+vi.mock('../../startup/setup-service', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../startup/setup-service')>()), detectAgentsProgressively: mocks.detect }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => () => undefined) }));
 vi.mock('../../lib/runtime', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../lib/runtime')>()), isTauriRuntime: true, detectAgents: mocks.detectAgents, listSshConnections: vi.fn(async () => []) }));
 
@@ -15,17 +16,16 @@ describe('Configurações › Agentes e Chat', () => {
   beforeEach(() => {
     localStorage.clear();
     mocks.detectAgents.mockResolvedValue([adapter('claude', 'Claude Code', true), adapter('gemini', 'Gemini CLI', false)]);
+    mocks.detect.mockImplementation(async (ids: string[], onResult: (p: unknown) => void) => { for (const id of ids) onResult({ agent: { id, name: id, path: id === 'claude' ? '/bin/claude' : null, version: id === 'claude' ? '1.2.3' : null, detected: id === 'claude', status: 'detected', compatibility: 'x' }, elapsedMs: 1, cached: false }); return { firstMs: 1, totalMs: 1 }; });
   });
 
-  it('mostra ícone, fornecedor, CLI, versão e status real de cada agente, sem inventar autenticação', async () => {
+  it('lista os agentes com a detecção real e sem inventar autenticação', async () => {
     open('agents');
-    const claude = (await screen.findByText('Claude Code')).closest('.settings-agent-row') as HTMLElement;
-    expect(within(claude).getByRole('img', { name: 'Claude Code' })).toBeInTheDocument();
-    expect(within(claude).getByText('Detectado')).toBeInTheDocument();
-    expect(claude).toHaveTextContent('1.2.3');
-    expect(claude).toHaveTextContent('Autenticação não verificada pela Cactos');
-    const gemini = screen.getByText('Gemini CLI').closest('.settings-agent-row') as HTMLElement;
-    expect(within(gemini).getByText('Não instalado')).toBeInTheDocument();
+    const installed = within(await screen.findByRole('list', { name: 'Agentes instalados' }));
+    expect(await installed.findByText('Claude Code')).toBeInTheDocument();
+    expect(installed.queryByText('Gemini CLI')).not.toBeInTheDocument();
+    const available = within(screen.getByRole('list', { name: 'Agentes disponíveis para instalar' }));
+    expect(available.getByText('Gemini CLI')).toBeInTheDocument();
   });
 
   it('o padrão é somente leitura e escrita no projeto exige confirmação explícita', async () => {

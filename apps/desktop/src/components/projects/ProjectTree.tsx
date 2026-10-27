@@ -1,13 +1,18 @@
 import { useEffect, useMemo, useState } from 'react';
-import { X, ChevronDown, ChevronRight, Copy, FolderOpen, GitBranchPlus, LayoutGrid, MoreHorizontal, Plus } from 'lucide-react';
+import { X, ChevronDown, ChevronRight, Copy, FolderOpen, GitBranchPlus, GripVertical, MoreHorizontal, Plus } from 'lucide-react';
 import type { AgentSessionRecord, Project, SshConnection, Workspace } from '@cactos-ide/shared-types';
 import { agentStatusKind, filterWorktrees, groupWorktrees, sortWorktrees, type WorkspaceOptions, type WorktreeItem } from '../../lib/workspace-options';
 import { projectHostId, samePath } from '../../lib/agent-meta';
 import { readJson, writeJson } from '../../lib/safe-storage';
 import { EmptyState } from '../shared/EmptyState';
 import { IconButton } from '../shared/IconButton';
+import { CanvasIcon } from '../shared/CanvasIcon';
 import { Menu, MenuItem } from '../shared/Menu';
 import { CanvasList } from '../canvas/CanvasSidebarItems';
+import { applyManualOrder, readProjectOrder, writeProjectOrder } from '../../lib/project-order';
+import { agentRows, isConnected } from '../../lib/sidebar-activity';
+import { useWorkspaceTabs } from '../../stores/workspace-tabs-store';
+import { useRowReorder } from './use-row-reorder';
 import { OwnerAvatar } from './OwnerAvatar';
 import { ProjectCard } from './ProjectCard';
 import type { ProjectGitInfo } from './use-project-worktrees';
@@ -66,7 +71,14 @@ export function ProjectTree(props: ProjectTreeProps) {
   const hostName = (hostId: string) =>
     hostId === 'local' ? 'Local' : `SSH · ${sshConnections.find((connection) => connection.id === hostId)?.name ?? 'host'}`;
 
-  const ordered = useMemo(() => orderProjects(projects, options.projectOrder), [projects, options.projectOrder]);
+  const [savedOrder, setSavedOrder] = useState<string[]>(readProjectOrder);
+  const tabs = useWorkspaceTabs((state) => state.tabs);
+  const ordered = useMemo(
+    () => (options.projectOrder === 'manual' ? applyManualOrder(projects, savedOrder) : orderProjects(projects, options.projectOrder)),
+    [projects, options.projectOrder, savedOrder],
+  );
+  const canReorder = options.projectOrder === 'manual' && options.groupBy === 'project';
+  const reorder = useRowReorder(ordered.map((project) => project.id), (next) => { setSavedOrder(next); writeProjectOrder(next); });
 
   const itemsByProject = useMemo(() => {
     const result = new Map<string, WorktreeItem[]>();
@@ -118,6 +130,8 @@ export function ProjectTree(props: ProjectTreeProps) {
       layout={options.layout}
       properties={options.properties}
       active={project.id === activeProject?.id && item.primary}
+      connected={isConnected(tabs, project.id, item.path, item.primary)}
+      agents={project.id === activeProject?.id ? agentRows(agentSessions.filter((session) => samePath(session.cwd, item.path))) : []}
       onOpen={() => onProjectSelect(project)}
       onOpenTerminal={() => onOpenWorktreeTerminal(project, item.path)}
       onOpenAsProject={item.primary ? undefined : () => onOpenWorktreeAsProject(project, item)}
@@ -161,8 +175,20 @@ export function ProjectTree(props: ProjectTreeProps) {
         const total = itemsByProject.get(project.id)?.length ?? 0;
         const canvases = workspacesByProject[project.id] ?? [];
         return (
-          <div key={project.id} className="cx-project" data-active={project.id === activeProject?.id || undefined}>
+          <div
+            key={project.id}
+            ref={reorder.register(project.id)}
+            className="cx-project"
+            data-active={project.id === activeProject?.id || undefined}
+            data-dragging={reorder.dragging === project.id || undefined}
+            data-drop={reorder.drop?.id === project.id ? reorder.drop.placement : undefined}
+          >
             <div className="cx-project-row">
+              {canReorder && visibleProjects.length > 1 && (
+                <button type="button" className="cx-reorder-handle" aria-label={`Mover ${project.name} (arraste ou use as setas ↑ ↓)`} title="Arraste para reordenar" {...reorder.handleProps(project.id)}>
+                  <GripVertical size={12} aria-hidden />
+                </button>
+              )}
               <button
                 type="button"
                 className="cx-project-toggle"
@@ -195,7 +221,7 @@ export function ProjectTree(props: ProjectTreeProps) {
                 {(close) => (
                   <>
                     <MenuItem icon={<FolderOpen size={14} />} onSelect={() => { close(); onProjectSelect(project); }}>Abrir projeto</MenuItem>
-                    <MenuItem icon={<LayoutGrid size={14} />} onSelect={() => { close(); onCreateWorkspace(project); }}>Novo canvas</MenuItem>
+                    <MenuItem icon={<CanvasIcon size={14} />} onSelect={() => { close(); onCreateWorkspace(project); }}>Novo canvas</MenuItem>
                     <MenuItem icon={<Copy size={14} />} onSelect={() => { close(); onCopyPath(project.path); }}>Copiar caminho</MenuItem>
                     {onCloseProject && <MenuItem icon={<X size={14} />} onSelect={() => { close(); onCloseProject(project); }}>Fechar projeto (voltar à Home)</MenuItem>}
                   </>

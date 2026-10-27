@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, CloudDownload, GitBranch, GitPullRequest, ListTree, Loader2, RefreshCw, Search, Upload, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, CloudDownload, ExternalLink, GitBranch, GitPullRequest, ListTree, Loader2, RefreshCw, Search, Upload, X } from 'lucide-react';
 import type { GitBranch as GitBranchInfo, GitCommit, GitHubAuthStatus, Project } from '@cactos-ide/shared-types';
 import { gitBranches, gitCheckout, gitCommit, gitFetch, gitHistory, gitPull, gitPush, gitRemoteUrl, gitShowFile, gitStage, gitUnstage, githubAuthStatus, isTauriRuntime, runtimeErrorMessage } from '../../lib/runtime';
 import { parseGitHubRemote } from '../../lib/git-remote';
+import { openAppLink } from '../../lib/app-links';
 import { gitCommitWithOptions, gitCompare, gitDiscard, gitFileDiff, gitIdentity, gitRefs, gitShowFileAt, type GitComparison, type GitIdentity, type GitRef } from '../../lib/workspace-tools';
 import { readJson, writeJson } from '../../lib/safe-storage';
 import { selectRepo, useRepoStatus } from '../../stores/repo-status-store';
@@ -118,6 +119,8 @@ export function GitPanel({ project, active, onOpenDiff, onOpenFile }: GitPanelPr
   const hasRemote = Boolean(remoteUrl);
   const parsedRemote = parseGitHubRemote(remoteUrl);
   const notRepo = repo.error && !status;
+  const totals = useMemo(() => sections.filter((section) => section.id === 'staged' || section.id === 'unstaged').flatMap((section) => section.items).reduce((sum, item) => ({ additions: sum.additions + (item.additions ?? 0), deletions: sum.deletions + (item.deletions ?? 0) }), { additions: 0, deletions: 0 }), [sections]);
+  const webUrl = parsedRemote ? `https://github.com/${parsedRemote.owner}/${parsedRemote.repo}${branch.type === 'normal' && status?.upstream ? `/tree/${encodeURIComponent(branch.branch).replaceAll('%2F', '/')}` : ''}` : null;
   const upstreamLabel = status?.upstream ?? null;
 
   const act = async (label: string, action: () => Promise<unknown>, successText?: string) => {
@@ -252,6 +255,8 @@ export function GitPanel({ project, active, onOpenDiff, onOpenFile }: GitPanelPr
             )}
           </Menu>
           <span className="cx-git-upstream cx-truncate" title={upstreamLabel ?? 'Sem upstream configurado'}>{upstreamLabel ? `→ ${upstreamLabel}` : branch.type === 'normal' ? 'sem upstream' : ''}</span>
+          {totals.additions + totals.deletions > 0 && <span className="cx-git-totals" title="Linhas adicionadas e removidas nas alterações"><span className="is-add">+{totals.additions}</span> <span className="is-del">−{totals.deletions}</span></span>}
+          {webUrl && <IconButton label="Abrir o repositório no navegador" size="sm" onClick={() => void openAppLink(webUrl)}><ExternalLink size={13} aria-hidden /></IconButton>}
           {(status?.ahead ?? 0) > 0 && <span className="cx-chip" title="Commits à frente do upstream"><ArrowUp size={10} aria-hidden /> {status?.ahead}</span>}
           {(status?.behind ?? 0) > 0 && <span className="cx-chip" title="Commits atrás do upstream"><ArrowDown size={10} aria-hidden /> {status?.behind}</span>}
           <span className="cx-spacer" />
@@ -265,7 +270,7 @@ export function GitPanel({ project, active, onOpenDiff, onOpenFile }: GitPanelPr
           <IconButton label={asTree ? 'Ver como lista' : 'Ver como árvore'} size="sm" active={asTree} aria-pressed={asTree} onClick={() => setAsTree((value) => !value)}><ListTree size={14} aria-hidden /></IconButton>
           <IconButton label="Comparar com uma branch base" size="sm" active={compareOpen} aria-pressed={compareOpen} onClick={() => setCompareOpen((value) => !value)}><GitBranch size={14} aria-hidden /></IconButton>
           <span className="cx-spacer" />
-          <button type="button" className="cx-button cx-button--sm" disabled={!github?.authenticated || !hasRemote || branch.type !== 'normal'} title={!github?.authenticated ? 'Conecte o GitHub CLI (gh auth login)' : !hasRemote ? 'Sem remote origin' : undefined} onClick={() => setPrOpen(true)}>
+          <button type="button" className="cx-button cx-button--sm cx-button--primary" disabled={!github?.authenticated || !hasRemote || branch.type !== 'normal'} title={!github?.authenticated ? 'Conecte o GitHub CLI (gh auth login)' : !hasRemote ? 'Sem remote origin' : undefined} onClick={() => setPrOpen(true)}>
             <GitPullRequest size={13} aria-hidden /> Criar PR
           </button>
         </div>
@@ -305,6 +310,14 @@ export function GitPanel({ project, active, onOpenDiff, onOpenFile }: GitPanelPr
           message={message}
           onMessage={setMessage}
           stagedCount={stagedItems.length}
+          pendingCount={(counts.unstaged ?? 0) + (counts.untracked ?? 0)}
+          conflicts={counts.conflict ?? 0}
+          ahead={status?.ahead ?? 0}
+          behind={status?.behind ?? 0}
+          hasUpstream={Boolean(status?.upstream)}
+          hasRemote={hasRemote}
+          branchNormal={branch.type === 'normal'}
+          hasCommits={history.length > 0}
           identity={identity}
           busy={busy}
           canPush={hasRemote && !remote}
@@ -312,6 +325,11 @@ export function GitPanel({ project, active, onOpenDiff, onOpenFile }: GitPanelPr
           amendReason={remote ? 'Indisponível em projetos SSH' : history.length === 0 ? 'Não há commit anterior' : !canAmend ? 'O último commit já foi enviado ao remoto' : null}
           onGenerate={() => setAiOpen(true)}
           onCommit={commit}
+          onStageAll={() => stage(sections.filter((section) => section.id === 'unstaged' || section.id === 'untracked').flatMap((section) => section.items))}
+          onUnstageAll={() => unstage(stagedItems)}
+          onPush={() => remoteOperation('push')}
+          onPull={() => remoteOperation('pull')}
+          onFetch={() => remoteOperation('fetch')}
         />
         {compareOpen && (
           <div className="cx-git-compare">

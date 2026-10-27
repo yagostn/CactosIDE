@@ -1,9 +1,9 @@
-import { Bot, Copy, FolderPlus, MoreHorizontal, SquareTerminal } from 'lucide-react';
+import { useState } from 'react';
+import { Bot, Check, ChevronDown, Copy, FolderPlus, MoreHorizontal, SquareTerminal, TriangleAlert } from 'lucide-react';
 import type { AgentSessionRecord } from '@cactos-ide/shared-types';
 import { agentDisplayName, agentLogo } from '../../lib/agent-meta';
 import {
   agentStatusKind,
-  formatDuration,
   STATUS_LABEL,
   type CardLayout,
   type VisibleProperty,
@@ -11,6 +11,7 @@ import {
 } from '../../lib/workspace-options';
 import { basename } from '../../lib/agent-meta';
 import { Menu, MenuItem } from '../shared/Menu';
+import type { AgentRow } from '../../lib/sidebar-activity';
 
 type ProjectCardProps = {
   item: WorktreeItem;
@@ -20,6 +21,10 @@ type ProjectCardProps = {
   layout: CardLayout;
   properties: VisibleProperty[];
   active: boolean;
+  /** Há terminal, chat ou canvas aberto aqui: bolinha verde. */
+  connected?: boolean;
+  /** Agentes em uso (e os que acabaram de terminar) neste worktree. */
+  agents?: AgentRow[];
   onOpen: () => void;
   onOpenTerminal: () => void;
   onOpenAsProject?: () => void;
@@ -35,6 +40,8 @@ export function ProjectCard({
   layout,
   properties,
   active,
+  connected = false,
+  agents = [],
   onOpen,
   onOpenTerminal,
   onOpenAsProject,
@@ -45,6 +52,10 @@ export function ProjectCard({
   const title = item.branch ?? 'HEAD desanexado';
   const folder = basename(item.path);
   const live = sessions.filter((session) => agentStatusKind(session.status) !== 'none');
+  const [agentsOpen, setAgentsOpen] = useState(true);
+  // Verde = conectado (algo aberto aqui) ou agente executando; os demais estados de agente mantêm a cor própria.
+  const dot = item.status === 'none' || item.status === 'idle' ? (connected ? 'connected' : item.status) : item.status;
+  const dotLabel = dot === 'connected' ? 'Conectado: há terminal, chat ou canvas aberto' : STATUS_LABEL[item.status];
 
   return (
     <div className="cx-card" data-active={active || undefined} data-layout={layout}>
@@ -56,7 +67,7 @@ export function ProjectCard({
         onClick={onOpen}
       >
         <span className="cx-card-title">
-          <span className={`cx-status-dot is-${item.status}`} role="img" aria-label={STATUS_LABEL[item.status]} />
+          <span className={`cx-status-dot is-${dot}`} role="img" aria-label={dotLabel} />
           <span className="cx-truncate">{title}</span>
           {item.primary && <span className="cx-chip">primária</span>}
           {layout === 'compact' && show('agent') && live[0] && (
@@ -70,15 +81,6 @@ export function ProjectCard({
             {show('branch') && folder !== title && <span className="cx-truncate cx-muted">{folder}</span>}
           </span>
         )}
-        {layout === 'detailed' && show('agent') && live.map((session) => (
-          <span key={session.id} className="cx-card-agent" title={`${agentDisplayName(session.agentId)} · ${STATUS_LABEL[agentStatusKind(session.status)]}`}>
-            <AgentGlyph agentId={session.agentId} />
-            <span className="cx-truncate">{agentDisplayName(session.agentId)}</span>
-            {show('duration') && agentStatusKind(session.status) === 'running' && (
-              <span className="cx-muted">{formatDuration(session.startedAt)}</span>
-            )}
-          </span>
-        ))}
       </button>
       <Menu
         label={`Ações de ${title}`}
@@ -120,9 +122,31 @@ export function ProjectCard({
           </>
         )}
       </Menu>
+      {layout === 'detailed' && show('agent') && agents.length > 0 && (
+        <div className="cx-agents" role="group" aria-label="Agentes">
+          {agents.length > 1 && (
+            <button type="button" className="cx-agents-head" aria-expanded={agentsOpen} onClick={() => setAgentsOpen((value) => !value)}>
+              <span>{agents.length} agentes</span>
+              <ChevronDown size={13} aria-hidden data-open={agentsOpen} />
+            </button>
+          )}
+          {(agents.length === 1 || agentsOpen) && agents.map((row) => (
+            <button key={row.id} type="button" className="cx-agent-row" data-state={row.state} title={`${row.agentName} · ${row.title}`} onClick={onOpenAgents ?? onOpen}>
+              <span className="cx-agent-state" aria-label={STATE_LABEL[row.state]} role="img">
+                {row.state === 'done' ? <Check size={12} aria-hidden /> : row.state === 'error' ? <TriangleAlert size={12} aria-hidden /> : <span className="cx-agent-pulse" aria-hidden />}
+              </span>
+              <AgentGlyph agentId={row.agentId} />
+              <span className="cx-truncate cx-agent-title">{row.title}</span>
+              {row.elapsed && <span className="cx-agent-elapsed">{row.elapsed}</span>}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
+
+const STATE_LABEL: Record<AgentRow['state'], string> = { running: 'Executando', waiting: 'Aguardando', error: 'Com erro', done: 'Concluído' };
 
 function AgentGlyph({ agentId }: { agentId: string }) {
   const logo = agentLogo(agentId);

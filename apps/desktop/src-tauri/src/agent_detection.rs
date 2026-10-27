@@ -85,6 +85,216 @@ pub(crate) async fn detect_agent_cli(
     Ok(probe)
 }
 
+/// Comandos que apenas CONSULTAM o login (só o código de saída é usado; toda a saída é descartada).
+/// Lista fechada: o frontend nunca fornece o comando.
+fn auth_status_args(agent_id: &str) -> Option<&'static [&'static str]> {
+    match agent_id {
+        "claude" => Some(&["auth", "status"]),
+        "codex" => Some(&["login", "status"]),
+        "cursor-agent" => Some(&["status"]),
+        "kiro-cli" => Some(&["whoami"]),
+        _ => None,
+    }
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentAuthCheck {
+    /// `authenticated` (o comando oficial de status saiu com sucesso), `not-confirmed` ou `unsupported`.
+    pub state: &'static str,
+}
+
+fn check_auth_blocking(agent_id: &str) -> AgentAuthCheck {
+    let (Some(args), Some(spec)) = (auth_status_args(agent_id), agent_spec(agent_id)) else {
+        return AgentAuthCheck {
+            state: "unsupported",
+        };
+    };
+    let Some(path) = resolve_executable_path(spec.executable) else {
+        return AgentAuthCheck {
+            state: "not-confirmed",
+        };
+    };
+    let Ok(mut child) = Command::new(path)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return AgentAuthCheck {
+            state: "not-confirmed",
+        };
+    };
+    let started = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                return AgentAuthCheck {
+                    state: if status.success() {
+                        "authenticated"
+                    } else {
+                        "not-confirmed"
+                    },
+                }
+            }
+            Ok(None) if started.elapsed() < Duration::from_secs(8) => {
+                std::thread::sleep(Duration::from_millis(40));
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return AgentAuthCheck {
+                    state: "not-confirmed",
+                };
+            }
+        }
+    }
+}
+
+/// Ação explícita do usuário ("Verificar login"): roda o comando oficial de status do agente, sem ler tokens.
+#[tauri::command]
+pub(crate) async fn check_agent_auth(agent_id: String) -> Result<AgentAuthCheck, AppError> {
+    tokio::task::spawn_blocking(move || check_auth_blocking(&agent_id))
+        .await
+        .map_err(|error| AppError::Terminal(error.to_string()))
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Agentes PERSONALIZADOS: "Testar conexão". Procurar o executável não roda nada; a verificação de versão só roda
+// quando o usuário configurou um argumento de verificação E clicou em testar (`run_check`).
+// ---------------------------------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ExecutableProbe {
+    pub found: bool,
+    pub path: Option<String>,
+    /// Arquivo com permissão de execução (no Windows, qualquer arquivo resolvido).
+    pub executable: bool,
+    pub version: Option<String>,
+    pub check_ran: bool,
+    pub check_error: Option<String>,
+}
+
+fn safe_probe_token(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 100
+        && value.chars().all(|c| {
+            c.is_ascii_alphanumeric()
+                || matches!(c, '.' | '_' | ':' | '=' | '/' | '@' | '+' | ',' | '-')
+        })
+}
+
+fn valid_probe_executable(value: &str) -> bool {
+    !value.is_empty() && value.len() <= 1024 && !value.chars().any(|c| c.is_control())
+}
+
+#[cfg(unix)]
+fn is_executable_file(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path)
+        .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+}
+#[cfg(not(unix))]
+fn is_executable_file(path: &Path) -> bool {
+    path.is_file()
+}
+
+pub(crate) fn probe_executable_blocking(
+    executable: &str,
+    check_args: &[String],
+    run_check: bool,
+) -> Result<ExecutableProbe, String> {
+    if !valid_probe_executable(executable) {
+        return Err("Comando executável inválido.".into());
+    }
+    if check_args.len() > 6 || check_args.iter().any(|arg| !safe_probe_token(arg)) {
+        return Err(
+            "Argumento de verificação inválido (use só letras, números e . _ : = / @ + , -)."
+                .into(),
+        );
+    }
+    let Some(path) = resolve_executable_path(executable) else {
+        return Ok(ExecutableProbe::default());
+    };
+    let mut probe = ExecutableProbe {
+        found: true,
+        path: Some(path.to_string_lossy().into_owned()),
+        executable: is_executable_file(&path),
+        ..ExecutableProbe::default()
+    };
+    if !run_check || check_args.is_empty() || !probe.executable {
+        return Ok(probe);
+    }
+    probe.check_ran = true;
+    let spawned = Command::new(&path)
+        .args(check_args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn();
+    let Ok(mut child) = spawned else {
+        probe.check_error = Some("Não foi possível iniciar o executável.".into());
+        return Ok(probe);
+    };
+    let started = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if started.elapsed() < Duration::from_secs(5) => {
+                std::thread::sleep(Duration::from_millis(30))
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                probe.check_error =
+                    Some("A verificação demorou mais de 5 s e foi interrompida.".into());
+                return Ok(probe);
+            }
+        }
+    }
+    let output = child
+        .wait_with_output()
+        .map_err(|error| error.to_string())?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    let first = text
+        .lines()
+        .chain(
+            String::from_utf8_lossy(&output.stderr)
+                .lines()
+                .collect::<Vec<_>>()
+                .into_iter(),
+        )
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .map(|line| line.chars().take(200).collect::<String>());
+    if output.status.success() {
+        probe.version = first;
+    } else {
+        probe.check_error = Some(format!(
+            "O comando de verificação terminou com erro{}.",
+            first.map(|line| format!(": {line}")).unwrap_or_default()
+        ));
+    }
+    Ok(probe)
+}
+
+/// Procura (sem executar) e, só se `run_check` e houver argumentos de verificação, executa `<exe> <args>`.
+#[tauri::command]
+pub(crate) async fn probe_executable(
+    executable: String,
+    check_args: Vec<String>,
+    run_check: bool,
+) -> Result<ExecutableProbe, AppError> {
+    tokio::task::spawn_blocking(move || {
+        probe_executable_blocking(&executable, &check_args, run_check)
+    })
+    .await
+    .map_err(|error| AppError::Terminal(error.to_string()))?
+    .map_err(AppError::Permission)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -103,6 +313,10 @@ mod tests {
     #[test]
     fn os_sete_agentes_do_catalogo_sao_conhecidos_e_o_resto_e_recusado() {
         for id in [
+            "antigravity",
+            "grok",
+            "trae-agent",
+            "qwen-code",
             "claude",
             "codex",
             "gemini",
@@ -123,6 +337,48 @@ mod tests {
             agent_spec("kiro-cli").unwrap().compatibility,
             "detected-only"
         );
+    }
+
+    #[test]
+    fn verificacao_de_login_so_usa_comandos_da_lista_fechada() {
+        assert_eq!(auth_status_args("claude"), Some(&["auth", "status"][..]));
+        assert!(auth_status_args("gemini").is_none());
+        assert!(auth_status_args("rm -rf /").is_none());
+        assert_eq!(check_auth_blocking("gemini").state, "unsupported");
+        assert_eq!(check_auth_blocking("../x").state, "unsupported");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sonda_de_agente_personalizado_acha_sem_executar_e_so_verifica_com_autorizacao() {
+        let found = probe_executable_blocking("sh", &[], true).unwrap();
+        assert!(found.found && found.executable && !found.check_ran && found.version.is_none());
+        let not_authorized = probe_executable_blocking("sh", &["--version".into()], false).unwrap();
+        assert!(!not_authorized.check_ran);
+        let ran = probe_executable_blocking("echo", &["versao-1.2.3".into()], true).unwrap();
+        assert!(ran.check_ran);
+        assert_eq!(ran.version.as_deref(), Some("versao-1.2.3"));
+        let missing = probe_executable_blocking("cactos-nao-existe-xyz", &[], true).unwrap();
+        assert!(!missing.found && missing.path.is_none());
+    }
+
+    #[test]
+    fn sonda_recusa_comando_e_argumentos_inseguros() {
+        assert!(probe_executable_blocking("", &[], false).is_err());
+        assert!(probe_executable_blocking("a\nb", &[], false).is_err());
+        assert!(probe_executable_blocking("sh", &["; rm -rf /".into()], true).is_err());
+        assert!(probe_executable_blocking("sh", &["$(id)".into()], true).is_err());
+        assert!(probe_executable_blocking("sh", &vec!["a".to_string(); 7], true).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn arquivo_sem_permissao_de_execucao_e_reportado() {
+        let path = std::env::temp_dir().join(format!("cactos-noexec-{}", uuid::Uuid::new_v4()));
+        std::fs::write(&path, "x").unwrap();
+        let probe = probe_executable_blocking(path.to_str().unwrap(), &[], false).unwrap();
+        assert!(probe.found && !probe.executable);
+        std::fs::remove_file(path).unwrap();
     }
 
     #[test]

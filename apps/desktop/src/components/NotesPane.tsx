@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
-import { NotebookPen, Plus, RefreshCw, Trash2, LayoutGrid, Check, FileText } from 'lucide-react';
+import { NotebookPen, Plus, RefreshCw, Trash2, Check, FileText } from 'lucide-react';
 import type { Project, SharedContextRecord } from '@cactos-ide/shared-types';
 import { deleteSharedContext, listSharedContext, saveSharedContext } from '../lib/runtime';
+import { CanvasIcon } from './shared/CanvasIcon';
 
 type NotesPaneProps = {
   project: Project | null;
@@ -195,7 +196,7 @@ export function NotesPane({ project, onAddNodeToCanvas }: NotesPaneProps) {
                   </span>
                   <div style={{ display: 'flex', gap: '4px' }}>
                     <button className="secondary-button" onClick={() => addNoteToCanvas(note)} title="Adicionar este nó ao canvas espacial" style={{ height: '22px', padding: '0 6px', fontSize: '9px' }}>
-                      <LayoutGrid size={11} /> Canvas
+                      <CanvasIcon size={11} /> Canvas
                     </button>
                     <button className="secondary-button" onClick={() => editNote(note)} style={{ height: '22px', padding: '0 6px', fontSize: '9px' }}>
                       Editar

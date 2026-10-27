@@ -10,13 +10,13 @@ export function Checkbox({ checked, onChange, children, disabled }: { checked: b
   return <label className="ds-checkbox"><input type="checkbox" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} /><span>{children}</span></label>;
 }
 
-type SegmentedProps<T extends string> = { value: T; onChange: (value: T) => void; options: Array<{ id: T; label: ReactNode; title?: string }>; label: string; wide?: boolean };
+type SegmentedProps<T extends string> = { value: T; onChange: (value: T) => void; options: Array<{ id: T; label: ReactNode; title?: string; disabled?: boolean }>; label: string; wide?: boolean };
 /** Escolha exclusiva (radiogroup) com setas. */
 export function SegmentedControl<T extends string>({ value, onChange, options, label, wide }: SegmentedProps<T>) {
   return (
     <div className={`cx-segmented${wide ? ' cx-segmented--wide' : ''}`} role="radiogroup" aria-label={label}>
       {options.map((option) => (
-        <button key={option.id} type="button" role="radio" aria-checked={value === option.id} data-active={value === option.id || undefined} title={option.title} onClick={() => onChange(option.id)}>{option.label}</button>
+        <button key={option.id} type="button" role="radio" aria-checked={value === option.id} data-active={value === option.id || undefined} title={option.title} disabled={option.disabled} onClick={() => onChange(option.id)}>{option.label}</button>
       ))}
     </div>
   );

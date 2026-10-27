@@ -51,7 +51,7 @@
 .cx-tree-chevron { display: grid; place-items: center; flex: 0 0 14px; width: 14px; color: var(--text-faint); }
 .cx-tree-name { flex: 1 1 auto; }
 .cx-tree-link { color: var(--text-faint); }
-.cx-ficon--folder { color: color-mix(in oklab, var(--text-muted) 70%, var(--cactos-green)); }
+.cx-ficon--folder { color: var(--cactos-green); }
 .cx-ficon--blue { color: #6cb6ff; }
 .cx-ficon--yellow { color: #e6c15a; }
 .cx-ficon--purple { color: #c792ea; }
@@ -161,3 +161,10 @@
 .cx-ide-proc-list { list-style: none; margin: 0; padding: 0 10px 10px; }
 .cx-ide-proc-list summary { display: flex; align-items: center; gap: 6px; padding: 4px 0; font-size: 12px; cursor: pointer; }
 .cx-ide-proc-list .process-log { max-height: 140px; overflow: auto; margin: 4px 0; padding: 6px; font: 11px/1.4 var(--font-mono); background: var(--surface-editor); border-radius: var(--radius-sm); }
+.cx-composer-split { display: flex; gap: 0; }
+.cx-composer-split .cx-composer-commit { flex: 1; border-top-right-radius: 0; border-bottom-right-radius: 0; justify-content: center; }
+.cx-composer-split .cx-composer-more { width: 34px; padding: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; border-left: 1px solid rgba(255,255,255,.18); justify-content: center; }
+.cx-composer-commit[data-action='none'] { opacity: .6; }
+.cx-git-totals { font-family: var(--font-mono); font-size: 11px; white-space: nowrap; }
+.cx-git-totals .is-add { color: var(--cactos-green); }
+.cx-git-totals .is-del { color: var(--danger); }

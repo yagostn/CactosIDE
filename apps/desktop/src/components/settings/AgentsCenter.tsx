@@ -1,0 +1,344 @@
+import { useEffect, useState } from 'react';
+import { ChevronDown, Copy, ExternalLink, Loader2, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import type { SshConnection } from '@cactos-ide/shared-types';
+import { AGENT_CATALOG, MAIN_AGENTS, PERMISSION_LABEL, PERMISSION_MODES, modeSupported, type AgentDefinition, type PermissionMode } from '../../lib/agent-catalog';
+import { buildAgentCommand } from '../../lib/agent-command';
+import { addCustomAgent, effectiveMode, hostSettings, isEnabled, parseExtraArgs, readAgentSettings, removeCustomAgent, resolveDefaultAgent, resolveDefinition, updateAgent, updateCustomAgent, updateHost, useAgentSettings, validExecutable, writeAgentSettings, defaultHostSettings, type CustomAgent, type HostAgentSettings, type IndividualMode } from '../../lib/agent-settings';
+import { openAppLink } from '../../lib/app-links';
+import { desktopOs } from '../../lib/platform';
+import { checkAgentAuth, isTauriRuntime, probeExecutable, type AgentAuthState } from '../../lib/runtime';
+import { ProviderIcon } from '../../startup/shared/ProviderIcon';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { Badge, SegmentedControl, Switch } from '../ui/Controls';
+import { askConfirm } from '../shared/dialogs';
+import { CustomAgentDialog } from './CustomAgentDialog';
+import { useHostAgents, type HostAgentState } from './use-host-agents';
+
+type Props = {
+  hostId: string;
+  sshConnections: SshConnection[];
+  /** Abre uma aba de terminal com o comando oficial de login do agente (autenticação interativa pelo PTY). */
+  onRunAgentLogin?: (agent: { id: string; name: string; path: string; args: readonly string[] }) => void;
+  /** Linha extra da seção avançada (permissão das conversas do Chat). */
+  advancedExtra?: React.ReactNode;
+};
+
+const OS_LABEL = { macos: 'macOS', windows: 'Windows', linux: 'Linux' } as const;
+const currentOs = desktopOs === 'windows' ? 'windows' : desktopOs === 'linux' ? 'linux' : 'macos';
+
+export function AgentsCenter({ hostId, sshConnections, onRunAgentLogin, advancedExtra }: Props) {
+  const settings = useAgentSettings();
+  const host = hostSettings(settings, hostId);
+  const { agents, error, loading, refresh } = useHostAgents(hostId);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [confirmFull, setConfirmFull] = useState<{ agentId: string | null } | null>(null);
+  const [auth, setAuth] = useState<Record<string, AgentAuthState | 'checking'>>({});
+  const local = hostId === 'local';
+  const hostName = local ? 'Computador local' : `SSH · ${sshConnections.find((connection) => connection.id === hostId)?.name ?? 'host'}`;
+
+  const save = (change: (current: HostAgentSettings) => HostAgentSettings) => writeAgentSettings(updateHost(readLatest(), hostId, change));
+  // Catálogo padrão: 8 agentes. Os "secundários" já instalados continuam acessíveis; os ausentes não são oferecidos.
+  const installed = AGENT_CATALOG.filter((agent) => agent.category !== 'personalizado' && agents[agent.id]?.state === 'installed');
+  // O catálogo principal é sempre exibido; os já instalados aparecem marcados.
+  const catalog = MAIN_AGENTS;
+  const missingCount = MAIN_AGENTS.filter((agent) => agents[agent.id]?.state !== 'installed').length;
+  const [customState, setCustomState] = useState<Record<string, HostAgentState>>({});
+  const [dialog, setDialog] = useState<{ initial: CustomAgent | null } | null>(null);
+  const customKey = host.custom.map((agent) => `${agent.id}:${agent.path ?? agent.executable}`).join('|');
+  useEffect(() => {
+    let cancelled = false;
+    if (!local || !isTauriRuntime) { setCustomState(Object.fromEntries(host.custom.map((agent) => [agent.id, { state: local ? 'missing' : 'unsupported-remote', path: null, version: null } as HostAgentState]))); return; }
+    setCustomState(Object.fromEntries(host.custom.map((agent) => [agent.id, { state: 'checking', path: null, version: null } as HostAgentState])));
+    for (const agent of host.custom) {
+      void probeExecutable(agent.path ?? agent.executable).then((probe) => !cancelled && setCustomState((previous) => ({ ...previous, [agent.id]: probe.found && probe.executable ? { state: 'installed', path: probe.path, version: null } : { state: 'missing', path: null, version: null } }))).catch(() => !cancelled && setCustomState((previous) => ({ ...previous, [agent.id]: { state: 'error', path: null, version: null } })));
+    }
+    return () => { cancelled = true; };
+  }, [local, customKey]);
+  const installedIds = new Set([...installed.map((agent) => agent.id), ...host.custom.filter((agent) => customState[agent.id]?.state === 'installed').map((agent) => agent.id)]);
+  const resolved = resolveDefaultAgent(host, installedIds);
+  const selectable: Array<{ id: string; name: string }> = [
+    ...installed.filter((agent) => isEnabled(host, agent.id)).map((agent) => ({ id: agent.id, name: agent.name })),
+    ...host.custom.filter((agent) => customState[agent.id]?.state === 'installed' && isEnabled(host, agent.id)).map((agent) => ({ id: agent.id, name: agent.name })),
+  ];
+
+  const chooseMode = (agentId: string | null, mode: IndividualMode) => {
+    if (mode === 'full') return setConfirmFull({ agentId });
+    applyMode(agentId, mode);
+  };
+  const applyMode = (agentId: string | null, mode: IndividualMode) => {
+    if (agentId === null) save((current) => ({ ...current, globalMode: mode as PermissionMode }));
+    else save((current) => updateAgent(current, agentId, { mode }));
+  };
+  const removeCustom = async (agent: CustomAgent) => {
+    const ok = await askConfirm({ title: `Remover ${agent.name}?`, description: 'Remove só o cadastro e as configurações deste agente na Cactos. O programa instalado, suas sessões e dados não são alterados.', confirmLabel: 'Remover', destructive: true });
+    if (ok) save((current) => removeCustomAgent(current, agent.id));
+  };
+  const verifyLogin = async (id: string) => {
+    setAuth((previous) => ({ ...previous, [id]: 'checking' }));
+    try {
+      const state = await checkAgentAuth(id);
+      setAuth((previous) => ({ ...previous, [id]: state }));
+    } catch {
+      setAuth((previous) => ({ ...previous, [id]: 'not-confirmed' }));
+    }
+  };
+
+  return (
+    <div className="ag-center">
+      <header className="ag-head">
+        <div>
+          <h2>Agentes de IA</h2>
+          <p>Gerencie seus agentes, conexões, comandos e permissões.</p>
+        </div>
+        <button type="button" className="settings-reset-button" onClick={refresh} disabled={loading}>
+          {loading ? <Loader2 size={13} className="fr-spin" aria-hidden /> : <RefreshCw size={13} aria-hidden />} Atualizar agentes
+        </button>
+      </header>
+      {error && <p role="alert" className="cx-form-error">{error}</p>}
+
+      <section className="ag-section" aria-labelledby="ag-host">
+        <h3 id="ag-host">Host atual</h3>
+        <p className="ag-muted"><strong>{hostName}</strong>. Troque o host no seletor da barra superior das Configurações: agentes, caminhos, comandos e permissões abaixo são só deste host.</p>
+        {!local && <p className="ag-muted">Hosts SSH: a detecção remota cobre Claude Code, Codex e Gemini; os demais agentes não são verificados remotamente.</p>}
+      </section>
+
+      <section className="ag-section" aria-labelledby="ag-default">
+        <h3 id="ag-default">Agente padrão</h3>
+        <div className="ag-chips" role="radiogroup" aria-label="Agente padrão">
+          <button type="button" role="radio" aria-checked={host.defaultAgent === 'auto'} className="ag-chip" onClick={() => save((current) => ({ ...current, defaultAgent: 'auto' }))}>Automático</button>
+          {selectable.map((agent) => (
+            <button key={agent.id} type="button" role="radio" aria-checked={host.defaultAgent === agent.id} className="ag-chip" onClick={() => save((current) => ({ ...current, defaultAgent: agent.id }))}>
+              <ProviderIcon kind="agent" id={agent.id} size={16} />{agent.name}
+            </button>
+          ))}
+        </div>
+        <p className="ag-muted" aria-live="polite">
+          {host.defaultAgent === 'auto'
+            ? resolved ? `Automático usa o primeiro agente instalado e habilitado da prioridade: hoje, ${resolveDefinition(host, resolved)?.name}.` : 'Automático: nenhum agente instalado e habilitado neste host.'
+            : resolved ? `Padrão: ${resolveDefinition(host, resolved)?.name}.` : `${resolveDefinition(host, host.defaultAgent)?.name ?? 'O agente escolhido'} não está instalado/habilitado neste host; nada é iniciado em seu lugar.`}
+          {' '}Vale para ações que não indicam um agente e só para novas sessões.
+        </p>
+      </section>
+
+      <section className="ag-section" aria-labelledby="ag-perm">
+        <h3 id="ag-perm">Permissões dos agentes</h3>
+        <div className="ag-perm-row">
+          <div className="ag-perm-copy">
+            <p>Aplica-se aos agentes sem configuração individual, onde a CLI oferece o modo. Vale para novas sessões; sessões em andamento não mudam.</p>
+            <p aria-live="polite"><strong>{PERMISSION_LABEL[host.globalMode].title}:</strong> {PERMISSION_LABEL[host.globalMode].description}</p>
+          </div>
+          <SegmentedControl<PermissionMode>
+            label="Permissão global"
+            value={host.globalMode}
+            onChange={(mode) => chooseMode(null, mode)}
+            options={PERMISSION_MODES.map((mode) => ({ id: mode, label: PERMISSION_LABEL[mode].title, title: PERMISSION_LABEL[mode].description }))}
+          />
+        </div>
+      </section>
+
+      <section className="ag-section" aria-labelledby="ag-installed">
+        <h3 id="ag-installed">Agentes instalados <span className="ag-count">{installed.length}</span></h3>
+        {installed.length === 0 && <p className="ag-muted">{loading ? 'Detectando agentes…' : 'Nenhum agente instalado foi encontrado neste host.'}</p>}
+        <ul className="ag-list" aria-label="Agentes instalados">
+          {installed.map((agent) => (
+            <InstalledRow
+              key={agent.id}
+              agent={agent}
+              status={agents[agent.id]}
+              host={host}
+              hostId={hostId}
+              local={local}
+              isDefault={resolved === agent.id}
+              open={expanded === agent.id}
+              auth={auth[agent.id]}
+              onToggleOpen={() => setExpanded(expanded === agent.id ? null : agent.id)}
+              onEnabled={(enabled) => save((current) => updateAgent(current, agent.id, { enabled }))}
+              onSetDefault={() => save((current) => ({ ...current, defaultAgent: agent.id }))}
+              onMode={(mode) => chooseMode(agent.id, mode)}
+              onPatch={(patch) => save((current) => updateAgent(current, agent.id, patch))}
+              onVerify={() => void verifyLogin(agent.id)}
+              onLogin={onRunAgentLogin && agent.loginArgs && agents[agent.id]?.path ? () => onRunAgentLogin({ id: agent.id, name: agent.name, path: agents[agent.id].path!, args: agent.loginArgs! }) : undefined}
+            />
+          ))}
+        </ul>
+      </section>
+
+      <section className="ag-section" aria-labelledby="ag-available">
+        <h3 id="ag-available">Agentes disponíveis <span className="ag-count">{catalog.length}</span></h3>
+        <p className="ag-muted">{missingCount === 0 ? 'Todos os agentes do catálogo estão instalados neste host.' : 'Principais agentes de IA para programação. A Cactos não executa instaladores: siga as instruções oficiais e use “Atualizar agentes”.'}</p>
+        <ul className="ag-list ag-list--compact" aria-label="Agentes disponíveis para instalar">
+          {catalog.map((agent) => <AvailableRow key={agent.id} agent={agent} status={agents[agent.id]} />)}
+        </ul>
+      </section>
+
+      <section className="ag-section" aria-labelledby="ag-custom">
+        <div className="ag-section-head">
+          <div>
+            <h3 id="ag-custom">Seus agentes personalizados <span className="ag-count">{host.custom.length}</span></h3>
+            <p className="ag-muted">Não encontrou seu agente? Adicione qualquer ferramenta de IA que possua uma interface de linha de comando compatível.</p>
+          </div>
+          <button type="button" className="settings-reset-button ag-add" onClick={() => setDialog({ initial: null })}><Plus size={13} aria-hidden /> Adicionar agente personalizado</button>
+        </div>
+        <ul className="ag-list" aria-label="Agentes personalizados">
+          {host.custom.map((agent) => {
+            const def = resolveDefinition(host, agent.id)!;
+            const status = customState[agent.id] ?? { state: 'checking', path: null, version: null };
+            return (
+              <InstalledRow
+                key={agent.id}
+                agent={def}
+                status={status}
+                host={host}
+                hostId={hostId}
+                local={local}
+                isDefault={resolved === agent.id}
+                open={expanded === agent.id}
+                auth={undefined}
+                custom={{ missing: status.state !== 'installed', checking: status.state === 'checking', remote: !local, onEdit: () => setDialog({ initial: agent }), onRemove: () => void removeCustom(agent) }}
+                onToggleOpen={() => setExpanded(expanded === agent.id ? null : agent.id)}
+                onEnabled={(enabled) => save((current) => updateAgent(current, agent.id, { enabled }))}
+                onSetDefault={() => save((current) => ({ ...current, defaultAgent: agent.id }))}
+                onMode={(mode) => chooseMode(agent.id, mode)}
+                onPatch={() => undefined}
+                onVerify={() => undefined}
+              />
+            );
+          })}
+        </ul>
+        {host.custom.length === 0 && <p className="ag-muted">Nenhum agente personalizado ainda.</p>}
+      </section>
+
+      <section className="ag-section" aria-labelledby="ag-adv">
+        <h3 id="ag-adv">Configurações avançadas</h3>
+        {advancedExtra}
+        <div className="ag-adv-row"><div><strong>Restaurar padrões deste host</strong><p className="ag-muted">Remove o agente padrão, os modos, os executáveis e os argumentos personalizados de {hostName}. Nenhuma configuração dos próprios agentes é alterada.</p></div><button type="button" className="settings-reset-button" onClick={() => save(() => defaultHostSettings())}>Restaurar</button></div>
+      </section>
+
+      <CustomAgentDialog
+        open={dialog !== null}
+        hostId={hostId}
+        sshConnections={sshConnections}
+        initial={dialog?.initial ?? null}
+        onCancel={() => setDialog(null)}
+        onSave={(agent, targetHost) => {
+          writeAgentSettings(updateHost(readLatest(), targetHost, (current) => (current.custom.some((item) => item.id === agent.id) ? updateCustomAgent(current, agent) : addCustomAgent(current, agent))));
+          setDialog(null);
+        }}
+      />
+      <ConfirmDialog
+        open={confirmFull !== null}
+        title="Ativar acesso total?"
+        description={`${confirmFull?.agentId ? resolveDefinition(host, confirmFull.agentId)?.name : 'Os agentes compatíveis'} poderá ler, criar, alterar e apagar arquivos e executar comandos sem pedir sua confirmação, com as permissões mais amplas que o próprio agente oferece (o agente pode ignorar o sandbox dele). As proteções do sistema operacional continuam valendo. Vale só para novas sessões e você pode voltar atrás aqui a qualquer momento.`}
+        confirmLabel="Ativar acesso total"
+        destructive
+        onConfirm={() => { applyMode(confirmFull?.agentId ?? null, 'full'); setConfirmFull(null); }}
+        onCancel={() => setConfirmFull(null)}
+      />
+    </div>
+  );
+}
+
+/** Releitura no momento da gravação: dois ajustes seguidos nunca sobrescrevem um ao outro. */
+const readLatest = readAgentSettings;
+
+function InstalledRow({ agent, status, host, hostId, local, isDefault, open, auth, custom, onToggleOpen, onEnabled, onSetDefault, onMode, onPatch, onVerify, onLogin }: {
+  agent: AgentDefinition; status: HostAgentState; host: HostAgentSettings; hostId: string; local: boolean; isDefault: boolean; open: boolean; auth: AgentAuthState | 'checking' | undefined;
+  /** Agente personalizado: edição e remoção pelo modal; permissões só "Configurações próprias". */
+  custom?: { missing: boolean; checking: boolean; remote: boolean; onEdit: () => void; onRemove: () => void };
+  onToggleOpen: () => void; onEnabled: (enabled: boolean) => void; onSetDefault: () => void; onMode: (mode: IndividualMode) => void; onPatch: (patch: { executable?: string; extraArgs?: string }) => void; onVerify: () => void; onLogin?: () => void;
+}) {
+  const enabled = isEnabled(host, agent.id);
+  const override = host.agents[agent.id] ?? {};
+  const mode = effectiveMode(host, agent);
+  const [executable, setExecutable] = useState(override.executable ?? '');
+  const [extra, setExtra] = useState(override.extraArgs ?? '');
+  const executableError = executable.trim() !== '' && !validExecutable(executable.trim());
+  const extraError = parseExtraArgs(extra).invalid;
+  const command = (() => { try { return buildAgentCommand(agent.id, host, status.path, desktopOs === 'windows' ? 'powershell' : 'posix'); } catch { return null; } })();
+  const authText = auth === 'checking' ? 'Verificando…' : auth === 'authenticated' ? 'Login confirmado pelo comando oficial' : auth === 'not-confirmed' ? 'Login não confirmado (entre com “Conectar conta”)' : auth === 'unsupported' ? 'Esta CLI não tem comando de status; autentique-se na primeira execução' : 'Autenticação não verificada';
+  return (
+    <li className="ag-row" data-enabled={enabled || undefined}>
+      <div className="ag-row-main">
+        <ProviderIcon kind="agent" id={agent.id} size={30} />
+        <div className="ag-row-copy">
+          <strong>{agent.name} {isDefault && <Badge tone="success">Padrão</Badge>}{custom ? (custom.checking ? <Badge>Verificando…</Badge> : custom.remote ? <Badge>Host SSH</Badge> : custom.missing ? <Badge tone="warning">Executável não encontrado</Badge> : <Badge tone="success">Instalado</Badge>) : <Badge tone="success">Instalado</Badge>}{auth === 'authenticated' && <Badge tone="success">Login confirmado</Badge>}</strong>
+          <span className="ag-muted"><code>{agent.executable}</code>{status.version ? ` · ${status.version}` : ''} · {custom ? 'Configurações próprias' : PERMISSION_LABEL[mode.applied].title}{!custom && mode.downgraded ? ' (modo escolhido não suportado)' : ''}</span>
+        </div>
+        <Switch checked={enabled} onChange={onEnabled} label={`${enabled ? 'Desativar' : 'Ativar'} ${agent.name}`} />
+        <button type="button" className="settings-reset-button" disabled={!enabled || isDefault} onClick={onSetDefault}>Definir padrão</button>
+        <button type="button" className="ag-expand" aria-expanded={open} aria-label={`Configurar ${agent.name}`} title="Configurar permissões" onClick={onToggleOpen}><ChevronDown size={15} aria-hidden data-open={open} /></button>
+      </div>
+      {open && (
+        <div className="ag-details">
+          <dl className="ag-kv">
+            <dt>Host</dt><dd>{local ? 'Computador local' : hostId}</dd>
+            <dt>Caminho detectado</dt><dd><code title={status.path ?? undefined}>{status.path ?? 'não informado'}</code></dd>
+            <dt>Versão</dt><dd>{status.version ?? 'não informada'}</dd>
+            <dt>Autenticação</dt><dd>{authText}</dd>
+          </dl>
+          <div className="ag-field">
+            <span>Permissão deste agente</span>
+            <SegmentedControl<IndividualMode>
+              label={`Permissão de ${agent.name}`}
+              value={override.mode ?? 'global'}
+              onChange={onMode}
+              options={[
+                { id: 'global', label: 'Usar global', title: `Usar a configuração global (${PERMISSION_LABEL[host.globalMode].title})` },
+                ...PERMISSION_MODES.map((item) => ({ id: item as IndividualMode, label: PERMISSION_LABEL[item].title, title: modeSupported(agent, item) ? PERMISSION_LABEL[item].description : `${agent.name} não oferece este modo`, disabled: !modeSupported(agent, item) })),
+              ]}
+            />
+          </div>
+          <p className="ag-muted">Modo efetivo: <strong>{PERMISSION_LABEL[mode.applied].title}</strong> ({mode.source === 'individual' ? 'individual' : 'global'}). {agent.modes[mode.applied]?.note ?? ''}</p>
+          {custom ? (
+            <p className="ag-muted">Este agente utiliza suas próprias configurações de permissão.</p>
+          ) : (<>
+          <label className="ag-field">Executável personalizado
+            <input aria-label={`Executável personalizado de ${agent.name}`} placeholder={status.path ?? agent.executable} value={executable} onChange={(event) => setExecutable(event.target.value)} onBlur={() => !executableError && onPatch({ executable: executable.trim() })} spellCheck={false} />
+          </label>
+          {executableError && <p role="alert" className="cx-form-error">Caminho inválido (sem quebras de linha ou caracteres de controle).</p>}
+          <label className="ag-field">Argumentos adicionais
+            <input aria-label={`Argumentos adicionais de ${agent.name}`} placeholder="--model sonnet" value={extra} onChange={(event) => setExtra(event.target.value)} onBlur={() => extraError.length === 0 && onPatch({ extraArgs: extra.trim() })} spellCheck={false} />
+          </label>
+          {extraError.length > 0 && <p role="alert" className="cx-form-error">Argumento não permitido: {extraError.join(' ')}. Use apenas letras, números e . _ : = / @ + , -</p>}
+          </>)}
+          <div className="ag-command">
+            <span className="ag-muted">Comando efetivo (executável e argumentos separados; nada é executado ao visualizar)</span>
+            <code aria-label={`Comando efetivo de ${agent.name}`}>{command?.preview ?? '—'}</code>
+            {command?.warnings.map((warning) => <p key={warning} className="ag-warn">{warning}</p>)}
+          </div>
+          <div className="ag-actions">
+            {custom && <button type="button" className="settings-reset-button" onClick={custom.onEdit}><Pencil size={12} aria-hidden /> Editar</button>}
+            {custom && <button type="button" className="settings-reset-button" onClick={custom.onRemove}><Trash2 size={12} aria-hidden /> Remover</button>}
+            {local && isTauriRuntime && agent.statusArgs && <button type="button" className="settings-reset-button" onClick={onVerify} disabled={auth === 'checking'}>Verificar login</button>}
+            {local && onLogin && <button type="button" className="settings-reset-button" onClick={onLogin}>Conectar conta</button>}
+            <button type="button" className="settings-reset-button" onClick={() => void openAppLink(agent.docsUrl)}><ExternalLink size={12} aria-hidden /> Documentação</button>
+          </div>
+        </div>
+      )}
+    </li>
+  );
+}
+
+function AvailableRow({ agent, status }: { agent: AgentDefinition; status: HostAgentState | undefined }) {
+  const supported = agent.os.includes(currentOs);
+  const installed = status?.state === 'installed';
+  const command = installed ? null : (agent.install.find((method) => method.command)?.command ?? null);
+  return (
+    <li className="ag-row ag-row--compact">
+      <div className="ag-row-main">
+        <ProviderIcon kind="agent" id={agent.id} size={30} />
+        <div className="ag-row-copy">
+          <strong>{agent.name} <span className="ag-vendor">{agent.vendor}</span>{installed && <Badge tone="success">Instalado</Badge>}{status?.state === 'checking' && <Badge>Verificando…</Badge>}{status?.state === 'error' && <Badge tone="warning">Erro na detecção</Badge>}{status?.state === 'unsupported-remote' && <Badge>Sem detecção remota</Badge>}</strong>
+          <span className="ag-muted">{agent.description} · {agent.os.map((os) => OS_LABEL[os]).join(', ')}{supported ? '' : ' (indisponível neste sistema)'}</span>
+          {command && (
+            <span className="ag-install"><code>{command}</code>
+              <button type="button" className="ag-icon-button" aria-label={`Copiar comando de instalação de ${agent.name}`} title="Copiar comando" onClick={() => void navigator.clipboard?.writeText(command)}><Copy size={12} aria-hidden /></button>
+            </span>
+          )}
+          {!installed && !agent.verified && <span className="ag-muted ag-note">Permissões: este agente usa as configurações dele.</span>}
+        </div>
+        <button type="button" className="settings-reset-button" onClick={() => void openAppLink(agent.docsUrl)}><ExternalLink size={12} aria-hidden /> {installed ? 'Documentação' : 'Ver instruções'}</button>
+      </div>
+    </li>
+  );
+}

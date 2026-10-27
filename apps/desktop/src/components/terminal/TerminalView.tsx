@@ -7,6 +7,8 @@ import '@xterm/xterm/css/xterm.css';
 import type { Project } from '@cactos-ide/shared-types';
 import { attachTerminal, createSshTerminal, createTerminal, isTauriRuntime, listTerminals, resizeTerminal, takeTerminalBuffer, terminateTerminal, type TerminalRecord, writeTerminal } from '../../lib/runtime';
 import { isMac } from '../../lib/platform';
+import { openAppLink } from '../../lib/app-links';
+import { createLinkProvider } from './terminal-links';
 import { readTerminalPreferences, resolveTerminalTheme } from '../../lib/terminal-theme';
 import { terminalStatusTone } from '../../lib/terminal-status';
 import { TerminalToolbar } from './TerminalToolbar';
@@ -23,6 +25,9 @@ export type TerminalViewProps = {
   onShell?: (shell: string) => void;
   /** Entrega (e retira ao desmontar) um identificador para ler o texto da saída, ex.: "Copiar saída". */
   onTerminal?: (handle: TerminalHandle | null) => void;
+  /** Texto digitado no shell só quando ESTE componente cria um PTY novo (ex.: linha que inicia um agente CLI). */
+  initialInput?: string | null;
+  onInitialInputSent?: () => void;
 };
 /** O FitAddon lança quando o renderer ainda não mediu a célula (contêiner oculto ou recém-criado). */
 function safeFit(fit: FitAddon) {
@@ -36,7 +41,7 @@ function safeFit(fit: FitAddon) {
 type TerminalOutput = { sessionId: string; data: string };
 type TerminalExit = { sessionId: string; code: number | null };
 
-export function TerminalView({ project, workspaceId = null, sshConnectionId = null, preferredSessionId = null, reuseRunning = true, variant = 'panel', onSessionId, onShell, onTerminal }: TerminalViewProps) {
+export function TerminalView({ project, workspaceId = null, sshConnectionId = null, preferredSessionId = null, reuseRunning = true, variant = 'panel', onSessionId, onShell, onTerminal, initialInput = null, onInitialInputSent }: TerminalViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<Terminal | null>(null);
   const sessionRef = useRef<string | null>(null);
@@ -50,6 +55,10 @@ export function TerminalView({ project, workspaceId = null, sshConnectionId = nu
   const onSessionIdRef = useRef(onSessionId);
   const onShellRef = useRef(onShell);
   const onTerminalRef = useRef(onTerminal);
+  const initialInputRef = useRef(initialInput);
+  const onInitialInputSentRef = useRef(onInitialInputSent);
+  initialInputRef.current = initialInput;
+  onInitialInputSentRef.current = onInitialInputSent;
   const projectPath = project?.path ?? null;
   const remoteTerminal = Boolean(sshConnectionId || projectPath?.startsWith('ssh://'));
   const hasTarget = Boolean(projectPath || sshConnectionId);
@@ -84,7 +93,11 @@ export function TerminalView({ project, workspaceId = null, sshConnectionId = nu
     const fit = new FitAddon();
     terminal.loadAddon(fit);
     terminal.open(containerRef.current);
+    // URLs clicáveis (http/https) abrem no navegador padrão do sistema.
+    terminal.registerLinkProvider(createLinkProvider(terminal, (url) => void openAppLink(url).catch(() => undefined)));
     safeFit(fit);
+    // Carrega já a fonte de ícones (Powerline/Nerd Font) para o prompt não aparecer com quadrados no 1º desenho.
+    void document.fonts?.load(`${preferences.fontSize}px "Symbols Nerd Font Mono"`, '\ue0b0\uf418').then(() => { if (terminalRef.current === terminal) { safeFit(fit); terminal.refresh(0, terminal.rows - 1); } }).catch(() => undefined);
     terminalRef.current = terminal;
     onTerminalRef.current?.({ readOutput: () => bufferToText(terminal.buffer.active.length, (index) => terminal.buffer.active.getLine(index)) });
     setStatus('Iniciando shell…');
@@ -154,6 +167,13 @@ export function TerminalView({ project, workspaceId = null, sshConnectionId = nu
         terminal.onResize(({ rows, cols }) => { void resizeTerminal(session.id, rows, cols); });
         await resizeTerminal(session.id, terminal.rows, terminal.cols);
         terminal.focus();
+        const input = initialInputRef.current;
+        if (created && input) {
+          // O shell de login precisa imprimir o prompt antes de receber a linha que inicia o agente.
+          initialInputRef.current = null; // reconectar depois abre só o shell, sem reiniciar o agente
+          onInitialInputSentRef.current?.();
+          window.setTimeout(() => { if (!disposed) void writeTerminal(session.id, input).catch(() => undefined); }, 450);
+        }
       } catch (caught: unknown) {
         setError(caught instanceof Error ? caught.message : typeof caught === 'string' ? caught : 'Não foi possível abrir o terminal.');
         setStatus('Erro');

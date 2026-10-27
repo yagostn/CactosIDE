@@ -6,33 +6,44 @@ const adapter: AgentAdapterInfo = { id: 'claude', provider: 'anthropic', display
 
 describe('barra de status: agentes e cotas', () => {
   it('sem dados verificados mostra Indisponível e nunca inventa número', async () => {
-    const status = toAgentStatus(adapter, 0, await fetchAgentQuota(adapter));
+    const status = toAgentStatus(adapter, 0, await fetchAgentQuota(adapter, async () => null));
     const view = describeQuota(status);
     expect(view).toMatchObject({ available: false, label: 'Indisponível', tone: 'muted' });
     expect(view.tooltip).toMatch(/não estima/);
     expect(view.label).not.toMatch(/\d/);
   });
 
-  it('com dados verificados mostra restante, reset real, fonte e horário', () => {
+  it('com dados reais mostra "usado% tempo" por janela, como no Orca', async () => {
     const now = Date.parse('2026-10-26T10:00:00Z');
-    const status = toAgentStatus(adapter, 1, { usedPercent: 82.4, resetsAt: '2026-10-26T12:30:00Z', source: 'API do provedor', fetchedAt: '2026-10-26T09:59:00Z' });
-    const view = describeQuota(status, now);
+    const quota = await fetchAgentQuota(adapter, async () => ({
+      agentId: 'codex', source: 'Sessões locais do Codex CLI', observedAt: Date.parse('2026-10-26T09:59:00Z') / 1000,
+      windows: [{ label: '5h', usedPercent: 17, resetsAt: (now + 17 * 60_000) / 1000 }, { label: 'sem', usedPercent: 9.4, resetsAt: (now + (6 * 24 + 9) * 3_600_000) / 1000 }],
+    }));
+    const view = describeQuota(toAgentStatus(adapter, 0, quota), now);
     expect(view.available).toBe(true);
-    expect(view.label).toBe('18% · 2h30');
-    expect(view.tone).toBe('warn');
-    expect(view.tooltip).toContain('82% usado');
-    expect(view.tooltip).toContain('API do provedor');
-    expect(describeQuota({ ...status, quota: { ...status.quota!, usedPercent: 95 } }, now).tone).toBe('danger');
-    expect(describeQuota({ ...status, quota: { ...status.quota!, usedPercent: 10 } }, now).tone).toBe('ok');
+    expect(view.label).toBe('17% 17m · 9% 6d 9h');
+    expect(view.tone).toBe('ok');
+    expect(view.tooltip).toContain('janela 5h: 17% usado');
+    expect(view.tooltip).toContain('Sessões locais do Codex CLI');
   });
 
-  it('formata reset e limita percentuais inválidos', () => {
+  it('o tom sobe com a janela mais cheia e percentuais inválidos são limitados', () => {
     const now = Date.parse('2026-10-26T10:00:00Z');
-    expect(formatReset('2026-10-26T10:20:00Z', now)).toBe('20min');
+    const q = (used: number) => ({ windows: [{ label: '5h', usedPercent: used, resetsAt: null }], source: 's', fetchedAt: '' });
+    expect(describeQuota({ name: 'X', quota: q(95) }, now).tone).toBe('danger');
+    expect(describeQuota({ name: 'X', quota: q(75) }, now).tone).toBe('warn');
+    expect(describeQuota({ name: 'X', quota: q(250) }, now).label).toBe('100%');
+    expect(describeQuota({ name: 'X', quota: q(Number.NaN) }, now).label).toBe('0%');
+  });
+
+  it('formata o tempo até zerar', () => {
+    const now = Date.parse('2026-10-26T10:00:00Z');
+    expect(formatReset('2026-10-26T10:20:00Z', now)).toBe('20m');
+    expect(formatReset('2026-10-26T12:30:00Z', now)).toBe('2h 30m');
+    expect(formatReset('2026-10-26T15:00:00Z', now)).toBe('5h');
+    expect(formatReset('2026-11-01T19:00:00Z', now)).toBe('6d 9h');
     expect(formatReset('2026-10-29T10:00:00Z', now)).toBe('3d');
     expect(formatReset('lixo', now)).toBeNull();
-    const view = describeQuota({ name: 'X', quota: { usedPercent: 250, resetsAt: null, source: 's', fetchedAt: '2026-10-26T10:00:00Z' } }, now);
-    expect(view.label).toBe('0%');
   });
 
   it('distribui itens pela largura reservando espaço para o menu Mais', () => {

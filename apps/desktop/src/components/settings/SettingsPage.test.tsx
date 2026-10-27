@@ -24,7 +24,7 @@ describe('SettingsPage', () => {
   it('abre em tela cheia com categorias e volta ao app', async () => {
     const { onBack } = await renderPage();
     expect(screen.getByRole('heading', { level: 1, name: 'Geral' })).toBeInTheDocument();
-    for (const name of ['Aparência', 'Terminal', 'Atalhos', 'Agentes CLI', 'Remote SSH e hosts', 'Privacidade e segurança', 'Atualizações'])
+    for (const name of ['Aparência', 'Terminal', 'Atalhos', 'Agentes', 'Remote SSH e hosts', 'Privacidade e segurança', 'Atualizações'])
       expect(screen.getByRole('button', { name })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Voltar ao app' }));
     expect(onBack).toHaveBeenCalled();
@@ -60,7 +60,7 @@ describe('SettingsPage', () => {
   it('mostra seletor de host apenas em categorias por host', async () => {
     await renderPage({ initialCategory: 'terminal' });
     expect(screen.queryByLabelText('Host')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Agentes CLI' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Agentes' }));
     const host = screen.getByLabelText('Host');
     expect(within(host).getByRole('option', { name: 'SSH · VPS' })).toBeInTheDocument();
   });

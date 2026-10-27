@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
-import { ArrowDown, History, Plus, RotateCcw } from 'lucide-react';
+import { ArrowDown, ExternalLink, History, Plus, RotateCcw, Search } from 'lucide-react';
 import type { AgentAdapterInfo, AgentEvent, AgentSessionRecord, Project, Workspace } from '@cactos-ide/shared-types';
 import {
   detectAgents,
@@ -17,6 +17,8 @@ import {
   stopAgentSession,
 } from '../lib/runtime';
 import { agentDisplayName, projectHostId } from '../lib/agent-meta';
+import { hostSettings, isEnabled, readAgentSettings } from '../lib/agent-settings';
+import { filterSessions, relativeTime, sessionTitle } from '../lib/chat-history';
 import { readJson, writeJson } from '../lib/safe-storage';
 import { loadPreferences } from './settings/preferences';
 import { AgentAvatar } from './chat/AgentAvatar';
@@ -33,6 +35,16 @@ type ChatWorkspaceProps = {
   workspace: Workspace | null;
   initialProvider?: 'codex' | 'claude' | 'gemini';
   initialPrompt?: string;
+  /** Conversa desta aba: string = restaurar; null = aba nova em branco; undefined = abre a mais recente (abas antigas). */
+  initialSessionId?: string | null;
+  /** Avisa a aba qual conversa está aberta, para restaurar ao reabrir o app. */
+  onSessionChange?: (sessionId: string | null) => void;
+  /** "+": abre OUTRA aba de chat em branco (sem isso, limpa a conversa atual). */
+  onNewChat?: () => void;
+  /** Histórico: se a conversa já está aberta em outra aba, foca essa aba e devolve true. */
+  onFocusSession?: (sessionId: string) => boolean;
+  /** Histórico: abre a conversa numa nova aba. */
+  onOpenSessionInNewTab?: (session: AgentSessionRecord) => void;
 };
 type ChatLine = { id: string; role: 'user' | 'agent' | 'system'; text: string };
 
@@ -49,12 +61,20 @@ const rememberAgent = (projectId: string | undefined, agentId: string) => {
   if (projectId) writeJson(CHAT_AGENT_KEY, { ...readJson<Record<string, string>>(CHAT_AGENT_KEY, {}, isRecord), [projectId]: agentId });
 };
 
-export function ChatWorkspace({ project, workspace, initialProvider, initialPrompt }: ChatWorkspaceProps) {
+/** Agente padrão escolhido em Configurações → Agentes (só se for explícito, habilitado e tiver adaptador de chat). */
+function explicitDefaultAgent(): string | null {
+  const host = hostSettings(readAgentSettings(), 'local');
+  return host.defaultAgent !== 'auto' && ['codex', 'claude', 'gemini'].includes(host.defaultAgent) && isEnabled(host, host.defaultAgent) ? host.defaultAgent : null;
+}
+
+export function ChatWorkspace({ project, workspace, initialProvider, initialPrompt, initialSessionId, onSessionChange, onNewChat, onFocusSession, onOpenSessionInNewTab }: ChatWorkspaceProps) {
   const [sessions, setSessions] = useState<AgentSessionRecord[]>([]);
   const [adapters, setAdapters] = useState<AgentAdapterInfo[]>([]);
   const [adaptersLoaded, setAdaptersLoaded] = useState(false);
-  const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
-  const [provider, setProvider] = useState<string>(() => initialProvider ?? rememberedAgent(project?.id) ?? 'claude');
+  const [selectedSessionId, setSelectedSessionId] = useState<string | null>(initialSessionId ?? null);
+  const [historyQuery, setHistoryQuery] = useState('');
+  const autoSelectLatest = initialSessionId === undefined;
+  const [provider, setProvider] = useState<string>(() => initialProvider ?? rememberedAgent(project?.id) ?? explicitDefaultAgent() ?? 'claude');
   const [model, setModel] = useState('');
   const [prompt, setPrompt] = useState(initialPrompt ?? '');
   const [linesBySession, setLinesBySession] = useState<Record<string, ChatLine[]>>({});
@@ -81,10 +101,10 @@ export function ChatWorkspace({ project, workspace, initialProvider, initialProm
       setSessions(nextSessions);
       setAdapters(nextAdapters);
       setAdaptersLoaded(true);
-      if (!selectedSessionId && nextSessions[0]) {
+      if (!selectedSessionId && autoSelectLatest && nextSessions[0]) {
         setSelectedSessionId(nextSessions[0].id);
         setProvider(nextSessions[0].agentId);
-      } else if (!selectedSessionId && !providerChosen.current) {
+      } else if (!selectedSessionId && !providerChosen.current && !initialProvider) {
         // Sem escolha prévia, usa o primeiro agente realmente instalado.
         const installed = nextAdapters.filter((agent) => agent.installed);
         if (installed.length && !installed.some((agent) => agent.id === provider)) setProvider(installed[0].id);
@@ -92,18 +112,27 @@ export function ChatWorkspace({ project, workspace, initialProvider, initialProm
     } catch (caught) {
       setError(runtimeErrorMessage(caught, 'Não foi possível carregar as sessões.'));
     }
-  }, [project, selectedSessionId, provider]);
+  }, [project, selectedSessionId, provider, autoSelectLatest, initialProvider]);
 
   useEffect(() => {
     void refresh();
   }, [refresh]);
+  const firstProjectEffect = useRef(true);
   useEffect(() => {
+    // No primeiro render a conversa restaurada da aba deve ser preservada.
+    if (firstProjectEffect.current) {
+      firstProjectEffect.current = false;
+      return;
+    }
     setSelectedSessionId(null);
     setLinesBySession({});
     providerChosen.current = Boolean(initialProvider);
     const remembered = rememberedAgent(project?.id);
     if (remembered && !initialProvider) setProvider(remembered);
   }, [project?.id, initialProvider]);
+  useEffect(() => {
+    onSessionChange?.(selectedSessionId);
+  }, [selectedSessionId]);
   useEffect(() => {
     const key = `cactos-ide.chat-model.v1:${project?.id ?? 'none'}:${provider}`;
     try { setModel(localStorage.getItem(key) ?? ''); } catch { setModel(''); }
@@ -179,6 +208,7 @@ export function ChatWorkspace({ project, workspace, initialProvider, initialProm
     setStuck(true);
   };
   const newConversation = () => {
+    if (onNewChat) return onNewChat();
     setSelectedSessionId(null);
     setPrompt('');
     setError('');
@@ -309,17 +339,26 @@ export function ChatWorkspace({ project, workspace, initialProvider, initialProm
             <button ref={ref} type="button" className="chat-icon-button" aria-label="Histórico de conversas" title="Histórico de conversas" aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined} onClick={toggle}><History size={15} aria-hidden /></button>
           )}
         >
-          {(close) => (
-            <div className="chat-history">
-              <div className="chat-history-head"><strong>Conversas recentes</strong></div>
-              {sessions.length === 0 ? <p className="cx-menu-empty">Nenhuma conversa neste projeto.</p> : sessions.map((session) => (
-                <button key={session.id} type="button" role="menuitem" className="chat-history-item" data-selected={session.id === selectedSessionId || undefined} onClick={() => { chooseSession(session); close(); }}>
-                  <AgentAvatar agentId={session.agentId} size={20} />
-                  <span className="chat-history-copy"><strong>{agentDisplayName(session.agentId)} · {session.id.slice(0, 6)}</strong><small>{agentStatusLabel(session.status)}</small></span>
-                </button>
-              ))}
-            </div>
-          )}
+          {(close) => {
+            const visible = filterSessions(sessions, historyQuery, agentDisplayName);
+            return (
+              <div className="chat-history">
+                <div className="chat-history-head"><strong>Conversas recentes</strong><small>{sessions.length}</small></div>
+                {sessions.length >= 6 && (
+                  <label className="chat-history-search"><Search size={13} aria-hidden /><input type="search" aria-label="Buscar conversas" placeholder="Buscar conversas" value={historyQuery} onChange={(event) => setHistoryQuery(event.target.value)} /></label>
+                )}
+                {sessions.length === 0 ? <p className="cx-menu-empty">Nenhuma conversa neste projeto.</p> : visible.length === 0 ? <p className="cx-menu-empty">Nenhuma conversa encontrada.</p> : visible.map((session) => (
+                  <div key={session.id} className="chat-history-row" data-selected={session.id === selectedSessionId || undefined}>
+                    <button type="button" role="menuitem" className="chat-history-item" onClick={() => { if (!onFocusSession?.(session.id)) chooseSession(session); close(); }}>
+                      <AgentAvatar agentId={session.agentId} size={20} />
+                      <span className="chat-history-copy"><strong>{sessionTitle(session)}</strong><small>{agentDisplayName(session.agentId)} · {relativeTime(session.createdAt)} · {agentStatusLabel(session.status)}</small></span>
+                    </button>
+                    {onOpenSessionInNewTab && <button type="button" className="chat-icon-button" aria-label={`Abrir "${sessionTitle(session)}" em nova aba`} title="Abrir em nova aba" onClick={() => { onOpenSessionInNewTab(session); close(); }}><ExternalLink size={13} aria-hidden /></button>}
+                  </div>
+                ))}
+              </div>
+            );
+          }}
         </Menu>
         <button type="button" className="chat-icon-button" onClick={newConversation} aria-label="Nova conversa" title="Nova conversa"><Plus size={15} aria-hidden /></button>
       </header>

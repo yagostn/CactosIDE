@@ -1,11 +1,12 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { MessageSquare, SquareTerminal, Workflow } from 'lucide-react';
+import { MessageSquare, SquareTerminal } from 'lucide-react';
+import { CanvasIcon } from '../../components/shared/CanvasIcon';
 import { LEGAL_LINKS } from '../../lib/app-links';
 import { scanEnvironment, type EnvironmentSummary } from '../setup-service';
 import { useStartupStore } from '../startup-store';
 
 const MODES = [
-  { icon: Workflow, name: 'Canvas', text: 'Organize agentes, tarefas e notas numa mesa visual.' },
+  { icon: CanvasIcon, name: 'Canvas', text: 'Organize agentes, tarefas e notas numa mesa visual.' },
   { icon: SquareTerminal, name: 'Terminal', text: 'Shell real, local ou via SSH, com abas e temas.' },
   { icon: MessageSquare, name: 'Chat', text: 'Converse com agentes com contexto e permissões claras.' },
 ];

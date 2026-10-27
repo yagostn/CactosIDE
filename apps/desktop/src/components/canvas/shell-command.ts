@@ -14,8 +14,9 @@ export function quoteForShell(value: string, flavor: ShellFlavor): string {
   return flavor === 'powershell' ? `'${value.replaceAll("'", "''")}'` : `'${value.replaceAll("'", `'\\''`)}'`;
 }
 
-export function agentLaunchLine(executable: string, flavor: ShellFlavor): string {
+export function agentLaunchLine(executable: string, flavor: ShellFlavor, args: readonly string[] = []): string {
   const trimmed = executable.trim();
   if (!trimmed) throw new Error('Executável do agente não informado.');
-  return `${flavor === 'powershell' ? '& ' : ''}${quoteForShell(trimmed, flavor)}\r`;
+  // Cada token vai entre aspas: o shell nunca interpreta nada além de separar o executável dos argumentos.
+  return `${flavor === 'powershell' ? '& ' : ''}${[trimmed, ...args].map((token) => quoteForShell(token, flavor)).join(' ')}\r`;
 }

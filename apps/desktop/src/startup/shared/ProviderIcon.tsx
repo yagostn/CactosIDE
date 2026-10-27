@@ -1,4 +1,6 @@
 import { GitBranch, Github, Trello } from 'lucide-react';
+import { agentDefinition } from '../../lib/agent-catalog';
+import { agentLogo } from '../../lib/agent-meta';
 import { agentMeta, initialsOf, integrationMeta } from './provider-registry';
 
 type Props =
@@ -13,8 +15,9 @@ export function ProviderIcon(props: Props) {
   if (props.kind === 'git') return <span className="pv-icon" style={frame} aria-hidden><GitBranch size={size * 0.6} /></span>;
   if (props.kind === 'agent') {
     const meta = agentMeta(props.id);
-    if (meta?.icon) return <span className="pv-icon" style={frame} aria-hidden><img src={meta.icon} alt="" width={size * 0.64} height={size * 0.64} /></span>;
-    return <span className="pv-icon pv-icon--initials" style={{ ...frame, fontSize: size * 0.38 }} aria-hidden>{initialsOf(meta?.name ?? props.id)}</span>;
+    const logo = agentLogo(props.id);
+    if (logo) return <span className="pv-icon" style={frame} aria-hidden><img src={logo} alt="" width={size * 0.64} height={size * 0.64} /></span>;
+    return <span className="pv-icon pv-icon--initials" style={{ ...frame, fontSize: size * 0.38 }} aria-hidden>{initialsOf(agentDefinition(props.id)?.name ?? meta?.name ?? props.id)}</span>;
   }
   if (props.id === 'github') return <span className="pv-icon" style={frame} aria-hidden><Github size={size * 0.6} /></span>;
   if (props.id === 'trello') return <span className="pv-icon" style={frame} aria-hidden><Trello size={size * 0.6} /></span>;

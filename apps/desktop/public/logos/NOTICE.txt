@@ -1,0 +1,5 @@
+Ícones dos agentes de IA usados apenas para identificar a ferramenta correspondente na interface.
+As marcas pertencem aos seus respectivos titulares (Anthropic, OpenAI, Google, GitHub, Cursor, Kiro, OpenCode,
+Block, Alibaba, Sourcegraph, xAI, ByteDance). Os arquivos color-*.svg e mono-*.svg vêm do pacote @lobehub/icons-static-svg 1.101.0
+(licença MIT); nos mono-* (marca monocromática) a cor foi trocada para branco; color-githubcopilot.svg é o mono recolorido em lilás e
+color-qwen.svg teve o azul clareado para contraste no tema escuro. Aider e Droid não têm ícone aqui e usam as iniciais.

@@ -10,7 +10,7 @@ import { Check, RefreshCw, Save, TriangleAlert } from 'lucide-react';
 import { listen } from '@tauri-apps/api/event';
 import type { Project } from '@cactos-ide/shared-types';
 import { readStoredPreferences } from '../lib/preferences-storage';
-import { isTauriRuntime, readProjectFile, sendLanguageServerMessage, startLanguageServer, stopLanguageServer, type FileChangeEvent, type LanguageServerMessageEvent, writeProjectFile } from '../lib/runtime';
+import { isTauriRuntime, readProjectFile, readProjectImage, sendLanguageServerMessage, startLanguageServer, stopLanguageServer, type FileChangeEvent, type LanguageServerMessageEvent, writeProjectFile } from '../lib/runtime';
 
 // The default @monaco-editor/loader URL points to jsDelivr, which is blocked by
 // the desktop CSP and makes the editor remain on its loading screen offline.
@@ -53,6 +53,7 @@ export function EditorPane({ project, filePath, openFiles, diffOriginal, revealL
   const [savedContent, setSavedContent] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [externalContent, setExternalContent] = useState<string | null>(null);
   const contentRef = useRef('');
   const savedContentRef = useRef('');
@@ -84,22 +85,45 @@ export function EditorPane({ project, filePath, openFiles, diffOriginal, revealL
       contentRef.current = '';
       savedContentRef.current = '';
       setExternalContent(null);
+      setImagePreview(null);
       setError('');
       return;
     }
+    let disposed = false;
     setLoading(true);
     setError('');
+    setImagePreview(null);
+    setExternalContent(null);
+    if (isImageFile(filePath)) {
+      setContent('');
+      setSavedContent('');
+      contentRef.current = '';
+      savedContentRef.current = '';
+      void readProjectImage(project.path, filePath).then((preview) => {
+        if (disposed) return;
+        if (!preview) {
+          setError('Não foi possível pré-visualizar esta imagem. O formato pode não ser compatível ou o arquivo excede 4 MiB.');
+          return;
+        }
+        setImagePreview(preview);
+      }).catch((caught: unknown) => {
+        if (!disposed) setError(caught instanceof Error ? caught.message : 'Não foi possível abrir a imagem.');
+      }).finally(() => { if (!disposed) setLoading(false); });
+      return () => { disposed = true; };
+    }
     void readProjectFile(project.path, filePath).then((file) => {
+      if (disposed) return;
       setContent(file.content);
       setSavedContent(file.content);
       contentRef.current = file.content;
       savedContentRef.current = file.content;
       setExternalContent(null);
-    }).catch((caught: unknown) => setError(caught instanceof Error ? caught.message : 'Não foi possível abrir o arquivo.')).finally(() => setLoading(false));
+    }).catch((caught: unknown) => { if (!disposed) setError(caught instanceof Error ? caught.message : 'Não foi possível abrir o arquivo.'); }).finally(() => { if (!disposed) setLoading(false); });
+    return () => { disposed = true; };
   }, [filePath, project]);
 
   useEffect(() => {
-    if (!isTauriRuntime || !project || !filePath) return;
+    if (!isTauriRuntime || !project || !filePath || isImageFile(filePath)) return;
     let disposed = false;
     let unlisten: (() => void) | undefined;
     void listen<FileChangeEvent>('file-change', (event) => {
@@ -133,7 +157,7 @@ export function EditorPane({ project, filePath, openFiles, diffOriginal, revealL
   };
 
   useEffect(() => {
-    if (!editorReady || !isTauriRuntime || !project || !filePath || diffOriginal !== null || !LSP_LANGUAGES.has(language)) return;
+    if (!editorReady || !isTauriRuntime || !project || !filePath || isImageFile(filePath) || diffOriginal !== null || !LSP_LANGUAGES.has(language)) return;
     let disposed = false;
     let unlistenMessage: (() => void) | undefined;
     let unlistenExit: (() => void) | undefined;
@@ -242,11 +266,13 @@ export function EditorPane({ project, filePath, openFiles, diffOriginal, revealL
 
   return <section className="editor-panel">
     {showTabs && <div className="editor-tabs">{openFiles.map((openFile) => <button className={`editor-tab ${openFile === filePath ? 'active' : ''}`} key={openFile} onClick={() => onSelectFile(openFile)}><span>{openFile.split('/').pop()}</span><span className="editor-tab-close" onClick={(event) => { event.stopPropagation(); onCloseFile(openFile); }}>×</span></button>)}</div>}
-    <header className="editor-toolbar"><span className="editor-file-name">{filePath}{diffOriginal !== null ? ' · Diff HEAD' : ''}</span>{diffOriginal !== null && <button className="secondary-button editor-exit-diff" onClick={onExitDiff}>Editor</button>}{diffOriginal === null && LSP_LANGUAGES.has(language) && <span className="editor-lsp-status" title={lspStatus === 'active' ? 'Servidor LSP conectado' : lspStatus === 'starting' ? 'Iniciando servidor LSP' : lspStatus === 'unavailable' ? 'Servidor LSP indisponível; syntax highlighting continua disponível' : 'Servidor LSP não iniciado'}>{lspStatus === 'active' ? 'LSP' : lspStatus === 'starting' ? 'LSP…' : lspStatus === 'unavailable' ? 'Syntax' : 'LSP'}</span>}<span className="editor-dirty">{dirty ? 'Alterado' : <><Check size={12} />Salvo</>}</span><button className="icon-button" onClick={() => void save()} disabled={!dirty || loading} title="Salvar arquivo"><Save size={14} /></button></header>
+    <header className="editor-toolbar"><span className="editor-file-name">{filePath}{diffOriginal !== null ? ' · Diff HEAD' : ''}</span>{diffOriginal !== null && <button className="secondary-button editor-exit-diff" onClick={onExitDiff}>Editor</button>}{diffOriginal === null && !isImageFile(filePath) && LSP_LANGUAGES.has(language) && <span className="editor-lsp-status" title={lspStatus === 'active' ? 'Servidor LSP conectado' : lspStatus === 'starting' ? 'Iniciando servidor LSP' : lspStatus === 'unavailable' ? 'Servidor LSP indisponível; syntax highlighting continua disponível' : 'Servidor LSP não iniciado'}>{lspStatus === 'active' ? 'LSP' : lspStatus === 'starting' ? 'LSP…' : lspStatus === 'unavailable' ? 'Syntax' : 'LSP'}</span>}<span className="editor-dirty">{dirty ? 'Alterado' : <><Check size={12} />Salvo</>}</span>{!isImageFile(filePath) && <button className="icon-button" onClick={() => void save()} disabled={!dirty || loading} title="Salvar arquivo"><Save size={14} /></button>}</header>
     {error && <p className="form-error editor-error">{error}</p>}
     {externalContent !== null && <div className="editor-conflict"><span>O arquivo mudou fora da IDE.</span><button className="secondary-button" onClick={reloadExternal}><RefreshCw size={13} />Recarregar</button><button className="secondary-button" onClick={() => setExternalContent(null)}>Manter edição</button></div>}
     <div className="monaco-frame">
-      {diffOriginal !== null ? (
+      {isImageFile(filePath) ? (
+        loading ? <div className="editor-image-state">Carregando imagem…</div> : imagePreview ? <div className="editor-image-preview"><img src={imagePreview} alt={`Pré-visualização de ${filePath.split('/').pop() ?? 'imagem'}`} /><span>Pré-visualização · {filePath.split('/').pop()}</span></div> : null
+      ) : diffOriginal !== null ? (
         <DiffEditor
           theme={editorTheme}
           language={language}
@@ -437,6 +463,10 @@ function readEditorPreferences(): { fontFamily: string; fontSize: number; tabSiz
   } catch {
     return { fontFamily: 'Geist Mono, monospace', fontSize: 12, tabSize: 2, wordWrap: true, ligatures: true };
   }
+}
+
+function isImageFile(filePath: string): boolean {
+  return /\.(png|jpe?g|gif|webp)$/i.test(filePath);
 }
 
 function languageFromPath(filePath: string | null): string {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { FolderPlus, House, LayoutGrid, ListTodo, MessageSquare, Plus, Search, Settings, SquareTerminal, Bell, type LucideIcon } from 'lucide-react';
+import { FolderPlus, House, ListTodo, MessageSquare, Plus, Search, Settings, SquareTerminal, Bell, type LucideIcon } from 'lucide-react';
 import type { AgentSessionRecord, Project, SshConnection, Workspace } from '@cactos-ide/shared-types';
 import { formatShortcut } from '../../lib/platform';
 import { listSshConnections } from '../../lib/runtime';
@@ -12,6 +12,7 @@ import { WorkspaceOptionsMenu } from '../projects/WorkspaceOptionsMenu';
 import { useProjectGitInfo } from '../projects/use-project-worktrees';
 import { AccountBadge } from './AccountBadge';
 import { HelpMenu } from './HelpMenu';
+import { CanvasIcon } from '../shared/CanvasIcon';
 
 export type SidebarNavKind = Extract<TabKind, 'home' | 'canvas' | 'terminal' | 'chat'>;
 
@@ -45,10 +46,10 @@ type SidebarProps = {
   gitRefreshToken?: number;
 };
 
-type NavItem = { kind: SidebarNavKind; label: string; icon: LucideIcon; creatable: boolean };
+type NavItem = { kind: SidebarNavKind; label: string; icon: LucideIcon | typeof CanvasIcon; creatable: boolean };
 const NAV: NavItem[] = [
   { kind: 'home', label: 'Início', icon: House, creatable: false },
-  { kind: 'canvas', label: 'Canvas', icon: LayoutGrid, creatable: true },
+  { kind: 'canvas', label: 'Canvas', icon: CanvasIcon, creatable: true },
   { kind: 'terminal', label: 'Terminal', icon: SquareTerminal, creatable: true },
   { kind: 'chat', label: 'Chat', icon: MessageSquare, creatable: true },
 ];

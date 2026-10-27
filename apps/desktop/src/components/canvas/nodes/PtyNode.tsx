@@ -15,6 +15,9 @@ import { CanvasNodeFrame } from '../CanvasNodeFrame';
 import { useCanvasActions } from '../CanvasContext';
 import { parseComments } from '../NodeComments';
 import { agentLaunchLine } from '../shell-command';
+import { buildAgentCommand } from '../../../lib/agent-command';
+import { hostSettings, isEnabled, readAgentSettings } from '../../../lib/agent-settings';
+import { projectHostId } from '../../../lib/agent-meta';
 import { openInIterm } from '../canvas-backend';
 
 /**
@@ -63,8 +66,13 @@ export function PtyNode({ id, data, selected, agent }: NodeProps & { agent?: boo
     if (agent && executable && !launched.current.has(sessionId)) {
       launched.current.add(sessionId);
       try {
+        // Mesmas configurações da central de agentes (host, modo de permissão, executável e argumentos).
+        const host = hostSettings(readAgentSettings(), actions.isRemote && actions.project ? projectHostId(actions.project.path) : 'local');
+        if (provider && !isEnabled(host, provider)) throw new Error(`${agentDisplayName(provider)} está desativado em Configurações → Agentes.`);
+        const command = provider ? buildAgentCommand(provider, host, executable, flavor) : null;
+        const line = command ? command.line : agentLaunchLine(executable, flavor);
         // Espera o shell de login imprimir o prompt antes de digitar o comando da CLI.
-        window.setTimeout(() => void writeTerminal(sessionId, agentLaunchLine(executable, flavor)).catch((caught) => patch(id, { phase: 'error', message: runtimeErrorMessage(caught, 'Não foi possível iniciar a CLI.') })), 450);
+        window.setTimeout(() => void writeTerminal(sessionId, line).catch((caught) => patch(id, { phase: 'error', message: runtimeErrorMessage(caught, 'Não foi possível iniciar a CLI.') })), 450);
       } catch (caught) {
         patch(id, { phase: 'error', message: runtimeErrorMessage(caught, 'Não foi possível iniciar a CLI.') });
       }

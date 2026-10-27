@@ -182,6 +182,8 @@ export const agentSessionRecordSchema = z.object({
   createdAt: z.string(),
   startedAt: z.string(),
   endedAt: z.string().nullable(),
+  /** Início da primeira mensagem do usuário, para titular a conversa no histórico. */
+  preview: z.string().nullable().optional(),
 });
 export type AgentSessionRecord = z.infer<typeof agentSessionRecordSchema>;
 

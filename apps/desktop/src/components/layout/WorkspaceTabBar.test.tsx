@@ -45,4 +45,57 @@ describe('WorkspaceTabBar', () => {
     fireEvent.keyDown(screen.getByRole('tablist'), { key: 'ArrowRight' });
     expect(handlers.onSelect).toHaveBeenCalledWith('f1');
   });
+
+  describe('reordenar arrastando', () => {
+    const three: WorkspaceTab[] = [
+      { id: 'a', kind: 'chat', projectId: 'p', workspaceId: null, title: 'A' },
+      { id: 'b', kind: 'terminal', projectId: 'p', workspaceId: null, title: 'B' },
+      { id: 'c', kind: 'canvas', projectId: 'p', workspaceId: null, title: 'C' },
+    ];
+    const mount = () => {
+      const handlers = { onSelect: vi.fn(), onClose: vi.fn(), onReorder: vi.fn(), onCreate: vi.fn() };
+      render(<TooltipProvider><WorkspaceTabBar tabs={three} activeTabId="a" canCreate {...handlers} /></TooltipProvider>);
+      const cells = Array.from(document.querySelectorAll<HTMLElement>('.cx-tab'));
+      cells.forEach((cell, index) => { cell.getBoundingClientRect = () => ({ left: index * 100, width: 100, right: index * 100 + 100, top: 0, bottom: 30, height: 30, x: index * 100, y: 0, toJSON: () => ({}) }); });
+      return { handlers, cells };
+    };
+
+    it('arrastar a aba para a direita/esquerda chama onReorder com antes/depois', () => {
+      const { handlers, cells } = mount();
+      fireEvent.pointerDown(cells[0], { button: 0, clientX: 50, clientY: 10, pointerId: 1 });
+      fireEvent.pointerMove(cells[0], { clientX: 260, clientY: 10, pointerId: 1 });
+      expect(cells[2]).toHaveAttribute('data-drop', 'after');
+      fireEvent.pointerUp(cells[0], { clientX: 260, clientY: 10, pointerId: 1 });
+      expect(handlers.onReorder).toHaveBeenCalledWith('a', 'c', 'after');
+      fireEvent.pointerDown(cells[2], { button: 0, clientX: 250, clientY: 10, pointerId: 2 });
+      fireEvent.pointerMove(cells[2], { clientX: 120, clientY: 10, pointerId: 2 });
+      fireEvent.pointerUp(cells[2], { clientX: 120, clientY: 10, pointerId: 2 });
+      expect(handlers.onReorder).toHaveBeenLastCalledWith('c', 'b', 'before');
+    });
+
+    it('um clique (ou movimento pequeno) seleciona a aba e não reordena; depois de arrastar o clique é ignorado', () => {
+      const { handlers, cells } = mount();
+      fireEvent.pointerDown(cells[1], { button: 0, clientX: 150, clientY: 10, pointerId: 1 });
+      fireEvent.pointerMove(cells[1], { clientX: 152, clientY: 10, pointerId: 1 });
+      fireEvent.pointerUp(cells[1], { clientX: 152, clientY: 10, pointerId: 1 });
+      fireEvent.click(screen.getByRole('tab', { name: 'B' }));
+      expect(handlers.onSelect).toHaveBeenCalledWith('b');
+      expect(handlers.onReorder).not.toHaveBeenCalled();
+      handlers.onSelect.mockClear();
+      fireEvent.pointerDown(cells[0], { button: 0, clientX: 50, clientY: 10, pointerId: 2 });
+      fireEvent.pointerMove(cells[0], { clientX: 160, clientY: 10, pointerId: 2 });
+      fireEvent.pointerUp(cells[0], { clientX: 160, clientY: 10, pointerId: 2 });
+      fireEvent.click(screen.getByRole('tab', { name: 'A' }));
+      expect(handlers.onSelect).not.toHaveBeenCalled();
+    });
+
+    it('Alt+setas movem a aba com o teclado; setas sozinhas continuam só navegando', () => {
+      const { handlers, cells } = mount();
+      fireEvent.keyDown(cells[1], { key: 'ArrowRight', altKey: true });
+      expect(handlers.onReorder).toHaveBeenCalledWith('b', 'c', 'after');
+      handlers.onReorder.mockClear();
+      fireEvent.keyDown(cells[1], { key: 'ArrowRight' });
+      expect(handlers.onReorder).not.toHaveBeenCalled();
+    });
+  });
 });

@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { moveId } from '../lib/project-order';
 import { readJson, writeJson } from '../lib/safe-storage';
 
 export const TABS_STORAGE_KEY = 'cactos-ide.tabs.v1';
@@ -27,6 +28,13 @@ export type WorkspaceTab = {
   /** Há processo/sessão viva (terminal) ou conversa em andamento. */
   live?: boolean;
   dirty?: boolean;
+  /** Aba de agente CLI (kind = terminal): id do agente (ex.: claude) e executável detectado. */
+  agentId?: string | null;
+  agentExecutable?: string | null;
+  /** Argumentos do agente (modo de permissão do catálogo + extras validados). */
+  agentArgs?: string[];
+  /** Inicia o agente no PRIMEIRO PTY desta aba (clique explícito do usuário). Nunca é persistido. */
+  launch?: boolean;
 };
 
 export type NewTab = Omit<WorkspaceTab, 'id'> & { id?: string };
@@ -42,6 +50,8 @@ type TabsStore = TabsState & {
   activate: (id: string) => void;
   close: (id: string) => void;
   reorder: (fromId: string, toId: string) => void;
+  /** Move a aba para antes/depois de outra (usado ao arrastar). */
+  move: (id: string, targetId: string, placement: 'before' | 'after') => void;
   patch: (id: string, patch: Partial<Omit<WorkspaceTab, 'id' | 'kind'>>) => void;
   prune: (valid: { projectIds: string[]; workspaceIds: string[] }) => void;
   reset: () => void;
@@ -99,7 +109,7 @@ function persist(state: TabsState) {
     // não são retomados, apenas recriados ao abrir a aba.
     tabs: state.tabs.filter((tab) => PERSISTED_KINDS.includes(tab.kind)).map((tab) =>
       Object.fromEntries(
-        Object.entries(tab).filter(([key]) => key !== 'dirty' && key !== 'live'),
+        Object.entries(tab).filter(([key]) => key !== 'dirty' && key !== 'live' && key !== 'launch'),
       ) as WorkspaceTab,
     ),
     activeByProject: state.activeByProject,
@@ -190,6 +200,13 @@ export const useWorkspaceTabs = create<TabsStore>((set, get) => {
       const [moved] = tabs.splice(from, 1);
       tabs.splice(to, 0, moved);
       commit({ tabs });
+    },
+    move: (id, targetId, placement) => {
+      const tabs = get().tabs;
+      const ids = moveId(tabs.map((tab) => tab.id), id, targetId, placement);
+      if (ids.every((value, index) => value === tabs[index].id)) return;
+      const byId = new Map(tabs.map((tab) => [tab.id, tab]));
+      commit({ tabs: ids.map((value) => byId.get(value)!) });
     },
     patch: (id, patch) => {
       const tabs = get().tabs;

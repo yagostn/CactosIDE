@@ -57,6 +57,7 @@ import { NotesPane } from './components/NotesPane';
 import { useRestoreTerminals } from './components/terminal/use-restore-terminals';
 import { TaskHubPane } from './components/TaskHubPane';
 import { WorkflowPanel } from './components/WorkflowPanel';
+import { CanvasIcon } from './components/shared/CanvasIcon';
 import type { SettingsCategoryId } from './components/settings/catalog';
 import { ConfirmDialog } from './components/shared/ConfirmDialog';
 import { SettingsLoadBoundary } from './components/settings/SettingsLoadBoundary';
@@ -104,6 +105,9 @@ import { useIdeStore } from './stores/ide-store';
 import { useLayoutStore } from './stores/layout-store';
 import { useGlobalTerminal } from './stores/global-terminal-store';
 import { useRightPanelStore, type RightTab } from './stores/right-panel-store';
+import { buildAgentTab } from './components/layout/agent-menu-model';
+import { hostSettings, isEnabled, readAgentSettings } from './lib/agent-settings';
+import { desktopOs } from './lib/platform';
 import { selectProjectTabs, useWorkspaceTabs, type ToolKind, type WorkspaceTab } from './stores/workspace-tabs-store';
 import { readStoredPreferences } from './lib/preferences-storage';
 
@@ -463,7 +467,7 @@ export function App() {
     [],
   );
 
-  const openChatTab = useCallback((options: { cwd?: string; intent?: ChatLaunchIntent } = {}) => {
+  const openChatTab = useCallback((options: { cwd?: string; intent?: ChatLaunchIntent; sessionId?: string } = {}) => {
     const { activeProject: project, activeWorkspace: workspace } = useIdeStore.getState();
     if (!project) {
       setNotice('Adicione ou selecione um projeto para abrir um chat.');
@@ -475,6 +479,8 @@ export function App() {
       workspaceId: workspace?.id ?? null,
       title: `Chat · ${options.cwd ? basename(options.cwd) : project.name}`,
       cwd: options.cwd ?? null,
+      // null = conversa nova em branco; string = abre essa conversa do histórico.
+      sessionId: options.sessionId ?? null,
     });
     const intent = options.intent;
     if (intent) setChatIntents((current) => ({ ...current, [id]: intent }));
@@ -498,6 +504,22 @@ export function App() {
     },
     [focusCanvas, openChatTab, openHomeTab, openTerminalTab],
   );
+
+  /** Aba de agente CLI: PTY próprio no projeto ativo, iniciado só por este clique explícito. */
+  const openAgentTab = useCallback((agent: { id: string; name: string; path: string }) => {
+    const { activeProject: project, activeWorkspace: workspace } = useIdeStore.getState();
+    const host = hostSettings(readAgentSettings(), 'local');
+    if (!isEnabled(host, agent.id)) {
+      setNotice(`${agent.name} está desativado em Configurações → Agentes.`);
+      return;
+    }
+    const input = buildAgentTab(project, workspace, agent, useWorkspaceTabs.getState().tabs, host, desktopOs === 'windows' ? 'powershell' : 'posix');
+    if (!input) {
+      setNotice('Abra um projeto local para iniciar um agente em uma nova aba.');
+      return;
+    }
+    useWorkspaceTabs.getState().open(input);
+  }, []);
 
   const handleNewInstance = useCallback(
     (kind: Exclude<SidebarNavKind, 'home'>) => {
@@ -1058,13 +1080,13 @@ export function App() {
     );
   };
 
-  const commands: Array<{ id: string; label: string; icon: LucideIcon; run: () => void }> = [
+  const commands: Array<{ id: string; label: string; icon: LucideIcon | typeof CanvasIcon; run: () => void }> = [
     { id: 'home', label: 'Ir para Início e templates', icon: LayoutGrid, run: openHomeTab },
     { id: 'close-project', label: 'Fechar projeto e voltar à Home', icon: LayoutGrid, run: () => closeProject() },
-    { id: 'canvas', label: 'Abrir Canvas', icon: LayoutGrid, run: () => handleOpenKind('canvas') },
+    { id: 'canvas', label: 'Abrir Canvas', icon: CanvasIcon, run: () => handleOpenKind('canvas') },
     { id: 'terminal', label: 'Novo terminal', icon: SquareTerminal, run: () => openTerminalTab() },
     { id: 'chat', label: 'Novo chat', icon: Users, run: () => openChatTab() },
-    { id: 'agents', label: 'Abrir sala de agentes', icon: Users, run: () => openTool('agents') },
+    { id: 'agents', label: 'Configurar agentes', icon: Users, run: () => openSettings('agents') },
     { id: 'tasks', label: 'Abrir Tarefas (Task Hub)', icon: ListTodo, run: () => openTool('tasks') },
     { id: 'workflows', label: 'Abrir Workflows', icon: Workflow, run: () => openTool('workflows') },
     { id: 'debug', label: 'Abrir depuração (DAP)', icon: Bug, run: () => openTool('debug') },
@@ -1185,7 +1207,7 @@ export function App() {
                 openTerminalTab({ cwd: path });
               }}
               onOpenWorktreeAsProject={(project, item) => void openWorktreeAsProject(project, item)}
-              onOpenAgents={() => openTool('agents')}
+              onOpenAgents={() => openSettings('agents')}
               onCloseProject={closeProject}
               onOpenSettings={openSettings}
               onRestart={restartApp}
@@ -1199,8 +1221,11 @@ export function App() {
                 canCreate={Boolean(activeProject)}
                 onSelect={selectTab}
                 onClose={requestCloseTab}
-                onReorder={(from, to) => useWorkspaceTabs.getState().reorder(from, to)}
+                onReorder={(from, to, placement) => useWorkspaceTabs.getState().move(from, to, placement)}
                 onCreate={handleNewInstance}
+                onCreateAgent={openAgentTab}
+                onManageAgents={() => openSettings('agents')}
+                remote={Boolean(activeProject?.path.startsWith('ssh://'))}
               />
               <span data-tauri-drag-region className="cx-spacer" />
               <IconButton
@@ -1268,9 +1293,15 @@ export function App() {
                 setView('workspace');
                 openTool('tasks');
               }}
-              onOpenAgentsRoom={() => {
+              onRunAgentLogin={(agent) => {
+                const { activeProject: project, activeWorkspace: workspace } = useIdeStore.getState();
+                if (!project || project.path.startsWith('ssh://')) {
+                  setNotice('Abra um projeto local para autenticar o agente em um terminal.');
+                  return;
+                }
                 setView('workspace');
-                openTool('agents');
+                // Login interativo pelo PTY (fluxo oficial da CLI, que abre o navegador quando precisa).
+                useWorkspaceTabs.getState().open({ kind: 'terminal', projectId: project.id, workspaceId: workspace?.id ?? null, title: `Login · ${agent.name}`, cwd: null, sshConnectionId: null, sessionId: null, agentId: agent.id, agentExecutable: agent.path, agentArgs: [...agent.args], launch: true });
               }}
               onOpenSshTerminal={(connectionId) => {
                 setView('workspace');
@@ -1414,6 +1445,16 @@ export function App() {
   );
 }
 
+/** Abre outra aba de chat do mesmo projeto: em branco, ou com uma conversa do histórico. */
+function openNewChat(from: WorkspaceTab, sessionId?: string) {
+  const tabs = useWorkspaceTabs.getState();
+  if (sessionId) {
+    const existing = tabs.tabs.find((item) => item.kind === 'chat' && item.projectId === from.projectId && item.sessionId === sessionId);
+    if (existing) return tabs.activate(existing.id);
+  }
+  tabs.open({ kind: 'chat', projectId: from.projectId, workspaceId: from.workspaceId, title: from.title, cwd: from.cwd ?? null, sessionId: sessionId ?? null });
+}
+
 function ChatTab({
   tab,
   project,
@@ -1430,12 +1471,22 @@ function ChatTab({
     // Objeto estável: o chat reage a mudanças de projeto.
     [project?.id, project?.path, tab.cwd],
   );
+  const patch = useWorkspaceTabs((state) => state.patch);
   return (
     <ChatWorkspace
       project={effectiveProject}
       workspace={workspace}
       initialProvider={intent?.provider}
       initialPrompt={intent?.prompt || undefined}
+      initialSessionId={tab.sessionId}
+      onSessionChange={(sessionId) => { if (sessionId !== (tab.sessionId ?? null)) patch(tab.id, { sessionId }); }}
+      onNewChat={() => openNewChat(tab)}
+      onFocusSession={(sessionId) => {
+        const existing = useWorkspaceTabs.getState().tabs.find((item) => item.kind === 'chat' && item.id !== tab.id && item.projectId === tab.projectId && item.sessionId === sessionId);
+        if (existing) useWorkspaceTabs.getState().activate(existing.id);
+        return Boolean(existing);
+      }}
+      onOpenSessionInNewTab={(session) => openNewChat(tab, session.id)}
     />
   );
 }

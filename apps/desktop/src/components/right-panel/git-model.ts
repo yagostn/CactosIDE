@@ -81,3 +81,43 @@ export function branchState(branch: string | undefined): BranchState {
   if (noCommits) return { type: 'no-commits', branch: noCommits[1] };
   return { type: 'normal', branch };
 }
+
+export type PrimaryActionKind = 'stage-all' | 'commit' | 'push' | 'pull' | 'publish' | 'none';
+export type PrimaryAction = { kind: PrimaryActionKind; label: string; /** Por que não dá para executar agora (botão desabilitado). */ reason: string | null };
+
+export type PrimaryActionInput = {
+  conflicts: number;
+  staged: number;
+  /** Alterações ainda fora do stage (não staged + novos). */
+  pending: number;
+  hasMessage: boolean;
+  identityMissing: boolean;
+  amend: boolean;
+  ahead: number;
+  behind: number;
+  hasUpstream: boolean;
+  hasRemote: boolean;
+  branchNormal: boolean;
+  hasCommits: boolean;
+};
+
+/**
+ * Ação principal do painel (como no Orca): o botão grande sempre oferece o próximo passo lógico —
+ * colocar tudo em stage → commit → enviar/atualizar. O menu ao lado mantém todas as ações.
+ */
+export function primaryGitAction(input: PrimaryActionInput): PrimaryAction {
+  if (input.staged > 0 || (input.amend && input.hasCommits)) {
+    const label = input.amend ? 'Alterar commit' : `Commit${input.staged ? ` (${input.staged})` : ''}`;
+    const reason = input.identityMissing ? 'Configure user.name e user.email do Git' : !input.hasMessage ? 'Escreva a mensagem do commit' : null;
+    return { kind: 'commit', label, reason };
+  }
+  if (input.conflicts > 0) return { kind: 'none', label: 'Resolva os conflitos', reason: 'Há arquivos em conflito de merge' };
+  if (input.pending > 0) return { kind: 'stage-all', label: 'Colocar tudo em stage', reason: null };
+  if (input.hasRemote && input.branchNormal) {
+    if (input.ahead > 0 && input.behind > 0) return { kind: 'none', label: 'Branch divergiu', reason: 'Há commits locais e remotos novos: resolva no terminal' };
+    if (input.ahead > 0) return { kind: 'push', label: `Enviar (${input.ahead})`, reason: null };
+    if (input.behind > 0) return { kind: 'pull', label: `Atualizar (${input.behind})`, reason: null };
+    if (!input.hasUpstream && input.hasCommits) return { kind: 'publish', label: 'Publicar branch', reason: null };
+  }
+  return { kind: 'none', label: 'Tudo em dia', reason: 'Nada para commitar, enviar ou atualizar' };
+}

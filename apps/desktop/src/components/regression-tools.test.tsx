@@ -56,10 +56,10 @@ describe('ferramentas que saíram do painel direito continuam acessíveis', () =
     expect(onOpenSshTerminal).toHaveBeenCalledWith('ssh-1');
   });
 
-  it('Configurações → Agentes CLI oferece a sala de agentes', async () => {
-    const onOpenAgentsRoom = vi.fn();
-    render(<SettingsPage projectPath="/work/p" dirtyFileCount={0} initialCategory="agents" onBack={vi.fn()} onOpenTaskHub={vi.fn()} onOpenAgentsRoom={onOpenAgentsRoom} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Abrir' }));
-    expect(onOpenAgentsRoom).toHaveBeenCalled();
+  it('Configurações → Agentes CLI concentra a gestão sem botão para uma sala separada', async () => {
+    render(<SettingsPage projectPath="/work/p" dirtyFileCount={0} initialCategory="agents" onBack={vi.fn()} onOpenTaskHub={vi.fn()} />);
+    expect(await screen.findByRole('heading', { name: 'Configurações avançadas' })).toBeInTheDocument();
+    expect(screen.queryByText('Prioridade do modo automático')).not.toBeInTheDocument();
+    expect(screen.queryByText('Sala de agentes')).not.toBeInTheDocument();
   });
 });

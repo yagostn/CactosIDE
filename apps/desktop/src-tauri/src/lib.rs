@@ -1,4 +1,6 @@
 mod agent_detection;
+mod agent_models;
+mod agent_usage;
 mod browser;
 mod host_processes;
 mod workspace_tools;
@@ -1022,6 +1024,9 @@ pub struct AgentSessionRecord {
     pub created_at: String,
     pub started_at: String,
     pub ended_at: Option<String>,
+    /// Início da primeira mensagem do usuário (só preenchido pela listagem do histórico).
+    #[sqlx(default)]
+    pub preview: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, FromRow)]
@@ -2617,6 +2622,70 @@ static ENVIRONMENT_TOOL_CATALOG: &[EnvironmentToolSpec] = &[
         category: "agent",
         name: "Cursor Agent CLI",
         executable: "cursor-agent",
+        compatibility: "detected-only",
+        capabilities: &["cli-detected"],
+    },
+    EnvironmentToolSpec {
+        id: "antigravity",
+        category: "agent",
+        name: "Antigravity",
+        executable: "agy",
+        compatibility: "detected-only",
+        capabilities: &["cli-detected"],
+    },
+    EnvironmentToolSpec {
+        id: "aider",
+        category: "agent",
+        name: "Aider",
+        executable: "aider",
+        compatibility: "detected-only",
+        capabilities: &["cli-detected"],
+    },
+    EnvironmentToolSpec {
+        id: "goose",
+        category: "agent",
+        name: "Goose",
+        executable: "goose",
+        compatibility: "detected-only",
+        capabilities: &["cli-detected"],
+    },
+    EnvironmentToolSpec {
+        id: "qwen-code",
+        category: "agent",
+        name: "Qwen Code",
+        executable: "qwen",
+        compatibility: "detected-only",
+        capabilities: &["cli-detected"],
+    },
+    EnvironmentToolSpec {
+        id: "amp",
+        category: "agent",
+        name: "Amp",
+        executable: "amp",
+        compatibility: "detected-only",
+        capabilities: &["cli-detected"],
+    },
+    EnvironmentToolSpec {
+        id: "droid",
+        category: "agent",
+        name: "Droid",
+        executable: "droid",
+        compatibility: "detected-only",
+        capabilities: &["cli-detected"],
+    },
+    EnvironmentToolSpec {
+        id: "grok",
+        category: "agent",
+        name: "Grok CLI",
+        executable: "grok",
+        compatibility: "detected-only",
+        capabilities: &["cli-detected"],
+    },
+    EnvironmentToolSpec {
+        id: "trae-agent",
+        category: "agent",
+        name: "Trae Agent",
+        executable: "trae-cli",
         compatibility: "detected-only",
         capabilities: &["cli-detected"],
     },
@@ -5208,9 +5277,16 @@ async fn list_agent_sessions(
     state: State<'_, AppState>,
 ) -> Result<Vec<AgentSessionRecord>, AppError> {
     let database = pool(&state)?;
-    Ok(sqlx::query_as::<_, AgentSessionRecord>("SELECT id, agent_id, project_path, cwd, external_session_id, status, sandbox, created_at, started_at, ended_at FROM agent_sessions WHERE project_path = ? ORDER BY created_at DESC LIMIT 30")
+    list_agent_sessions_in(&database, &project_path).await
+}
+
+async fn list_agent_sessions_in(
+    database: &SqlitePool,
+    project_path: &str,
+) -> Result<Vec<AgentSessionRecord>, AppError> {
+    Ok(sqlx::query_as::<_, AgentSessionRecord>("SELECT id, agent_id, project_path, cwd, external_session_id, status, sandbox, created_at, started_at, ended_at, (SELECT substr(content, 1, 200) FROM agent_messages WHERE agent_messages.session_id = agent_sessions.id AND role = 'user' AND content IS NOT NULL AND trim(content) <> '' ORDER BY created_at ASC LIMIT 1) AS preview FROM agent_sessions WHERE project_path = ? ORDER BY created_at DESC LIMIT 50")
         .bind(project_path)
-        .fetch_all(&database)
+        .fetch_all(database)
         .await?)
 }
 
@@ -7397,6 +7473,72 @@ async fn read_file(
         relative_path,
         content,
     })
+}
+
+fn project_image_preview_local(
+    project_path: &str,
+    relative_path: &str,
+) -> Result<Option<String>, AppError> {
+    let (_, file_path) = safe_project_path(project_path, relative_path, false)?;
+    let file_path = file_path.to_string_lossy();
+    attachment_preview_for(file_path.as_ref())
+}
+
+#[tauri::command]
+async fn read_project_image(
+    project_path: String,
+    relative_path: String,
+    state: State<'_, AppState>,
+) -> Result<Option<String>, AppError> {
+    if parse_remote_project_path(&project_path)?.is_none() {
+        return project_image_preview_local(&project_path, &relative_path);
+    }
+    use base64::Engine;
+    let (_, remote_file) = remote_path_for_file(&project_path, &relative_path)?;
+    let guard = remote_path_guard_command(&project_path, &relative_path)?;
+    let mime = mime_from_extension(Path::new(&remote_file));
+    if !mime.starts_with("image/") {
+        return Ok(None);
+    }
+    let database = pool(&state)?;
+    let size_output = run_remote_command(
+        &database,
+        &project_path,
+        &format!(
+            "{guard} && test -f {} && wc -c < {}",
+            shell_quote(&remote_file),
+            shell_quote(&remote_file)
+        ),
+    )
+    .await?;
+    let size = size_output
+        .trim()
+        .parse::<u64>()
+        .map_err(|_| AppError::InvalidProjectPath(relative_path.clone()))?;
+    if size > MAX_ATTACHMENT_PREVIEW_BYTES {
+        return Ok(None);
+    }
+    let encoded = run_remote_command(
+        &database,
+        &project_path,
+        &format!(
+            "{guard} && test -f {} && base64 < {}",
+            shell_quote(&remote_file),
+            shell_quote(&remote_file)
+        ),
+    )
+    .await?;
+    let encoded = encoded.replace(['\n', '\r'], "");
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(encoded.trim())
+        .map_err(|_| AppError::Terminal("não foi possível decodificar a imagem remota".into()))?;
+    if !image_magic_matches(&bytes, mime) {
+        return Ok(None);
+    }
+    Ok(Some(format!(
+        "data:{mime};base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    )))
 }
 
 #[tauri::command]
@@ -13464,7 +13606,11 @@ pub fn run() {
             list_workspaces,
             rename_workspace,
             open_in_iterm,
+            agent_detection::check_agent_auth,
             agent_detection::detect_agent_cli,
+            agent_detection::probe_executable,
+            agent_models::list_agent_models,
+            agent_usage::agent_usage,
             browser::browser_probe,
             browser::open_browser_window,
             browser::browser_window_action,
@@ -13478,6 +13624,7 @@ pub fn run() {
             duplicate_workspace,
             list_directory,
             read_file,
+            read_project_image,
             write_file,
             create_file,
             agent_write_file,
@@ -14685,6 +14832,11 @@ mod tests {
         assert_eq!(history.len(), 2);
         assert_eq!(history[0].content.as_deref(), Some("pergunta persistida"));
         assert_eq!(history[1].content.as_deref(), Some("resposta persistida"));
+        let listed = list_agent_sessions_in(&database, "/tmp/chat-project")
+            .await
+            .expect("listar sessões");
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].preview.as_deref(), Some("pergunta persistida"));
         assert!(
             load_agent_history(&database, "/tmp/other-project", "session-history")
                 .await
@@ -15271,6 +15423,28 @@ mod tests {
         let missing = attachment_info_for(root.join("sumiu.pdf").to_str().unwrap()).unwrap();
         assert!(!missing.exists && missing.mime == "application/pdf");
         assert!(attachment_info_for("relativo/arquivo.png").is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn imagem_do_projeto_pode_ser_pre_visualizada_sem_permitir_escape_da_raiz() {
+        let root = test_root("project-image-preview");
+        fs::create_dir_all(root.join("frontend/public")).unwrap();
+        let png = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+        fs::write(root.join("frontend/public/favicon-32x32.png"), png).unwrap();
+
+        let preview = project_image_preview_local(
+            root.to_str().unwrap(),
+            "frontend/public/favicon-32x32.png",
+        )
+        .unwrap()
+        .expect("prévia PNG");
+        assert!(preview.starts_with("data:image/png;base64,"));
+        assert!(project_image_preview_local(root.to_str().unwrap(), "../fora.png").is_err());
+        assert!(
+            project_image_preview_local(root.to_str().unwrap(), "frontend/public/ausente.png")
+                .is_err()
+        );
         fs::remove_dir_all(root).unwrap();
     }
 

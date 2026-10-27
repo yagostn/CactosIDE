@@ -11,6 +11,7 @@ export const AGENT_REGISTRY: AgentMeta[] = [
   { id: 'gemini', name: 'Gemini CLI', vendor: 'Google', icon: '/logos/gemini.svg', docs: 'https://github.com/google-gemini/gemini-cli' },
   { id: 'cursor-agent', name: 'Cursor Agent CLI', vendor: 'Cursor', icon: null, docs: 'https://cursor.com/cli' },
   { id: 'copilot', name: 'GitHub Copilot CLI', vendor: 'GitHub', icon: null, docs: 'https://github.com/features/copilot/cli' },
+  { id: 'antigravity', name: 'Antigravity', vendor: 'Google', icon: null, docs: 'https://antigravity.google' },
   { id: 'kiro-cli', name: 'Kiro CLI', vendor: 'Kiro', icon: null, docs: 'https://kiro.dev/cli' },
   { id: 'opencode', name: 'OpenCode', vendor: 'OpenCode', icon: null, docs: 'https://opencode.ai' },
 ];

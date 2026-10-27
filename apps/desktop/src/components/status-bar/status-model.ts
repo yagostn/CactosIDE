@@ -1,12 +1,23 @@
+import { invoke } from '@tauri-apps/api/core';
 import type { AgentAdapterInfo } from '@cactos-ide/shared-types';
+import { isTauriRuntime } from '../../lib/runtime';
+import { CONSENT_AGENTS, hasUsageConsent } from './usage-consent';
 
-/** Dados de cota/uso fornecidos por uma integração autorizada. Nenhuma é inferida pela Cactos. */
-export type AgentQuota = {
+/** Uma janela de limite (ex.: 5 h, semanal). */
+export type QuotaWindow = {
+  /** "5h", "sem"... */
+  label: string;
   usedPercent: number;
-  /** Quando a cota volta a zerar (ISO 8601). */
+  /** Quando a janela zera (ISO 8601). */
   resetsAt: string | null;
-  /** De onde veio o dado (ex.: "API do provedor", "CLI claude /usage"). */
+};
+
+/** Dados de uso/limite informados por uma fonte real. Nenhuma é inferida pela Cactos. */
+export type AgentQuota = {
+  windows: QuotaWindow[];
+  /** De onde veio o dado (ex.: "Sessões locais do Codex CLI"). */
   source: string;
+  /** Quando a CLI registrou o dado (ISO 8601). */
   fetchedAt: string;
 };
 
@@ -19,6 +30,8 @@ export type AgentStatus = {
   version: string | null;
   runningSessions: number;
   quota: AgentQuota | null;
+  /** Por que o uso não está disponível (ex.: login expirado). */
+  quotaNote?: string | null;
 };
 
 export const SHORT_NAMES: Record<string, string> = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini', cursor: 'Cursor', grok: 'Grok', opencode: 'OpenCode' };
@@ -38,48 +51,69 @@ export function toAgentStatus(adapter: AgentAdapterInfo, runningSessions: number
 
 export type QuotaView = { available: boolean; label: string; tone: 'ok' | 'warn' | 'danger' | 'muted'; tooltip: string };
 
+const clampPercent = (value: number) => Math.min(100, Math.max(0, Math.round(Number.isFinite(value) ? value : 0)));
+
 /**
- * Texto da cota para a barra. Só exibe números quando há `quota` verificada; caso contrário
- * informa claramente que o dado não está disponível (nunca estima).
+ * Texto de uso para a barra no formato "17% 17m · 9% 6d 9h" (percentual USADO e tempo até zerar cada janela).
+ * Só exibe números quando há dado real; caso contrário informa que não está disponível (nunca estima).
  */
 export function describeQuota(status: Pick<AgentStatus, 'name' | 'quota'>, now = Date.now()): QuotaView {
   const { quota } = status;
-  if (!quota) {
+  if (!quota || quota.windows.length === 0) {
     return {
       available: false,
       label: 'Indisponível',
       tone: 'muted',
-      tooltip: `${status.name}: nenhuma API ou CLI autorizada fornece uso/cota à Cactos. A IDE não estima esse valor.`,
+      tooltip: `${status.name}: nenhuma fonte autorizada fornece uso/limite à Cactos. A IDE não estima esse valor.`,
     };
   }
-  const used = Math.min(100, Math.max(0, Math.round(quota.usedPercent)));
-  const remaining = 100 - used;
-  const reset = quota.resetsAt ? formatReset(quota.resetsAt, now) : null;
+  const parts = quota.windows.map((window) => {
+    const reset = window.resetsAt ? formatReset(window.resetsAt, now) : null;
+    return { used: clampPercent(window.usedPercent), reset, label: window.label };
+  });
+  const worst = Math.max(...parts.map((part) => part.used));
   return {
     available: true,
-    label: `${remaining}%${reset ? ` · ${reset}` : ''}`,
-    tone: remaining <= 10 ? 'danger' : remaining <= 30 ? 'warn' : 'ok',
-    tooltip: `${status.name}: ${used}% usado, ${remaining}% restante${reset ? `, reinicia em ${reset}` : ''}. Fonte: ${quota.source}, atualizado ${new Date(quota.fetchedAt).toLocaleTimeString('pt-BR')}.`,
+    label: parts.map((part) => `${part.used}%${part.reset ? ` ${part.reset}` : ''}`).join(' · '),
+    tone: worst >= 90 ? 'danger' : worst >= 70 ? 'warn' : 'ok',
+    tooltip: `${status.name}: ${parts.map((part) => `janela ${part.label}: ${part.used}% usado${part.reset ? `, zera em ${part.reset}` : ''}`).join('; ')}. Fonte: ${quota.source}${quota.fetchedAt ? `, registrado ${new Date(quota.fetchedAt).toLocaleString('pt-BR')}` : ''}.`,
   };
 }
 
+/** "17m", "2h 30m", "6d 9h". */
 export function formatReset(resetsAt: string, now = Date.now()): string | null {
   const target = Date.parse(resetsAt);
   if (!Number.isFinite(target)) return null;
   const minutes = Math.max(0, Math.round((target - now) / 60_000));
-  if (minutes < 60) return `${minutes}min`;
+  if (minutes < 60) return `${minutes}m`;
   const hours = Math.floor(minutes / 60);
-  if (hours < 48) return `${hours}h${minutes % 60 ? `${String(minutes % 60).padStart(2, '0')}` : ''}`;
-  return `${Math.floor(hours / 24)}d`;
+  if (hours < 24) return minutes % 60 ? `${hours}h ${minutes % 60}m` : `${hours}h`;
+  const days = Math.floor(hours / 24);
+  return hours % 24 ? `${days}d ${hours % 24}h` : `${days}d`;
 }
 
-/**
- * Ponto único para integrações de cota. Hoje nenhum CLI suportado expõe uso/cota de forma
- * não interativa e autorizada, então retorna null; uma integração futura plugaria aqui.
- */
-export async function fetchAgentQuota(adapter: AgentAdapterInfo): Promise<AgentQuota | null> {
-  void adapter;
-  return null;
+type RawUsage = { agentId: string; windows: Array<{ label: string; usedPercent: number; resetsAt: number | null }>; source: string; observedAt: number | null };
+
+/** Uso real por agente. Hoje só o Codex tem fonte (sessões locais); os demais devolvem null. */
+export async function fetchAgentQuota(adapter: AgentAdapterInfo, fetchUsage: (agentId: string) => Promise<RawUsage | null> = defaultFetchUsage): Promise<AgentQuota | null> {
+  const raw = await fetchUsage(adapter.id);
+  if (!raw || raw.windows.length === 0) return null;
+  return {
+    windows: raw.windows.map((window) => ({ label: window.label, usedPercent: window.usedPercent, resetsAt: window.resetsAt ? new Date(window.resetsAt * 1000).toISOString() : null })),
+    source: raw.source,
+    fetchedAt: raw.observedAt ? new Date(raw.observedAt * 1000).toISOString() : '',
+  };
+}
+
+async function defaultFetchUsage(agentId: string): Promise<RawUsage | null> {
+  if (!isTauriRuntime) return null;
+  // Agentes que exigem ler a credencial da CLI só são consultados com o consentimento dado na IDE.
+  if (CONSENT_AGENTS.some((id) => id === agentId) && !hasUsageConsent(agentId)) return null;
+  try {
+    return await invoke<RawUsage | null>('agent_usage', { agentId, consent: hasUsageConsent(agentId) });
+  } catch (caught) {
+    throw new Error(typeof caught === 'string' ? caught : caught instanceof Error ? caught.message : 'Uso indisponível.');
+  }
 }
 
 export type BarItem = { id: string; priority: number };

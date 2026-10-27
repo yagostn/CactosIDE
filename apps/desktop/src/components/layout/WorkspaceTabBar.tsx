@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent } from 'react';
+import { useRef, type KeyboardEvent } from 'react';
 import {
   Bot,
   FileCode2,
@@ -9,7 +9,6 @@ import {
   Globe,
   NotebookPen,
   ScrollText,
-  LayoutGrid,
   MessageSquare,
   Plus,
   SquareTerminal,
@@ -18,11 +17,15 @@ import {
 } from 'lucide-react';
 import type { TabKind, WorkspaceTab } from '../../stores/workspace-tabs-store';
 import { IconButton } from '../shared/IconButton';
-import { Menu, MenuItem } from '../shared/Menu';
+import { Menu } from '../shared/Menu';
+import { CanvasIcon } from '../shared/CanvasIcon';
+import { useRowReorder } from '../projects/use-row-reorder';
+import { agentLogo } from '../../lib/agent-meta';
+import { NewTabMenuBody } from './NewTabMenu';
 
-const KIND_ICON: Record<TabKind, LucideIcon> = {
+const KIND_ICON: Record<TabKind, LucideIcon | typeof CanvasIcon> = {
   home: House,
-  canvas: LayoutGrid,
+  canvas: CanvasIcon,
   terminal: SquareTerminal,
   chat: MessageSquare,
   file: FileCode2,
@@ -37,8 +40,14 @@ type WorkspaceTabBarProps = {
   canCreate: boolean;
   onSelect: (id: string) => void;
   onClose: (id: string) => void;
-  onReorder: (fromId: string, toId: string) => void;
+  /** Arrastar/Alt+setas: mover `fromId` para antes/depois de `toId`. */
+  onReorder: (fromId: string, toId: string, placement: 'before' | 'after') => void;
   onCreate: (kind: 'canvas' | 'terminal' | 'chat') => void;
+  /** Abre o agente CLI escolhido numa nova aba com PTY próprio. */
+  onCreateAgent?: (agent: { id: string; name: string; path: string }) => void;
+  onManageAgents?: () => void;
+  /** Projeto remoto (SSH): agentes locais não se aplicam. */
+  remote?: boolean;
 };
 
 export function WorkspaceTabBar({
@@ -49,9 +58,11 @@ export function WorkspaceTabBar({
   onClose,
   onReorder,
   onCreate,
+  onCreateAgent,
+  onManageAgents,
+  remote = false,
 }: WorkspaceTabBarProps) {
-  const [dragId, setDragId] = useState<string | null>(null);
-  const [overId, setOverId] = useState<string | null>(null);
+  const reorder = useRowReorder(tabs.map((tab) => tab.id), (_next, info) => info && onReorder(info.id, info.targetId, info.placement), { axis: 'x', threshold: 5 });
   const listRef = useRef<HTMLDivElement>(null);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -85,28 +96,10 @@ export function WorkspaceTabBar({
               key={tab.id}
               className="cx-tab"
               data-active={active || undefined}
-              data-drop-target={overId === tab.id && dragId !== tab.id ? true : undefined}
-              draggable
-              onDragStart={(event) => {
-                setDragId(tab.id);
-                event.dataTransfer.effectAllowed = 'move';
-                event.dataTransfer.setData('text/x-cactos-tab', tab.id);
-              }}
-              onDragOver={(event) => {
-                if (!dragId) return;
-                event.preventDefault();
-                setOverId(tab.id);
-              }}
-              onDrop={(event) => {
-                event.preventDefault();
-                if (dragId) onReorder(dragId, tab.id);
-                setDragId(null);
-                setOverId(null);
-              }}
-              onDragEnd={() => {
-                setDragId(null);
-                setOverId(null);
-              }}
+              ref={reorder.register(tab.id)}
+              data-dragging={reorder.dragging === tab.id || undefined}
+              data-drop={reorder.drop?.id === tab.id ? reorder.drop.placement : undefined}
+              {...reorder.handleProps(tab.id)}
               onAuxClick={(event) => {
                 if (event.button === 1) onClose(tab.id);
               }}
@@ -119,9 +112,9 @@ export function WorkspaceTabBar({
                 tabIndex={active ? 0 : -1}
                 title={tab.path ?? tab.title}
                 className="cx-tab-select"
-                onClick={() => onSelect(tab.id)}
+                onClick={() => { if (!reorder.consumeClick()) onSelect(tab.id); }}
               >
-                <Icon size={14} aria-hidden />
+                {tab.agentId && agentLogo(tab.agentId) ? <img className="cx-tab-agent-logo" src={agentLogo(tab.agentId)!} alt="" aria-hidden /> : <Icon size={14} aria-hidden />}
                 <span className="cx-tab-title">{tab.title}</span>
                 {tab.dirty && <i className="cx-tab-dirty" role="img" aria-label="Alterações não salvas" />}
                 {tab.kind === 'terminal' && tab.live && (
@@ -143,7 +136,7 @@ export function WorkspaceTabBar({
       </div>
       <Menu
         label="Nova aba"
-        width={200}
+        width={300}
         trigger={({ open, toggle, ref, menuId }) => (
           <IconButton
             ref={ref}
@@ -158,37 +151,7 @@ export function WorkspaceTabBar({
           </IconButton>
         )}
       >
-        {(close) => (
-          <>
-            <MenuItem
-              icon={<SquareTerminal size={14} />}
-              onSelect={() => {
-                close();
-                onCreate('terminal');
-              }}
-            >
-              Terminal
-            </MenuItem>
-            <MenuItem
-              icon={<MessageSquare size={14} />}
-              onSelect={() => {
-                close();
-                onCreate('chat');
-              }}
-            >
-              Chat
-            </MenuItem>
-            <MenuItem
-              icon={<LayoutGrid size={14} />}
-              onSelect={() => {
-                close();
-                onCreate('canvas');
-              }}
-            >
-              Canvas
-            </MenuItem>
-          </>
-        )}
+        {(close) => <NewTabMenuBody close={close} onCreate={onCreate} onCreateAgent={onCreateAgent} onManageAgents={onManageAgents} remote={remote} />}
       </Menu>
     </div>
   );

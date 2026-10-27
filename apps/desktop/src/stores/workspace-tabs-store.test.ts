@@ -57,6 +57,21 @@ describe('workspace-tabs-store', () => {
     expect(useWorkspaceTabs.getState().tabs.map((tab) => tab.id)).toEqual([c, a, b]);
   });
 
+  it('move a aba para antes/depois de outra e a ordem é persistida', () => {
+    const api = useWorkspaceTabs.getState();
+    const a = api.open(terminal('p1', 'a'));
+    const b = api.open(terminal('p1', 'b'));
+    const c = api.open(terminal('p1', 'c'));
+    api.move(a, c, 'after');
+    expect(useWorkspaceTabs.getState().tabs.map((tab) => tab.id)).toEqual([b, c, a]);
+    api.move(a, b, 'before');
+    expect(useWorkspaceTabs.getState().tabs.map((tab) => tab.id)).toEqual([a, b, c]);
+    api.move(a, a, 'after');
+    api.move('inexistente', b, 'before');
+    expect(useWorkspaceTabs.getState().tabs.map((tab) => tab.id)).toEqual([a, b, c]);
+    expect(JSON.parse(localStorage.getItem('cactos-ide.tabs.v1')!).tabs.map((tab: { id: string }) => tab.id)).toEqual([a, b, c]);
+  });
+
   it('persiste somente abas recuperáveis, sem estado de sessão viva nem arquivos', () => {
     const api = useWorkspaceTabs.getState();
     const id = api.open({ ...terminal('p1'), sessionId: 's1' });

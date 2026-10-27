@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowDownUp, Copy, LayoutGrid, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ArrowDownUp, Copy, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react';
 import type { Workspace } from '@cactos-ide/shared-types';
 import { CANVAS_ORDER_LABEL, orderCanvases, validateCanvasName, type CanvasOrder } from '../../lib/canvas-names';
 import { readJson, writeJson } from '../../lib/safe-storage';
 import { SearchInput } from '../ui/Inputs';
 import { IconButton } from '../shared/IconButton';
 import { Menu, MenuItem } from '../shared/Menu';
+import { CanvasIcon } from '../shared/CanvasIcon';
 
 type RowProps = {
   workspace: Workspace;
@@ -53,7 +54,7 @@ export function CanvasRow({ workspace, siblings, active, onOpen, onRename, onDup
   if (editing) {
     return (
       <div className="cv-row cv-row--edit">
-        <LayoutGrid size={13} aria-hidden />
+        <CanvasIcon size={13} />
         <div className="cv-row-field">
           <input
             ref={inputRef}
@@ -78,7 +79,7 @@ export function CanvasRow({ workspace, siblings, active, onOpen, onRename, onDup
   return (
     <div className="cv-row" data-active={active || undefined} onKeyDown={(event) => { if (event.key === 'F2') { event.preventDefault(); setEditing(true); } }}>
       <button type="button" className="cx-canvas-row" aria-current={active ? 'true' : undefined} aria-label={`Abrir ${workspace.name}`} title={`Abrir ${workspace.name} (F2 renomeia)`} onClick={onOpen} onDoubleClick={() => setEditing(true)}>
-        <LayoutGrid size={13} aria-hidden />
+        <CanvasIcon size={13} />
         <span className="cx-truncate">{workspace.name}</span>
         {active && <span className="cv-active-dot" role="img" aria-label="Canvas ativo" />}
       </button>

@@ -1,0 +1,48 @@
+import { describe, expect, it } from 'vitest';
+import type { AgentSessionRecord } from '@cactos-ide/shared-types';
+import type { WorkspaceTab } from '../stores/workspace-tabs-store';
+import { agentRows, isConnected } from './sidebar-activity';
+
+const tab = (kind: WorkspaceTab['kind'], projectId: string, cwd?: string | null): WorkspaceTab => ({ id: `${kind}-${projectId}-${cwd}`, kind, projectId, workspaceId: null, title: 't', cwd });
+const NOW = Date.parse('2026-10-26T12:00:00Z');
+const session = (id: string, status: string, startedAt: string, extra: Partial<AgentSessionRecord> = {}): AgentSessionRecord => ({ id, agentId: 'claude', projectPath: '/p', cwd: '/p', externalSessionId: null, status, sandbox: 'read-only', createdAt: startedAt, startedAt, endedAt: null, preview: `Tarefa ${id}`, ...extra });
+
+describe('isConnected', () => {
+  it('abrir terminal, chat ou canvas do projeto já conta como conectado (raiz/primária)', () => {
+    for (const kind of ['terminal', 'chat', 'canvas'] as const) expect(isConnected([tab(kind, 'p1')], 'p1', '/p1', true)).toBe(true);
+  });
+  it('outro projeto, arquivo ou ferramenta não contam', () => {
+    expect(isConnected([tab('terminal', 'p2')], 'p1', '/p1', true)).toBe(false);
+    expect(isConnected([tab('file', 'p1'), tab('tool', 'p1'), tab('home', 'p1')], 'p1', '/p1', true)).toBe(false);
+  });
+  it('terminal em worktree marca só aquele worktree; a raiz só a primária', () => {
+    const tabs = [tab('terminal', 'p1', '/p1-wt')];
+    expect(isConnected(tabs, 'p1', '/p1-wt', false)).toBe(true);
+    expect(isConnected(tabs, 'p1', '/p1', true)).toBe(false);
+    expect(isConnected([tab('canvas', 'p1')], 'p1', '/p1-wt', false)).toBe(false);
+  });
+});
+
+describe('agentRows', () => {
+  it('lista os em uso primeiro, com título da 1ª pergunta e tempo', () => {
+    const rows = agentRows([
+      session('a', 'ended', '2026-10-26T11:40:00Z', { endedAt: '2026-10-26T11:50:00Z' }),
+      session('b', 'running', '2026-10-26T11:55:00Z'),
+    ], NOW);
+    expect(rows.map((r) => [r.id, r.state])).toEqual([['b', 'running'], ['a', 'done']]);
+    expect(rows[0]).toMatchObject({ title: 'Tarefa b', agentName: 'Claude Code', elapsed: '5m' });
+    expect(rows[1].elapsed).toBe('10m');
+  });
+  it('encerrados há mais de 30 min somem e erro/aguardando aparecem', () => {
+    const rows = agentRows([
+      session('old', 'ended', '2026-10-26T09:00:00Z', { endedAt: '2026-10-26T09:30:00Z' }),
+      session('w', 'waiting', '2026-10-26T11:00:00Z'),
+      session('e', 'error', '2026-10-26T11:30:00Z'),
+    ], NOW);
+    expect(rows.map((r) => r.id)).toEqual(['w', 'e']);
+  });
+  it('limita a 8 linhas', () => {
+    const many = Array.from({ length: 12 }, (_, i) => session(`s${i}`, 'running', '2026-10-26T11:00:00Z'));
+    expect(agentRows(many, NOW)).toHaveLength(8);
+  });
+});

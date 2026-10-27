@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { Loader2, RefreshCw } from 'lucide-react';
 import type { AgentAdapterInfo } from '@cactos-ide/shared-types';
 import { agentDisplayName } from '../../lib/agent-meta';
-import { detectAgents, detectRemoteAgents, runtimeErrorMessage } from '../../lib/runtime';
+import { detectAgents, detectRemoteAgents, probeExecutable, runtimeErrorMessage } from '../../lib/runtime';
+import { hostSettings, isEnabled, readAgentSettings } from '../../lib/agent-settings';
 import { AgentAvatar } from '../chat/AgentAvatar';
 import { agentStatusText } from '../chat/AgentPicker';
 import { Modal } from '../shared/Modal';
@@ -26,7 +27,18 @@ export function AgentPickerDialog({ open, projectPath, hostLabel, onCancel, onCh
     setAgents(null);
     setError(null);
     try {
-      setAgents(projectPath?.startsWith('ssh://') ? await detectRemoteAgents(projectPath) : await detectAgents(projectPath));
+      const remote = projectPath?.startsWith('ssh://');
+      const detected = remote ? await detectRemoteAgents(projectPath!) : await detectAgents(projectPath);
+      // Agentes personalizados do host local: só aparecem se o executável existir e o agente estiver habilitado.
+      const host = hostSettings(readAgentSettings(), 'local');
+      const custom: AgentAdapterInfo[] = [];
+      if (!remote) {
+        for (const agent of host.custom.filter((item) => isEnabled(host, item.id))) {
+          const probe = await probeExecutable(agent.path ?? agent.executable).catch(() => null);
+          if (probe?.found && probe.executable && probe.path) custom.push({ id: agent.id, provider: agent.id, displayName: agent.name, executable: probe.path, installed: true, version: null, capabilities: [], protocol: 'pty', integrationType: 'cli', detectionMethod: 'path', authenticationStatus: 'unknown', executionContext: 'local' } as AgentAdapterInfo);
+        }
+      }
+      setAgents([...detected.filter((agent) => !agent.installed || isEnabled(host, agent.id)), ...custom]);
     } catch (caught) {
       setAgents([]);
       setError(runtimeErrorMessage(caught, 'Não foi possível detectar os agentes neste host.'));

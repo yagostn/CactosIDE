@@ -397,6 +397,14 @@ export async function readProjectFile(
   return invoke<FileContent>('read_file', { projectPath, relativePath });
 }
 
+export async function readProjectImage(
+  projectPath: string,
+  relativePath: string,
+): Promise<string | null> {
+  if (!isTauriRuntime) throw new Error('A pré-visualização de imagens exige a janela Tauri.');
+  return invoke<string | null>('read_project_image', { projectPath, relativePath });
+}
+
 export async function writeProjectFile(
   projectPath: string,
   relativePath: string,
@@ -1010,6 +1018,31 @@ export async function gitCommit(projectPath: string, message: string): Promise<s
 export async function searchProject(projectPath: string, query: string): Promise<SearchResult[]> {
   if (!isTauriRuntime) return [];
   return invoke<SearchResult[]>('search_project', { projectPath, query });
+}
+
+export type ExecutableProbe = { found: boolean; path: string | null; executable: boolean; version: string | null; checkRan: boolean; checkError: string | null };
+
+/** Procura um executável (sem executá-lo). Com `runCheck` e argumentos de verificação, executa `<exe> <args>` uma vez. */
+export async function probeExecutable(executable: string, checkArgs: string[] = [], runCheck = false): Promise<ExecutableProbe> {
+  if (!isTauriRuntime) return { found: false, path: null, executable: false, version: null, checkRan: false, checkError: null };
+  return invoke<ExecutableProbe>('probe_executable', { executable, checkArgs, runCheck });
+}
+
+export type AgentAuthState = 'authenticated' | 'not-confirmed' | 'unsupported';
+
+/** Ação explícita "Verificar login": roda só o comando oficial de status (lista fechada no backend). */
+export async function checkAgentAuth(agentId: string): Promise<AgentAuthState> {
+  if (!isTauriRuntime) return 'unsupported';
+  return (await invoke<{ state: AgentAuthState }>('check_agent_auth', { agentId })).state;
+}
+
+export type AgentModel = { id: string; label: string; source: 'cli-cache' | 'catalog'; note: string | null };
+export type AgentModelList = { agentId: string; models: AgentModel[]; sourceNote: string };
+
+/** Modelos selecionáveis do agente (cache da própria CLI quando existe; senão catálogo curado e rotulado). */
+export async function listAgentModels(agentId: string): Promise<AgentModelList> {
+  if (!isTauriRuntime) return { agentId, models: [], sourceNote: 'Disponível na janela desktop.' };
+  return invoke<AgentModelList>('list_agent_models', { agentId });
 }
 
 export async function detectAgents(projectPath?: string | null): Promise<AgentAdapterInfo[]> {

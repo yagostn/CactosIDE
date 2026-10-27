@@ -32,13 +32,14 @@ describe('StatusBar', () => {
     setup();
     const claude = await screen.findByRole('button', { name: /Claude Code.*Cota: Indisponível/ });
     expect(claude).toHaveTextContent('Claude');
-    expect(claude).toHaveTextContent('—');
-    expect(claude).toHaveAttribute('title', expect.stringMatching(/não estima/));
+    expect(claude).toHaveTextContent('Ativar');
+    expect(claude).toHaveAttribute('title', expect.stringMatching(/clique para ativar/));
     expect(screen.queryByText(/Gemini/)).not.toBeInTheDocument();
     expect(screen.queryByText(/%/)).not.toBeInTheDocument();
     fireEvent.click(claude);
     expect(await screen.findByText(/Definido pela sessão\/CLI; a Cactos não o infere/)).toBeInTheDocument();
-    expect(screen.getByText(/Indisponível — o provedor não informa/)).toBeInTheDocument();
+    expect(screen.getByText(/Desativado\. Ative abaixo para mostrar o uso desta conta/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Ativar uso do Claude' })).toBeInTheDocument();
   });
 
   it('indica sessões ativas por agente sem confundir com cota', async () => {

@@ -97,6 +97,25 @@ describe('Terminal e Agente CLI no Canvas (PTY, nunca Chat)', () => {
     vi.useRealTimers();
   });
 
+  it('agente no Canvas usa o modo de permissão da central (mesmo catálogo) e respeita agente desativado', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    localStorage.setItem('cactos-ide.agent-settings.v1', JSON.stringify({ hosts: { local: { globalMode: 'ask', agents: { codex: { enabled: false } } } } }));
+    useNodeRuntime.getState().start('a3');
+    wrap(actions(), <AgentCliNode {...props('a3', { kind: 'agent', title: 'Claude Code', provider: 'claude', executable: '/bin/claude' })} />);
+    fireEvent.click(screen.getByRole('button', { name: 'simular sessão' }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(600); });
+    expect(mocks.writeTerminal).toHaveBeenCalledWith('sess-1', "'/bin/claude' '--permission-mode' 'manual'\r");
+    mocks.writeTerminal.mockClear();
+    useNodeRuntime.getState().start('a4');
+    wrap(actions(), <AgentCliNode {...props('a4', { kind: 'agent', title: 'Codex', provider: 'codex', executable: '/bin/codex' })} />);
+    fireEvent.click(screen.getAllByRole('button', { name: 'simular sessão' }).at(-1)!);
+    await act(async () => { await vi.advanceTimersByTimeAsync(600); });
+    expect(mocks.writeTerminal).not.toHaveBeenCalled();
+    expect(useNodeRuntime.getState().byNode.a4?.message ?? '').toMatch(/desativado/);
+    localStorage.removeItem('cactos-ide.agent-settings.v1');
+    vi.useRealTimers();
+  });
+
   it('agente sem CLI escolhida pede para escolher (nenhum agente é inventado)', () => {
     const value = actions();
     wrap(value, <AgentCliNode {...props('a2', { kind: 'agent', title: 'Agente CLI' })} />);

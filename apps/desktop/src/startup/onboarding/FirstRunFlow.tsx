@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Bot, GitBranch, ListChecks, Plug, Workflow } from 'lucide-react';
+import { Bot, GitBranch, ListChecks, Plug } from 'lucide-react';
 import { canFinishOnboarding, ONBOARDING_STEP_COUNT } from '../startup-state';
 import { useStartupStore } from '../startup-store';
 import { AgentDiscoveryStep } from './AgentDiscoveryStep';
@@ -7,10 +7,11 @@ import { GitHubSetupStep } from './GitHubSetupStep';
 import { IntegrationsStep } from './IntegrationsStep';
 import { OnboardingReview } from './OnboardingReview';
 import { OnboardingStepShell } from './OnboardingStepShell';
+import { CanvasIcon } from '../../components/shared/CanvasIcon';
 import { WelcomeStep } from './WelcomeStep';
 
 const COPY = [
-  { icon: <Workflow size={20} />, title: 'Bem-vindo à Cactos IDE', description: 'Canvas, Terminal e Chat no mesmo lugar. Antes de começar, confirme como tratamos seus dados.' },
+  { icon: <CanvasIcon size={20} />, title: 'Bem-vindo à Cactos IDE', description: 'Canvas, Terminal e Chat no mesmo lugar. Antes de começar, confirme como tratamos seus dados.' },
   { icon: <Bot size={20} />, title: 'Seus agentes de IA', description: 'Procuramos as CLIs suportadas neste computador. Você decide quais habilitar.' },
   { icon: <GitBranch size={20} />, title: 'Git e GitHub', description: 'Veja o que já está configurado e escolha como conectar sua conta.' },
   { icon: <Plug size={20} />, title: 'Integrações', description: 'Escolha conectores do Task Hub. Nada é obrigatório.' },

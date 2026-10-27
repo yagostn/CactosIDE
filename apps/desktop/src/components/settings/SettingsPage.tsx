@@ -14,12 +14,12 @@ type SettingsPageProps = {
   initialCategory?: SettingsCategoryId;
   onBack: () => void;
   onOpenTaskHub: () => void;
-  onOpenAgentsRoom?: () => void;
+  onRunAgentLogin?: (agent: { id: string; name: string; path: string; args: readonly string[] }) => void;
   onOpenSshTerminal?: (connectionId: string) => void;
   onSshProjectCreated?: (project: Project) => void;
 };
 
-export function SettingsPage({ projectPath, dirtyFileCount, initialCategory = 'general', onBack, onOpenTaskHub, onOpenAgentsRoom, onOpenSshTerminal, onSshProjectCreated }: SettingsPageProps) {
+export function SettingsPage({ projectPath, dirtyFileCount, initialCategory = 'general', onBack, onOpenTaskHub, onRunAgentLogin, onOpenSshTerminal, onSshProjectCreated }: SettingsPageProps) {
   const [category, setCategory] = useState<SettingsCategoryId>(initialCategory);
   const [query, setQuery] = useState('');
   const [hostId, setHostId] = useState('local');
@@ -78,7 +78,7 @@ export function SettingsPage({ projectPath, dirtyFileCount, initialCategory = 'g
             <div className="cx-settings-host">
               <label htmlFor="settings-host" className="cx-label">Host</label>
               <select id="settings-host" className="cx-select cx-select--inline" value={hostId} onChange={(event) => setHostId(event.target.value)}>
-                <option value="local">Local</option>
+                <option value="local">Computador local</option>
                 {sshConnections.map((connection) => <option key={connection.id} value={connection.id}>SSH · {connection.name}</option>)}
               </select>
               <span className="cx-hint">Agentes detectados, autenticação Git e diagnósticos abaixo são deste host.</span>
@@ -113,7 +113,7 @@ export function SettingsPage({ projectPath, dirtyFileCount, initialCategory = 'g
                 <h1 className="cx-settings-title">{meta.title}</h1>
                 <p className="cx-settings-subtitle">{meta.description} <span className="cx-chip cx-chip--muted">{SCOPE_LABEL[meta.scope]}</span></p>
                 <div className="cx-settings-card">
-                  {CATEGORY_RENDERERS[category]({ preferences, update, reset: () => setPreferences(DEFAULTS), hostId, sshConnections, projectPath, dirtyFileCount, onOpenTaskHub, onOpenAgentsRoom, onOpenSshTerminal, onSshProjectCreated })}
+                  {CATEGORY_RENDERERS[category]({ preferences, update, reset: () => setPreferences(DEFAULTS), hostId, sshConnections, projectPath, dirtyFileCount, onOpenTaskHub, onRunAgentLogin, onOpenSshTerminal, onSshProjectCreated })}
                 </div>
               </>
             )}

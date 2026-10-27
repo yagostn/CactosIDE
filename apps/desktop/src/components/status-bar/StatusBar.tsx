@@ -7,7 +7,7 @@ import { branchState } from '../right-panel/git-model';
 import { AgentQuotaItem } from './AgentQuotaItem';
 import { HostIndicator } from './HostIndicator';
 import { StatusOverflow } from './StatusOverflow';
-import { fitItems } from './status-model';
+import { describeQuota, fitItems } from './status-model';
 import { useStatusPrefs } from './status-prefs';
 import { useAgentStatuses } from './use-agent-statuses';
 
@@ -64,7 +64,7 @@ export function StatusBar({ project, agentSessions, terminalCount, nodeCount, ed
       });
     if (prefs.agents)
       for (const status of statuses.filter((item) => item.installed || item.runningSessions > 0))
-        list.push({ id: `agent:${status.id}`, label: `${status.name} · cota indisponível`, node: <AgentQuotaItem status={status} checkedAt={checkedAt} loading={loading} onRefresh={() => void refresh()} /> });
+        list.push({ id: `agent:${status.id}`, label: `${status.name} · ${describeQuota(status).label}`, node: <AgentQuotaItem status={status} checkedAt={checkedAt} loading={loading} onRefresh={() => void refresh()} /> });
     if (prefs.alerts) {
       if (conflicts > 0)
         list.push({ id: 'alert:conflicts', label: `${conflicts} conflito(s) de merge`, onSelect: onOpenGit, node: <button type="button" className="cx-status-item cx-status-alert" onClick={onOpenGit} title="Há arquivos em conflito de merge"><AlertTriangle size={12} aria-hidden /> {conflicts} conflito{conflicts === 1 ? '' : 's'}</button> });

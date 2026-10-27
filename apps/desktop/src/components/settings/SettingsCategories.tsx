@@ -1,15 +1,14 @@
 import { useContext, useEffect, useState, type ReactNode } from 'react';
 import { Bell } from 'lucide-react';
-import type { AgentAdapterInfo, Project, SshConnection } from '@cactos-ide/shared-types';
+import type { Project, SshConnection } from '@cactos-ide/shared-types';
 import { CactosAuthContext } from '../AuthGate';
 import { SshPanel } from '../SshPanel';
 import { EmptyState } from '../shared/EmptyState';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
-import { AgentAvatar } from '../chat/AgentAvatar';
-import { Badge, SegmentedControl } from '../ui/Controls';
+import { SegmentedControl } from '../ui/Controls';
 import { cactosAuthConfigured } from '../../lib/auth-client';
 import { getAppUpdateInfo } from '../../lib/updater';
-import { getPlatformInfo, listDirectory, detectAgents, detectRemoteAgents, githubAuthStatus, isTauriRuntime, runtimeErrorMessage, type GitHubAuthStatus } from '../../lib/runtime';
+import { getPlatformInfo, listDirectory, githubAuthStatus, runtimeErrorMessage, type GitHubAuthStatus } from '../../lib/runtime';
 import { DEFAULT_WORKSPACE_OPTIONS, saveWorkspaceOptions } from '../../lib/workspace-options';
 import { desktopOs } from '../../lib/platform';
 import { AppearanceSettings, EnvironmentSettings, IntegrationsSettings, SelectRow, SwitchRow, UpdaterSettings, VscodeImportSettings } from './SettingsSections';
@@ -17,6 +16,7 @@ import type { Preferences } from './preferences';
 import { KeyboardShortcuts } from './KeyboardShortcuts';
 import { useStartupStore } from '../../startup/startup-store';
 import { TerminalThemeSettings } from './TerminalThemeSettings';
+import { AgentsCenter } from './AgentsCenter';
 import type { SettingsCategoryId } from './catalog';
 
 export type CategoryContext = {
@@ -29,7 +29,7 @@ export type CategoryContext = {
   projectPath: string | null;
   dirtyFileCount: number;
   onOpenTaskHub: () => void;
-  onOpenAgentsRoom?: () => void;
+  onRunAgentLogin?: (agent: { id: string; name: string; path: string; args: readonly string[] }) => void;
   onOpenSshTerminal?: (connectionId: string) => void;
   onSshProjectCreated?: (project: Project) => void;
 };
@@ -158,42 +158,15 @@ function ProjectsCategory() {
 }
 
 function AgentsCategory(ctx: CategoryContext) {
-  const [agents, setAgents] = useState<AgentAdapterInfo[] | null>(null);
-  const [error, setError] = useState('');
-  const path = hostProjectPath(ctx);
-  useEffect(() => {
-    let cancelled = false;
-    setAgents(null);
-    setError('');
-    if (!isTauriRuntime) { setAgents([]); return; }
-    const detect = ctx.hostId === 'local' ? detectAgents(path) : path ? detectRemoteAgents(path) : Promise.resolve([]);
-    void detect.then((list) => !cancelled && setAgents(list)).catch((caught) => { if (!cancelled) { setError(runtimeErrorMessage(caught, 'Não foi possível detectar os agentes neste host.')); setAgents([]); } });
-    return () => { cancelled = true; };
-  }, [ctx.hostId, path]);
   return (
-    <>
-    <Setting id="agent-sandbox"><AgentPermissionRow value={ctx.preferences.agentSandbox} onChange={(value) => ctx.update('agentSandbox', value)} /></Setting>
-    <Setting id="agents-detected">
-      {ctx.onOpenAgentsRoom && <div className="settings-setting-row"><div><div className="settings-setting-title">Sala de agentes</div><p className="settings-setting-description">Sessões, permissões, mensagens entre agentes e contexto compartilhado.</p></div><button type="button" className="settings-reset-button" onClick={ctx.onOpenAgentsRoom}>Abrir</button></div>}
-      {agents === null && <p className="cx-hint">Detectando agentes…</p>}
-      {error && <p role="alert" className="cx-form-error">{error}</p>}
-      {agents?.length === 0 && !error && <EmptyState title="Nenhum agente detectado" description={isTauriRuntime ? 'Instale Codex, Claude Code ou Gemini CLI neste host.' : 'A detecção exige a janela desktop.'} />}
-      {agents?.map((agent) => (
-        <div key={agent.id} className="settings-setting-row settings-agent-row">
-          <AgentAvatar agentId={agent.id} size={30} />
-          <div className="settings-agent-copy">
-            <div className="settings-setting-title">{agent.displayName} <Badge tone={agent.installed ? 'success' : 'neutral'}>{agent.installed ? 'Detectado' : 'Não instalado'}</Badge></div>
-            <p className="settings-setting-description">
-              CLI <code>{agent.executable}</code>{agent.version ? ` · ${agent.version}` : ''} · fornecedor {agent.provider} · {agent.executionContext === 'remote' ? 'host remoto' : 'este computador'}
-            </p>
-            <p className="settings-setting-description">
-              {agent.installed ? (agent.authenticationStatus === 'authenticated' ? 'Conta autenticada.' : agent.authenticationStatus === 'unauthenticated' ? 'CLI sem login: autentique-a no terminal.' : 'Autenticação não verificada pela Cactos; modelo e conexão são controlados pela própria CLI.') : `Não encontrado no PATH (${agent.executable}). Instale a CLI para habilitá-la.`}
-            </p>
-          </div>
-        </div>
-      ))}
+    <Setting id="agents-center">
+      <AgentsCenter
+        hostId={ctx.hostId}
+        sshConnections={ctx.sshConnections}
+        onRunAgentLogin={ctx.onRunAgentLogin}
+        advancedExtra={<div id="agent-sandbox" data-setting-id="agent-sandbox"><AgentPermissionRow value={ctx.preferences.agentSandbox} onChange={(value) => ctx.update('agentSandbox', value)} /></div>}
+      />
     </Setting>
-    </>
   );
 }
 
@@ -334,4 +307,3 @@ export const CATEGORY_RENDERERS: Record<SettingsCategoryId, (ctx: CategoryContex
   updates: ({ dirtyFileCount }) => <Setting id="updater"><UpdaterSettings dirtyFileCount={dirtyFileCount} /></Setting>,
   about: (ctx) => <AboutCategory {...ctx} />,
 };
-
