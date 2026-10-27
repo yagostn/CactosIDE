@@ -172,10 +172,10 @@ function AgentPermissionRow({ value, onChange }: { value: Preferences['agentSand
     <div className="settings-setting-row">
       <div>
         <div className="settings-setting-title">Permissão padrão das novas conversas</div>
-        <p className="settings-setting-description">Somente leitura: o agente consulta e sugere, sem alterar arquivos. Escrita no projeto: ele pode criar e modificar arquivos da pasta do projeto. Conversas já existentes mantêm a permissão com que foram criadas.</p>
+        <p className="settings-setting-description">Somente leitura: o agente consulta e sugere, sem alterar arquivos. Escrita no projeto: ele pode criar e modificar arquivos após você aprovar o início da sessão no chat. Conversas já existentes mantêm a permissão com que foram criadas.</p>
       </div>
       <SegmentedControl<Preferences['agentSandbox']> label="Permissão padrão" value={value} onChange={(next) => (next === 'workspace-write' ? setConfirming(true) : onChange('read-only'))} options={[{ id: 'read-only', label: 'Somente leitura' }, { id: 'workspace-write', label: 'Escrita no projeto' }]} />
-      <ConfirmDialog open={confirming} title="Permitir escrita no projeto?" description="Novas conversas poderão criar e modificar arquivos do projeto sem pedir permissão a cada alteração. Você pode voltar para somente leitura a qualquer momento aqui. Revise as mudanças no painel Git." confirmLabel="Permitir escrita" destructive onConfirm={() => { onChange('workspace-write'); setConfirming(false); }} onCancel={() => setConfirming(false)} />
+      <ConfirmDialog open={confirming} title="Permitir escrita no projeto?" description="Novas conversas poderão criar e modificar arquivos do projeto após sua aprovação no chat. Você pode voltar para somente leitura a qualquer momento aqui. Revise as mudanças no painel Git." confirmLabel="Permitir escrita" destructive onConfirm={() => { onChange('workspace-write'); setConfirming(false); }} onCancel={() => setConfirming(false)} />
     </div>
   );
 }

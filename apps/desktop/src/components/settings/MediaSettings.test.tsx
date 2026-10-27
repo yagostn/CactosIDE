@@ -22,6 +22,8 @@ import { MediaSettingsPanel } from './MediaSettings';
 
 const setup = () => render(<TooltipProvider><DialogHost /><MediaSettingsPanel /></TooltipProvider>);
 const stored = () => readMediaSettings();
+import { isMac } from '../../lib/platform';
+const mod = isMac ? { metaKey: true } : { ctrlKey: true };
 const wav = new Uint8Array([0x52, 0x49, 0x46, 0x46, 1, 2, 3, 4]);
 
 describe('Configurações → Voz e Mídia', () => {
@@ -65,7 +67,7 @@ describe('Configurações → Voz e Mídia', () => {
     fireEvent.click(screen.getByRole('switch', { name: 'Manter as gravações' }));
     fireEvent.click(screen.getByRole('switch', { name: 'Enviar automaticamente após transcrever' }));
     fireEvent.click(screen.getByRole('switch', { name: 'Usar o microfone' }));
-    expect(stored().voice).toEqual({ enabled: false, engine: 'local', language: 'en-US', deviceId: 'mic-b', autoSend: true, keepRecordings: true, pushToTalk: true });
+    expect(stored().voice).toEqual({ enabled: false, engine: 'local', language: 'en-US', deviceId: 'mic-b', autoSend: true, keepRecordings: true, pushToTalk: true, shortcut: 'Mod+Shift+M' });
     expect(JSON.parse(localStorage.getItem(MEDIA_SETTINGS_KEY) as string).voice.deviceId).toBe('mic-b');
     expect(screen.getByRole('button', { name: /Testar microfone/ })).toBeDisabled(); // microfone desligado
   });
@@ -203,5 +205,38 @@ describe('Configurações → Voz e Mídia', () => {
     mocks.capture.mockRejectedValueOnce(new Error('a captura falhou: permissão de gravação de tela negada'));
     fireEvent.click(screen.getByRole('button', { name: /Testar captura/ }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/permissão de gravação de tela negada/);
+  });
+
+  it('atalho para falar: captura as teclas, recusa reservados e permite restaurar ou remover', async () => {
+    setup();
+    const button = await screen.findByRole('button', { name: 'Atalho para falar' });
+    expect(button).toHaveTextContent(/M/);
+    fireEvent.click(button);
+    expect(button).toHaveTextContent('Pressione as teclas…');
+    expect(await screen.findByRole('button', { name: 'Atalho para falar' })).toBe(button);
+    fireEvent.keyDown(window, { code: 'ShiftLeft', key: 'Shift', shiftKey: true });
+    fireEvent.keyDown(window, { code: 'KeyA', key: 'A', shiftKey: true });
+    expect(await screen.findByRole('alert')).toHaveTextContent(/ao menos uma tecla modificadora/);
+    fireEvent.keyDown(window, { code: 'KeyV', key: 'v', ...mod });
+    expect(screen.getByRole('alert')).toHaveTextContent(/colar/);
+    expect(stored().voice.shortcut).toBe('Mod+Shift+M');
+    fireEvent.keyDown(window, { code: 'KeyJ', key: 'j', ...mod, altKey: true });
+    await waitFor(() => expect(stored().voice.shortcut).toMatch(/Alt\+J$/));
+    fireEvent.click(screen.getByRole('button', { name: 'Remover' }));
+    await waitFor(() => expect(stored().voice.shortcut).toBe(''));
+    expect(screen.getByRole('button', { name: 'Atalho para falar' })).toHaveTextContent('Sem atalho');
+    fireEvent.click(screen.getByRole('button', { name: 'Restaurar padrão' }));
+    await waitFor(() => expect(stored().voice.shortcut).toBe('Mod+Shift+M'));
+  });
+
+  it('Esc cancela a captura sem mudar o atalho; valor salvo inválido volta ao padrão', async () => {
+    localStorage.setItem('cactos-ide.media-settings.v1', JSON.stringify({ voice: { shortcut: 'lixo' } }));
+    expect(stored().voice.shortcut).toBe('Mod+Shift+M');
+    setup();
+    const button = await screen.findByRole('button', { name: 'Atalho para falar' });
+    fireEvent.click(button);
+    fireEvent.keyDown(window, { code: 'Escape', key: 'Escape' });
+    expect(button).not.toHaveTextContent('Pressione');
+    expect(stored().voice.shortcut).toBe('Mod+Shift+M');
   });
 });

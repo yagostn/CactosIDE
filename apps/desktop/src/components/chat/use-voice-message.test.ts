@@ -157,3 +157,16 @@ describe('mensagem de voz (grava → transcreve → texto para revisar)', () => 
     vi.unstubAllGlobals();
   });
 });
+
+import { speechErrorMessage } from './use-voice-capture';
+describe('mensagens de erro do ditado do WebView', () => {
+  it('cada código explica o que fazer e aponta o motor local', () => {
+    expect(speechErrorMessage('not-allowed')).toMatch(/Privacidade e Segurança → Microfone/);
+    expect(speechErrorMessage('service-not-allowed')).toMatch(/Ditado/);
+    expect(speechErrorMessage('network')).toMatch(/internet/);
+    expect(speechErrorMessage('no-speech')).toMatch(/Nenhuma fala/);
+    expect(speechErrorMessage('audio-capture')).toMatch(/microfone/);
+    expect(speechErrorMessage('xyz')).toMatch(/\(xyz\).*whisper\.cpp/);
+    expect(speechErrorMessage(undefined)).toMatch(/whisper\.cpp/);
+  });
+});

@@ -17,6 +17,27 @@ type SpeechRecognitionLike = {
 type SpeechRecognitionConstructor = new () => SpeechRecognitionLike;
 export const VOICE_CONSENT_KEY = 'cactos-ide.voice-consent.v1';
 
+/** Mensagem acionável para cada código de erro do reconhecimento de voz do WebView. */
+export function speechErrorMessage(code: string | undefined): string {
+  const local = 'Para não depender do sistema, configure o motor local (whisper.cpp) em Configurações → Voz e Mídia.';
+  switch (code) {
+    case 'not-allowed':
+      return `O sistema negou o microfone ou o reconhecimento de voz. Libere a Cactos IDE em Ajustes do Sistema → Privacidade e Segurança → Microfone (e Reconhecimento de Voz). ${local}`;
+    case 'service-not-allowed':
+      return `O reconhecimento de voz do sistema está desligado. No macOS ative em Ajustes do Sistema → Teclado → Ditado. ${local}`;
+    case 'network':
+      return `O reconhecimento de voz do sistema precisa de internet e não conseguiu conectar. ${local}`;
+    case 'no-speech':
+      return 'Nenhuma fala foi detectada. Fale mais perto do microfone e tente de novo.';
+    case 'audio-capture':
+      return 'Nenhum microfone foi encontrado ou ele está em uso por outro app. Confira o dispositivo em Configurações → Voz e Mídia.';
+    case 'language-not-supported':
+      return `O idioma não é suportado pelo reconhecimento do sistema. ${local}`;
+    default:
+      return `O reconhecimento de voz do WebView falhou${code ? ` (${code})` : ''}. ${local}`;
+  }
+}
+
 /** Captura de voz do composer (lógica preservada do Chat anterior): consentimento, SpeechRecognition ou aviso de indisponibilidade. */
 export function useVoiceCapture(prompt: string, setPrompt: (value: string) => void, setError: (message: string) => void) {
   const [isRecording, setIsRecording] = useState(false);
@@ -59,7 +80,7 @@ export function useVoiceCapture(prompt: string, setPrompt: (value: string) => vo
           }
           setPrompt([initialPrompt, finalSegments.filter(Boolean).join(' '), interim.trim()].filter(Boolean).join(' ').trim());
         };
-        recognition.onerror = () => { setIsRecording(false); speechRecognitionRef.current = null; setError('O motor de transcrição não conseguiu processar o áudio. Revise a permissão do microfone e tente novamente.'); };
+        recognition.onerror = (event) => { setIsRecording(false); speechRecognitionRef.current = null; setError(speechErrorMessage((event as Event & { error?: string }).error)); };
         recognition.onend = () => { setIsRecording(false); speechRecognitionRef.current = null; };
         speechRecognitionRef.current = recognition;
         recognition.start();

@@ -54,6 +54,25 @@ struct SpawnedTerminalPty {
     child: Box<dyn portable_pty::Child + Send + Sync>,
 }
 
+/// Ambiente do terminal embutido: cores completas para as CLIs de agente e nenhum rastro da sessão que abriu a Cactos.
+/// Sem isso, o app aberto de dentro de outro agente/terminal herdava `NO_COLOR`/`FORCE_COLOR` (CLIs em preto e branco)
+/// e marcadores como `CLAUDE_CODE_CHILD_SESSION` (o Claude Code desligava recursos achando que era uma sessão filha).
+fn apply_terminal_environment(command: &mut CommandBuilder) {
+    command.env("TERM", "xterm-256color");
+    command.env("COLORTERM", "truecolor");
+    for inherited in [
+        "NO_COLOR",
+        "FORCE_COLOR",
+        "CLICOLOR",
+        "CLAUDECODE",
+        "CLAUDE_CODE_CHILD_SESSION",
+        "CLAUDE_CODE_ENTRYPOINT",
+        "CLAUDE_CODE_SESSION_ID",
+    ] {
+        command.env_remove(inherited);
+    }
+}
+
 fn spawn_terminal_pty(
     program: &str,
     arguments: &[String],
@@ -72,6 +91,7 @@ fn spawn_terminal_pty(
     let mut command = CommandBuilder::new(program);
     command.cwd(cwd);
     command.args(arguments);
+    apply_terminal_environment(&mut command);
     let child = pair
         .slave
         .spawn_command(command)
@@ -14193,6 +14213,7 @@ pub fn run() {
             media::media_export,
             media::media_transcribe,
             media::media_detect_transcriber,
+            media::media_detect_model,
             media::media_agent_support,
             media::media_open_privacy_settings,
             media::media_usage,
@@ -14384,6 +14405,42 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn terminal_embutido_tem_cores_completas_e_nao_herda_marcadores_de_outra_sessao() {
+        let mut command = CommandBuilder::new("sh");
+        for (key, value) in [
+            ("NO_COLOR", "1"),
+            ("FORCE_COLOR", "0"),
+            ("CLAUDE_CODE_CHILD_SESSION", "1"),
+            ("CLAUDECODE", "1"),
+            ("TERM", "dumb"),
+            ("MINHA_VARIAVEL", "fica"),
+        ] {
+            command.env(key, value);
+        }
+        apply_terminal_environment(&mut command);
+        let get = |key: &str| {
+            command
+                .get_env(key)
+                .map(|v| v.to_string_lossy().into_owned())
+        };
+        assert_eq!(get("TERM").as_deref(), Some("xterm-256color"));
+        assert_eq!(get("COLORTERM").as_deref(), Some("truecolor"));
+        for removed in [
+            "NO_COLOR",
+            "FORCE_COLOR",
+            "CLAUDE_CODE_CHILD_SESSION",
+            "CLAUDECODE",
+        ] {
+            assert_eq!(get(removed), None, "{removed} não deve chegar ao terminal");
+        }
+        assert_eq!(
+            get("MINHA_VARIAVEL").as_deref(),
+            Some("fica"),
+            "o resto do ambiente do usuário é preservado"
+        );
+    }
+
     use super::*;
 
     #[test]

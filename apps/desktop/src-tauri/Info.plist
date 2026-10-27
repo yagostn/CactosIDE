@@ -4,5 +4,7 @@
 <dict>
   <key>NSMicrophoneUsageDescription</key>
   <string>A Cactos IDE usa o microfone só quando você grava uma mensagem de voz ou testa o microfone em Configurações. O áudio é transcrito no seu computador.</string>
+  <key>NSSpeechRecognitionUsageDescription</key>
+  <string>A Cactos IDE usa o reconhecimento de voz do sistema para transformar a sua fala em texto no chat e no terminal.</string>
 </dict>
 </plist>

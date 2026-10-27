@@ -3,11 +3,12 @@ import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { Camera, Loader2, Mic, Play, RefreshCw, ScanText, Trash2 } from 'lucide-react';
 import { listAudioInputs, microphonePermission, microphoneSupported, type AudioInput } from '../../lib/audio-capture';
 import {
-  agentMediaSupport, captureScreenshot, detectTranscriber, formatBytes, mediaClear, mediaDelete, mediaTranscribe, mediaUsage, openPrivacySettings, saveMediaBytes,
+  agentMediaSupport, captureScreenshot, detectTranscriber, detectTranscriberModel, formatBytes, mediaClear, mediaDelete, mediaTranscribe, mediaUsage, openPrivacySettings, saveMediaBytes,
   type AgentMediaSupport, type MediaFile, type MediaUsage,
 } from '../../lib/media';
 import { ALL_FORMATS, DEFAULT_MEDIA_SETTINGS, LANGUAGES, MAX_MB, writeMediaSettings, type CaptureMode, type ImageFormat, type MediaSettings, type VoiceEngine } from '../../lib/media-settings';
 import { agentDisplayName } from '../../lib/agent-meta';
+import { DEFAULT_VOICE_SHORTCUT, formatShortcut, reservedReason, shortcutFromEvent } from '../../lib/shortcut';
 import { isTauriRuntime, runtimeErrorMessage } from '../../lib/runtime';
 import { bytesToBase64 } from '../../lib/wav';
 import { useAudioRecorder } from '../chat/use-audio-recorder';
@@ -117,8 +118,13 @@ export function MediaSettingsPanel() {
 
   const detect = async () => {
     const found = await detectTranscriber().catch(() => null);
-    if (found) update((current) => ({ ...current, transcriber: { ...current.transcriber, executable: found } }));
-    setNotice({ ok: Boolean(found), text: found ? `Motor encontrado: ${found}` : 'Nenhum whisper-cli/whisper-cpp encontrado no PATH. Instale o whisper.cpp ou informe o caminho manualmente.' });
+    const model = await detectTranscriberModel().catch(() => null);
+    if (found || model) update((current) => ({ ...current, transcriber: { executable: found ?? current.transcriber.executable, model: model ?? current.transcriber.model } }));
+    setNotice({
+      ok: Boolean(found),
+      text: !found ? 'Nenhum whisper-cli/whisper-cpp encontrado no PATH. Instale o whisper.cpp (brew install whisper-cpp) ou informe o caminho manualmente.'
+        : model ? `Motor encontrado: ${found}. Modelo: ${model}` : `Motor encontrado: ${found}, mas nenhum modelo ggml-*.bin foi achado. Baixe um (ex.: ggml-base.bin) e use “Escolher modelo…”.`,
+    });
   };
 
   const pickModel = async () => {
@@ -159,12 +165,7 @@ export function MediaSettingsPanel() {
 
   return (
     <div className="ag-center mm-settings">
-      <header className="ag-head">
-        <div>
-          <h2>Voz e Mídia</h2>
-          <p>Microfone, transcrição, anexos de imagem e capturas de tela. Tudo fica no seu computador: áudio e imagens nunca vão para a nuvem pela Cactos, e só chegam a um agente quando você envia a mensagem.</p>
-        </div>
-      </header>
+      <p className="ag-muted mm-intro">Tudo fica no seu computador: áudio e imagens nunca vão para a nuvem pela Cactos, e só chegam a um agente quando você envia a mensagem.</p>
       {notice && <p role={notice.ok ? 'status' : 'alert'} className={notice.ok ? 'ag-muted' : 'cx-form-error'}>{notice.text}</p>}
 
       <section className="ag-section ed-first" aria-labelledby="mm-mic">
@@ -181,6 +182,7 @@ export function MediaSettingsPanel() {
             {settings.voice.deviceId && !devices.some((device) => device.deviceId === settings.voice.deviceId) && <option value={settings.voice.deviceId}>Dispositivo salvo (não encontrado)</option>}
           </Select><Button onClick={() => void refreshDevices()} aria-label="Atualizar dispositivos"><RefreshCw size={12} aria-hidden /></Button></div></div>
         <div className="mm-row"><div><strong>Falar segurando o botão</strong><span className="ag-muted">Grava apenas enquanto o botão do microfone estiver pressionado (push-to-talk).</span></div><Switch checked={settings.voice.pushToTalk} onChange={(pushToTalk) => update((c) => ({ ...c, voice: { ...c.voice, pushToTalk } }))} label="Falar segurando o botão" /></div>
+        <ShortcutRow value={settings.voice.shortcut} onChange={(shortcut) => update((c) => ({ ...c, voice: { ...c.voice, shortcut } }))} />
         <div className="mm-row"><div><strong>Testar o microfone</strong><span className="ag-muted">Grava 3 segundos, mostra o nível captado e toca de volta. Nada é salvo em disco.</span></div>
           <div className="mm-actions">
             <Button onClick={() => void testMic()} disabled={busy || !isTauriRuntime || !settings.voice.enabled}>{testing === 'mic' ? <Loader2 size={12} className="fr-spin" aria-hidden /> : <Mic size={12} aria-hidden />} Testar microfone</Button></div></div>
@@ -271,6 +273,44 @@ export function MediaSettingsPanel() {
         </ul>
       </section>
       <MediaPreviewDialog file={preview} onClose={() => setPreview(null)} />
+    </div>
+  );
+}
+
+/** Atalho para falar: clique, pressione as teclas desejadas. Vale no chat e no terminal (inclusive nos agentes CLI). */
+function ShortcutRow({ value, onChange }: { value: string; onChange: (shortcut: string) => void }) {
+  const [capturing, setCapturing] = useState(false);
+  const [problem, setProblem] = useState('');
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+  // Escuta na janela (fase de captura): no macOS clicar num botão não lhe dá o foco do teclado, e atalhos da IDE não podem roubar as teclas.
+  useEffect(() => {
+    if (!capturing) return;
+    const listener = (event: KeyboardEvent) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.key === 'Escape') { setCapturing(false); setProblem(''); return; }
+      const next = shortcutFromEvent(event);
+      if (!next) { if (!['Shift', 'Meta', 'Control', 'Alt'].includes(event.key)) setProblem('Use ao menos uma tecla modificadora (⌘/Ctrl, Alt) com uma letra, número ou tecla F.'); return; }
+      const reserved = reservedReason(next);
+      if (reserved) { setProblem(`Este atalho já serve para ${reserved}. Escolha outro.`); return; }
+      onChangeRef.current(next);
+      setCapturing(false);
+      setProblem('');
+    };
+    window.addEventListener('keydown', listener, true);
+    return () => window.removeEventListener('keydown', listener, true);
+  }, [capturing]);
+  return (
+    <div className="mm-row">
+      <div><strong>Atalho para falar</strong><span className="ag-muted">Funciona no chat e no terminal (inclusive dentro de agentes CLI como Claude Code e Codex). Com “Falar segurando o botão”, grava enquanto você segura as teclas; senão, aperta para começar e de novo para transcrever.</span>{problem && <span role="alert" className="cx-form-error">{problem}</span>}</div>
+      <div className="mm-actions">
+        <button type="button" className="cx-button mm-shortcut" aria-label="Atalho para falar" data-capturing={capturing || undefined} onClick={() => { setCapturing((current) => !current); setProblem(''); }}>
+          {capturing ? 'Pressione as teclas… (Esc cancela)' : value ? <kbd>{formatShortcut(value)}</kbd> : 'Sem atalho'}
+        </button>
+        <Button onClick={() => { onChange(DEFAULT_VOICE_SHORTCUT); setProblem(''); }} disabled={value === DEFAULT_VOICE_SHORTCUT}>Restaurar padrão</Button>
+        <Button onClick={() => { onChange(''); setProblem(''); }} disabled={!value}>Remover</Button>
+      </div>
     </div>
   );
 }

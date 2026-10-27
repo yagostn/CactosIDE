@@ -508,3 +508,21 @@ button:disabled { cursor: not-allowed; }
 .orch-options { max-width: 520px; }
 .orch-options label:not(.ck-switch) { display: grid; gap: 4px; }
 .orch-memory p { margin: 0; white-space: pre-wrap; }
+
+.mm-intro { margin: 0 0 4px; }
+.mm-actions select { min-width: 260px; }
+.mm-shortcut { min-width: 150px; justify-content: center; }
+.mm-shortcut[data-capturing] { border-color: var(--ds-accent); box-shadow: 0 0 0 2px color-mix(in oklab, var(--ds-accent) 25%, transparent); }
+.mm-shortcut kbd { font: inherit; letter-spacing: .04em; }
+.cx-terminal-voice { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-xs); color: var(--ds-accent); }
+.cx-terminal-voice .chat-voice-level { width: 48px; }
+
+/* Indicador flutuante de voz */
+.voice-hud { position: fixed; z-index: 9999; left: 50%; bottom: 56px; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 12px; padding: 10px 14px 10px 16px; border-radius: 999px; background: #1b1c1f; color: #f4f4f5; border: 1px solid rgb(255 255 255 / .1); box-shadow: 0 12px 40px rgb(0 0 0 / .45); font-size: 14px; }
+.voice-hud-dots { display: inline-flex; align-items: center; gap: 4px; height: 14px; }
+.voice-hud-dots i { width: 5px; height: 5px; border-radius: 50%; background: rgb(255 255 255 / .35); transition: transform 90ms ease, background 90ms ease; }
+.voice-hud-dots i[data-on] { background: #fff; transform: scale(1.35); }
+.voice-hud-clock { color: rgb(255 255 255 / .55); font-variant-numeric: tabular-nums; font-size: 12px; }
+.voice-hud-sep { width: 1px; height: 18px; background: rgb(255 255 255 / .14); }
+.voice-hud-stop, .voice-hud-cancel { display: inline-grid; place-items: center; width: 26px; height: 26px; border: 0; border-radius: 6px; background: rgb(255 255 255 / .12); color: inherit; cursor: pointer; }
+.voice-hud-stop:hover, .voice-hud-cancel:hover { background: rgb(255 255 255 / .22); }

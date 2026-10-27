@@ -1,4 +1,5 @@
 import { readJson, writeJson } from './safe-storage';
+import { DEFAULT_VOICE_SHORTCUT, parseShortcut } from './shortcut';
 
 export const MEDIA_SETTINGS_KEY = 'cactos-ide.media-settings.v1';
 
@@ -21,6 +22,8 @@ export type MediaSettings = {
     keepRecordings: boolean;
     /** Gravar apenas enquanto o botão do microfone estiver pressionado. */
     pushToTalk: boolean;
+    /** Atalho para gravar/parar (ou segurar, com push-to-talk) no chat e no terminal. "" = sem atalho. */
+    shortcut: string;
   };
   /** Motor local de transcrição (whisper.cpp): executável e modelo. Nada é enviado à rede. */
   transcriber: { executable: string; model: string };
@@ -49,7 +52,7 @@ export const LANGUAGES: Array<{ code: string; label: string }> = [
 export const MAX_MB = 50;
 
 export const DEFAULT_MEDIA_SETTINGS: MediaSettings = {
-  voice: { enabled: true, engine: 'auto', language: 'pt-BR', deviceId: '', autoSend: false, keepRecordings: false, pushToTalk: false },
+  voice: { enabled: true, engine: 'auto', language: 'pt-BR', deviceId: '', autoSend: false, keepRecordings: false, pushToTalk: false, shortcut: DEFAULT_VOICE_SHORTCUT },
   transcriber: { executable: '', model: '' },
   attachments: { storage: 'app', maxMb: 10, formats: ALL_FORMATS },
   screenshots: { defaultMode: 'region' },
@@ -80,6 +83,7 @@ export function normalizeMediaSettings(raw: unknown): MediaSettings {
       autoSend: bool(voice.autoSend, d.voice.autoSend),
       keepRecordings: bool(voice.keepRecordings, d.voice.keepRecordings),
       pushToTalk: bool(voice.pushToTalk, d.voice.pushToTalk),
+      shortcut: voice.shortcut === '' ? '' : typeof voice.shortcut === 'string' && parseShortcut(voice.shortcut) ? voice.shortcut : d.voice.shortcut,
     },
     transcriber: { executable: text(transcriber.executable, ''), model: text(transcriber.model, '') },
     attachments: { storage: oneOf(attachments.storage, ['app', 'project'] as const, d.attachments.storage), maxMb, formats: formats.length ? formats : d.attachments.formats },

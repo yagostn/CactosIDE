@@ -1042,7 +1042,7 @@ export async function checkAgentAuth(agentId: string): Promise<AgentAuthState> {
   return (await invoke<{ state: AgentAuthState }>('check_agent_auth', { agentId })).state;
 }
 
-export type AgentModel = { id: string; label: string; source: 'cli-cache' | 'catalog'; note: string | null };
+export type AgentModel = { id: string; label: string; source: 'cli-cache' | 'cli-list' | 'catalog'; note: string | null };
 export type AgentModelList = { agentId: string; models: AgentModel[]; sourceNote: string };
 
 /** Modelos selecionáveis do agente (cache da própria CLI quando existe; senão catálogo curado e rotulado). */

@@ -12,6 +12,10 @@ import { createLinkProvider } from './terminal-links';
 import { readTerminalPreferences, resolveTerminalTheme } from '../../lib/terminal-theme';
 import { terminalStatusTone } from '../../lib/terminal-status';
 import { TerminalToolbar } from './TerminalToolbar';
+import { TerminalMediaControls } from './TerminalMediaControls';
+import { useTerminalMedia } from './use-terminal-media';
+import { desktopOs } from '../../lib/platform';
+import { X } from 'lucide-react';
 
 export type TerminalViewProps = {
   project: Project | null;
@@ -65,6 +69,11 @@ export function TerminalView({ project, workspaceId = null, sshConnectionId = nu
   const remoteTerminal = Boolean(sshConnectionId || projectPath?.startsWith('ssh://'));
   const hasTarget = Boolean(projectPath || sshConnectionId);
 
+  const media = useTerminalMedia({ sessionRef, projectPath, remote: remoteTerminal, flavor: remoteTerminal || desktopOs !== 'windows' ? 'posix' : 'powershell' });
+  // O handler de teclas do xterm é criado uma vez: lê sempre a versão mais recente.
+  const mediaRef = useRef(media);
+  mediaRef.current = media;
+
   useEffect(() => { onSessionIdRef.current = onSessionId; onShellRef.current = onShell; onTerminalRef.current = onTerminal; }, [onSessionId, onShell, onTerminal]);
 
   useEffect(() => {
@@ -110,6 +119,8 @@ export function TerminalView({ project, workspaceId = null, sshConnectionId = nu
     // Copiar/colar no padrão de cada SO: ⌘C/⌘V no macOS, Ctrl+Shift+C/V nos demais.
     // Ctrl+C sem Shift continua enviando SIGINT ao processo.
     terminal.attachCustomKeyEventHandler((event) => {
+      // Atalho para falar (configurável em Voz e Mídia): consome o evento e não chega ao shell/agente.
+      if (mediaRef.current.onKey(event)) return false;
       if (event.type !== 'keydown') return true;
       const copy = isMac ? event.metaKey && event.key === 'c' : event.ctrlKey && event.shiftKey && event.key.toLowerCase() === 'c';
       const paste = isMac ? event.metaKey && event.key === 'v' : event.ctrlKey && event.shiftKey && event.key.toLowerCase() === 'v';
@@ -118,7 +129,8 @@ export function TerminalView({ project, workspaceId = null, sshConnectionId = nu
         return false;
       }
       if (paste) {
-        void navigator.clipboard?.readText().then((text) => text && terminal.paste(text));
+        // Imagem na área de transferência vira arquivo + caminho digitado; texto cola normalmente.
+        void mediaRef.current.pasteImage().then((handled) => (handled ? undefined : navigator.clipboard?.readText().then((text) => text && terminal.paste(text))));
         return false;
       }
       return true;
@@ -246,8 +258,15 @@ export function TerminalView({ project, workspaceId = null, sshConnectionId = nu
         onRestart={reconnect}
         onTerminate={terminate}
         onClear={() => terminalRef.current?.clear()}
+        actions={isTauriRuntime ? <TerminalMediaControls media={media} /> : null}
       />
       {banner}
+      {media.message && (
+        <div className="cx-terminal-banner" role={media.message.kind === 'error' ? 'alert' : 'status'}>
+          <span>{media.message.text}</span>
+          <button type="button" aria-label="Dispensar aviso" onClick={media.dismiss}><X size={12} aria-hidden /></button>
+        </div>
+      )}
       <div className="terminal-frame cx-terminal-frame" ref={containerRef} />
     </section>
   );

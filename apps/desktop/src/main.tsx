@@ -6,6 +6,7 @@ import { App } from './App';
 import { AuthGate } from './components/AuthGate';
 import { TooltipProvider } from './components/shared/Tooltip';
 import { DialogHost } from './components/shared/dialogs';
+import { VoiceHud } from './components/shared/VoiceHud';
 import { OnboardingGate } from './startup/OnboardingGate';
 import { StartupGate } from './startup/StartupGate';
 import { PersonalizationGate } from './startup/personalization/PersonalizationGate';
@@ -37,6 +38,7 @@ createRoot(document.getElementById('root')!).render(
       <ReactFlowProvider>
         <TooltipProvider>
           <DialogHost />
+          <VoiceHud />
           <StartupGate>
             <OnboardingGate>
               <AuthGate>

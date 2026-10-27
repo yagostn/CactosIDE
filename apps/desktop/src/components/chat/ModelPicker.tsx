@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Check, ChevronDown, Loader2 } from 'lucide-react';
 import { listAgentModels, runtimeErrorMessage, type AgentModelList } from '../../lib/runtime';
 import { Menu } from '../shared/Menu';
@@ -7,6 +7,8 @@ type Props = { projectId?: string | undefined; provider: string; value: string; 
 
 /** Cache por sessão do app: reabrir o menu mostra a lista na hora e só reatualiza em segundo plano. */
 const cache = new Map<string, AgentModelList>();
+const HEADLESS_WITH_MODEL = new Set(['copilot', 'cursor-agent', 'kiro-cli', 'antigravity', 'grok']);
+const validModelId = (id: string) => /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$/.test(id);
 
 /** Modelo do agente: o menu lista os modelos do agente escolhido. "Padrão" deixa a escolha com a CLI. */
 export function ModelPicker({ provider, value, onChange }: Props) {
@@ -34,6 +36,7 @@ export function ModelPicker({ provider, value, onChange }: Props) {
 function ModelMenu({ provider, value, onPick }: { provider: string; value: string; onPick: (model: string) => void }) {
   const [list, setList] = useState<AgentModelList | undefined>(() => cache.get(provider));
   const [error, setError] = useState('');
+  const [customId, setCustomId] = useState('');
 
   useEffect(() => {
     let cancelled = false;
@@ -43,6 +46,13 @@ function ModelMenu({ provider, value, onPick }: { provider: string; value: strin
       .catch((caught) => { if (!cancelled) setError(runtimeErrorMessage(caught, 'Não foi possível carregar os modelos.')); });
     return () => { cancelled = true; };
   }, [provider]);
+
+  const submitCustom = (event: FormEvent) => {
+    event.preventDefault();
+    const id = customId.trim();
+    if (validModelId(id)) onPick(id);
+  };
+  const showCustom = HEADLESS_WITH_MODEL.has(provider) || (list?.models.length === 0);
 
   return (
     <div className="chat-model-menu">
@@ -59,6 +69,14 @@ function ModelMenu({ provider, value, onPick }: { provider: string; value: strin
         </button>
       ))}
       {list && list.models.length === 0 && <p className="cx-menu-empty">{list.sourceNote}</p>}
+      {HEADLESS_WITH_MODEL.has(provider) && list && list.models.length > 0 && <p className="chat-model-note">{list.sourceNote}</p>}
+      {showCustom && (
+        <form className="chat-model-custom" onSubmit={submitCustom}>
+          <input aria-label="ID de outro modelo" value={customId} onChange={(event) => setCustomId(event.target.value)} placeholder="ID de outro modelo" spellCheck={false} autoComplete="off" />
+          <button type="submit" disabled={!validModelId(customId.trim())}>Usar</button>
+        </form>
+      )}
+      {showCustom && <p className="chat-model-note">Use um ID aceito pela CLI e pela sua conta. A escolha será validada ao enviar.</p>}
     </div>
   );
 }

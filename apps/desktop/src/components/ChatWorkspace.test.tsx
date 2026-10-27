@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   detectRemoteAgents: vi.fn(),
   listAgentSessions: vi.fn(),
   listAgentHistory: vi.fn(),
+  resolveApproval: vi.fn(),
   startAgentSession: vi.fn(),
   resumeAgentSession: vi.fn(),
   stopAgentSession: vi.fn(),
@@ -43,6 +44,7 @@ vi.mock('../lib/runtime', () => ({
   detectRemoteAgents: (...args: unknown[]) => mocks.detectRemoteAgents(...args),
   listAgentSessions: (...args: unknown[]) => mocks.listAgentSessions(...args),
   listAgentHistory: (...args: unknown[]) => mocks.listAgentHistory(...args),
+  resolveApproval: (...args: unknown[]) => mocks.resolveApproval(...args),
   parseAgentEvent: (payload: unknown) => payload,
   startAgentSession: (...args: unknown[]) => mocks.startAgentSession(...args),
   resumeAgentSession: (...args: unknown[]) => mocks.resumeAgentSession(...args),
@@ -83,7 +85,7 @@ describe('ChatWorkspace (sem backend)', () => {
   it('explica quando não existe motor de transcrição disponível (sem gravar nada)', async () => {
     const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
     renderChat();
-    fireEvent.click(screen.getByRole('button', { name: 'Gravar mensagem de voz' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Gravar mensagem de voz/ }));
     await waitFor(() => expect(screen.getByText(/Nenhum motor de transcrição disponível/)).toBeInTheDocument());
     expect(screen.getByText(/Configure um motor local \(whisper\.cpp\) em Configurações → Voz e Mídia/)).toBeInTheDocument();
     expect(confirmSpy).not.toHaveBeenCalled(); // nenhum consentimento é pedido para algo que não vai acontecer
@@ -113,6 +115,7 @@ describe('ChatWorkspace (com backend simulado)', () => {
     ck.auto.mockReset().mockResolvedValue({ created: false, checkpoint: null, warning: null });
     mocks.listAgentSessions.mockResolvedValue([]);
     mocks.listAgentHistory.mockResolvedValue([]);
+    mocks.resolveApproval.mockResolvedValue({});
     mocks.detectProgressive.mockImplementation(async (ids: string[], onResult: (p: unknown) => void) => { const paths: Record<string, string> = { claude: '/bin/claude', codex: '/bin/codex', gemini: '/bin/gemini', copilot: '/bin/copilot', 'cursor-agent': '/bin/cursor-agent' }; for (const id of ids) onResult({ agent: { id, name: id, path: paths[id] ?? null, version: paths[id] ? '1.0' : null, detected: Boolean(paths[id]), status: 'detected', compatibility: 'x' }, elapsedMs: 1, cached: false }); return { firstMs: 1, totalMs: 1 }; });
     mocks.checkAgentAuth.mockImplementation(async (id: string) => (id === 'codex' ? 'not-confirmed' : 'authenticated'));
     mocks.probeExecutable.mockResolvedValue({ found: false, path: null, executable: false, version: null, checkRan: false, checkError: null });
@@ -128,8 +131,7 @@ describe('ChatWorkspace (com backend simulado)', () => {
     expect(screen.queryByRole('button', { name: /^Codex$/ })).not.toBeInTheDocument();
     fireEvent.click(trigger);
     const menu = await screen.findByRole('menu', { name: 'Escolher agente' });
-    expect(within(menu).getByRole('menuitemradio', { name: /Gemini CLI/ })).toBeDisabled();
-    expect(within(menu).getByText(/Não instalado neste host/)).toBeInTheDocument();
+    expect(within(menu).queryByRole('menuitemradio', { name: /Gemini CLI/ })).not.toBeInTheDocument();
     await waitFor(() => expect(within(menu).getByText(/Sem login · faça login em Agentes/)).toBeInTheDocument());
     expect(within(menu).getByText(/● Logado/)).toBeInTheDocument();
     expect(within(menu).getByText(/Permissão: somente leitura/)).toBeInTheDocument();
@@ -146,13 +148,70 @@ describe('ChatWorkspace (com backend simulado)', () => {
     await waitFor(() => expect(mocks.startAgentSession).toHaveBeenCalledWith('/tmp/chat', 'claude', 'Explique o projeto', 'read-only', null, null));
   });
 
-  it('escrita no projeto só vale quando o usuário a configurou e fica sinalizada no cabeçalho', async () => {
+  it('escrita no projeto só vale quando o usuário a configurou, sem selo no cabeçalho', async () => {
     localStorage.setItem(PREFERENCES_STORAGE_KEY, JSON.stringify({ agentSandbox: 'workspace-write' }));
     renderChat();
-    expect(await screen.findByText('Escrita no projeto')).toBeInTheDocument();
+    expect(screen.queryByText('Escrita no projeto')).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Mensagem'), { target: { value: 'edite' } });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Enviar' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: 'Enviar' }));
     await waitFor(() => expect(mocks.startAgentSession).toHaveBeenCalledWith('/tmp/chat', 'claude', 'edite', 'workspace-write', null, null));
+  });
+
+  it('aprovação de escrita aparece no chat e só reenvia após aprovação explícita', async () => {
+    localStorage.setItem(PREFERENCES_STORAGE_KEY, JSON.stringify({ agentSandbox: 'workspace-write' }));
+    mocks.detectAgents.mockResolvedValue([adapter('codex', 'Codex', true)]);
+    const id = '04e96699-c93b-4a75-953f-21a571c903ec';
+    mocks.startAgentSession.mockRejectedValueOnce(`permissão negada: escrita exige aprovação; solicitação ${id} criada`);
+    renderChat({ initialProvider: 'codex' });
+    await screen.findByRole('button', { name: 'Agente: Codex' });
+    fireEvent.change(screen.getByLabelText('Mensagem'), { target: { value: 'edite o arquivo' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar' }));
+    expect(await screen.findByRole('button', { name: 'Aprovar e enviar' })).toBeInTheDocument();
+    expect(mocks.resolveApproval).not.toHaveBeenCalled();
+    expect(mocks.startAgentSession).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Aprovar e enviar' }));
+    await waitFor(() => expect(mocks.startAgentSession).toHaveBeenCalledWith('/tmp/chat', 'codex', 'edite o arquivo', 'workspace-write', id, null));
+    expect(mocks.resolveApproval).toHaveBeenCalledWith(id, 'approved');
+    expect(mocks.startAgentSession).toHaveBeenCalledTimes(2);
+    expect(ck.auto).toHaveBeenCalledTimes(1);
+  });
+
+  it('pedido de aprovação do backend vira o aviso de aprovação mesmo se a permissão local estiver como somente leitura', async () => {
+    const id = '57a02ada-3515-4ff8-9cdf-96071d247416';
+    mocks.startAgentSession.mockRejectedValueOnce(`permissão negada: escrita exige aprovação; solicitação ${id} criada`);
+    renderChat();
+    await screen.findByRole('button', { name: 'Agente: Claude Code' });
+    fireEvent.change(screen.getByLabelText('Mensagem'), { target: { value: 'edite' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar' }));
+    expect(await screen.findByRole('button', { name: 'Aprovar e enviar' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Tentar novamente/ })).not.toBeInTheDocument();
+  });
+
+  it('negar escrita não inicia o agente e devolve a mensagem ao compositor', async () => {
+    localStorage.setItem(PREFERENCES_STORAGE_KEY, JSON.stringify({ agentSandbox: 'workspace-write' }));
+    const id = '04e96699-c93b-4a75-953f-21a571c903ec';
+    mocks.startAgentSession.mockRejectedValueOnce(new Error(`escrita exige aprovação; solicitação ${id} criada`));
+    renderChat();
+    await screen.findByRole('button', { name: 'Agente: Claude Code' });
+    fireEvent.change(screen.getByLabelText('Mensagem'), { target: { value: 'não edite sem permissão' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Negar' }));
+    await waitFor(() => expect(mocks.resolveApproval).toHaveBeenCalledWith(id, 'denied'));
+    expect(mocks.startAgentSession).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText('Mensagem')).toHaveValue('não edite sem permissão');
+  });
+
+  it('não oferece aprovação para erro que não seja solicitação de escrita', async () => {
+    localStorage.setItem(PREFERENCES_STORAGE_KEY, JSON.stringify({ agentSandbox: 'workspace-write' }));
+    mocks.startAgentSession.mockRejectedValueOnce(new Error('Falha de autenticação'));
+    renderChat();
+    await screen.findByRole('button', { name: 'Agente: Claude Code' });
+    fireEvent.change(screen.getByLabelText('Mensagem'), { target: { value: 'edite' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Falha de autenticação/);
+    expect(screen.queryByRole('button', { name: 'Aprovar e enviar' })).not.toBeInTheDocument();
+    expect(mocks.resolveApproval).not.toHaveBeenCalled();
   });
 
   it('seleciona e passa o modelo escolhido para o CLI do agente', async () => {
@@ -182,6 +241,34 @@ describe('ChatWorkspace (com backend simulado)', () => {
     expect(within(menu).queryByLabelText('ID de outro modelo')).not.toBeInTheDocument();
     fireEvent.click(within(menu).getByRole('menuitemradio', { name: /GPT-6-Sol/ }));
     expect(await screen.findByRole('button', { name: 'Modelo: GPT-6-Sol' })).toBeInTheDocument();
+  });
+
+  it('Kiro mostra modelos da própria CLI e envia o modelo selecionado ao chat', async () => {
+    mocks.detectAgents.mockResolvedValue([adapter('codex', 'Codex', true)]);
+    mocks.listAgentModels.mockResolvedValue({ agentId: 'codex', sourceNote: 'Modelos listados pela CLI.', models: [{ id: 'claude-sonnet-5', label: 'Claude Sonnet 5', source: 'cli-list', note: null }] });
+    renderChat({ initialProvider: 'codex' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Modelo: padrão' }));
+    const menu = await screen.findByRole('menu', { name: 'Escolher modelo' });
+    fireEvent.click(await within(menu).findByRole('menuitemradio', { name: /Claude Sonnet 5/ }));
+    fireEvent.change(screen.getByLabelText('Mensagem'), { target: { value: 'Explique' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar' }));
+    await waitFor(() => expect(mocks.startAgentSession).toHaveBeenCalledWith('/tmp/chat', 'codex', 'Explique', 'read-only', null, 'claude-sonnet-5'));
+  });
+
+  it('permite informar ID válido quando a CLI não lista modelos, sem aceitar opções inseguras', async () => {
+    mocks.detectAgents.mockResolvedValue([adapter('codex', 'Codex', true)]);
+    mocks.listAgentModels.mockResolvedValue({ agentId: 'codex', sourceNote: 'A CLI não retornou modelos selecionáveis.', models: [] });
+    renderChat({ initialProvider: 'codex' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Modelo: padrão' }));
+    const menu = await screen.findByRole('menu', { name: 'Escolher modelo' });
+    expect(await within(menu).findByText('A CLI não retornou modelos selecionáveis.')).toBeInTheDocument();
+    const input = within(menu).getByRole('textbox', { name: 'ID de outro modelo' });
+    fireEvent.change(input, { target: { value: '--help' } });
+    expect(within(menu).getByRole('button', { name: 'Usar' })).toBeDisabled();
+    fireEvent.change(input, { target: { value: 'claude-sonnet-5' } });
+    fireEvent.click(within(menu).getByRole('button', { name: 'Usar' }));
+    expect(await screen.findByRole('button', { name: 'Modelo: claude-sonnet-5' })).toBeInTheDocument();
+    expect(localStorage.getItem('cactos-ide.chat-model.v1:project-chat:codex')).toBe('claude-sonnet-5');
   });
 
   it('cada resposta mostra o agente REAL da sessão, não o selecionado no momento', async () => {
@@ -223,7 +310,7 @@ describe('ChatWorkspace (com backend simulado)', () => {
   it('agente indisponível bloqueia o envio com explicação e sessão em execução mostra Parar', async () => {
     mocks.detectAgents.mockResolvedValue([adapter('claude', 'Claude Code', false)]);
     const view = renderChat();
-    expect(await screen.findByText('Claude Code não está instalado neste host')).toBeInTheDocument();
+    expect(await screen.findByText('Nenhum agente de conversa instalado neste host')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Mensagem'), { target: { value: 'x' } });
     expect(screen.getByRole('button', { name: 'Enviar' })).toBeDisabled();
     view.unmount();
@@ -327,90 +414,23 @@ describe('ChatWorkspace (com backend simulado)', () => {
     localStorage.removeItem('cactos-ide.agent-settings.v1');
   });
 
-  describe('todos os agentes instalados no seletor', () => {
-    it('lista Copilot e Cursor (sem adaptador de chat) numa seção própria e abre em terminal ao clicar', async () => {
-      const onOpenAgentTerminal = vi.fn(() => null);
-      renderChat({ onOpenAgentTerminal });
-      fireEvent.click(await screen.findByRole('button', { name: 'Agente: Claude Code' }));
-      const menu = await screen.findByRole('menu', { name: 'Escolher agente' });
-      expect(await within(menu).findByText(/Outros agentes · abrem em um terminal/)).toBeInTheDocument();
-      expect(within(menu).getByRole('menuitem', { name: /GitHub Copilot CLI/ })).toBeInTheDocument();
-      expect(within(menu).getByRole('menuitem', { name: /Cursor Agent CLI/ })).toBeInTheDocument();
-      expect(within(menu).queryByRole('menuitem', { name: /Kiro/ })).not.toBeInTheDocument(); // não instalado
-      fireEvent.click(within(menu).getByRole('menuitem', { name: /GitHub Copilot CLI/ }));
-      expect(onOpenAgentTerminal).toHaveBeenCalledWith({ id: 'copilot', name: 'GitHub Copilot CLI', path: '/bin/copilot' });
-      expect(screen.getByRole('button', { name: 'Agente: Claude Code' })).toBeInTheDocument(); // o chat continua no agente de chat
-    });
-
-    it('agentes personalizados instalados também aparecem; desativados não', async () => {
-      localStorage.setItem('cactos-ide.agent-settings.v1', JSON.stringify({ hosts: { local: { custom: [{ id: 'custom-aaaa1111', name: 'Minha IA', executable: 'minha-ia', args: '', icon: { kind: 'preset', value: 'bot' } }, { id: 'custom-bbbb2222', name: 'Desligada', executable: 'minha-ia', args: '', icon: { kind: 'preset', value: 'bot' } }], agents: { 'custom-bbbb2222': { enabled: false }, 'cursor-agent': { enabled: false } } } } }));
-      mocks.probeExecutable.mockResolvedValue({ found: true, path: '/opt/minha-ia', executable: true, version: null, checkRan: false, checkError: null });
-      renderChat({ onOpenAgentTerminal: vi.fn(() => null) });
-      fireEvent.click(await screen.findByRole('button', { name: 'Agente: Claude Code' }));
-      const menu = await screen.findByRole('menu', { name: 'Escolher agente' });
-      expect(await within(menu).findByRole('menuitem', { name: /Minha IA/ })).toBeInTheDocument();
-      expect(within(menu).queryByRole('menuitem', { name: /Desligada/ })).not.toBeInTheDocument();
-      expect(within(menu).queryByRole('menuitem', { name: /Cursor Agent CLI/ })).not.toBeInTheDocument();
-    });
-
-    it('erro ao abrir o terminal do agente aparece no chat', async () => {
-      renderChat({ onOpenAgentTerminal: vi.fn(() => 'Abra um projeto local para iniciar um agente em uma nova aba.') });
-      fireEvent.click(await screen.findByRole('button', { name: 'Agente: Claude Code' }));
-      fireEvent.click(await within(await screen.findByRole('menu', { name: 'Escolher agente' })).findByRole('menuitem', { name: /GitHub Copilot CLI/ }));
-      expect(await screen.findByRole('alert')).toHaveTextContent(/Abra um projeto local/);
-    });
-
-    it('sem a prop (ex.: fora das abas) não oferece a seção de terminal', async () => {
-      renderChat();
-      fireEvent.click(await screen.findByRole('button', { name: 'Agente: Claude Code' }));
-      const menu = await screen.findByRole('menu', { name: 'Escolher agente' });
-      expect(within(menu).queryByText(/Outros agentes/)).not.toBeInTheDocument();
-    });
+  it('lista somente adaptadores de conversa instalados e não mistura agentes de terminal', async () => {
+    localStorage.setItem('cactos-ide.agent-settings.v1', JSON.stringify({ hosts: { local: { agents: { 'cursor-agent': { enabled: false } } } } }));
+    mocks.detectAgents.mockResolvedValue([adapter('claude', 'Claude Code', true), adapter('copilot', 'GitHub Copilot CLI', true), adapter('cursor-agent', 'Cursor Agent CLI', true), adapter('kiro-cli', 'Kiro CLI', false), { ...adapter('terminal-only', 'Terminal', true), capabilities: [] }]);
+    renderChat();
+    fireEvent.click(await screen.findByRole('button', { name: 'Agente: Claude Code' }));
+    const menu = await screen.findByRole('menu', { name: 'Escolher agente' });
+    expect(within(menu).queryByRole('menuitemradio', { name: /GitHub Copilot CLI|Kiro CLI|Terminal|Cursor Agent CLI/ })).not.toBeInTheDocument();
+    expect(within(menu).queryByText(/Outros agentes/)).not.toBeInTheDocument();
   });
 
-  describe('agentes headless no chat (Copilot, Cursor, Kiro, Antigravity, Grok)', () => {
-    const headlessAdapters = () => [adapter('claude', 'Claude Code', true), adapter('copilot', 'GitHub Copilot CLI', true), adapter('grok', 'Grok CLI', true), adapter('kiro-cli', 'Kiro CLI', false)];
-
-    it('aparecem na lista principal do chat (não na seção de terminal) e iniciam sessão com o provider correto', async () => {
-      mocks.detectAgents.mockResolvedValue(headlessAdapters());
-      renderChat({ onOpenAgentTerminal: vi.fn(() => null) });
-      fireEvent.click(await screen.findByRole('button', { name: 'Agente: Claude Code' }));
-      const menu = await screen.findByRole('menu', { name: 'Escolher agente' });
-      expect(within(menu).getByRole('menuitemradio', { name: /GitHub Copilot CLI/ })).toBeEnabled();
-      expect(within(menu).getByRole('menuitemradio', { name: /Grok CLI/ })).toBeEnabled();
-      expect(within(menu).getByRole('menuitemradio', { name: /Kiro CLI/ })).toBeDisabled(); // não instalado
-      expect(within(menu).queryByRole('menuitem', { name: /GitHub Copilot CLI/ })).not.toBeInTheDocument();
-      fireEvent.click(within(menu).getByRole('menuitemradio', { name: /GitHub Copilot CLI/ }));
-      fireEvent.change(await screen.findByLabelText('Mensagem'), { target: { value: 'liste os arquivos' } });
-      fireEvent.keyDown(screen.getByLabelText('Mensagem'), { key: 'Enter' });
-      await waitFor(() => expect(mocks.startAgentSession).toHaveBeenCalledWith('/tmp/chat', 'copilot', 'liste os arquivos', 'read-only', null, null));
-    });
-
-    it('a resposta em texto simples (linhas) forma um único balão e a próxima mensagem retoma a conversa', async () => {
-      mocks.detectAgents.mockResolvedValue(headlessAdapters());
-      mocks.listAgentHistory.mockResolvedValue([]);
-      const headlessSession = { ...session('s-grok', 'grok', 'ended'), externalSessionId: null };
-      mocks.startAgentSession.mockResolvedValue({ ...headlessSession, status: 'running' });
-      mocks.listAgentSessions.mockResolvedValue([{ ...headlessSession, status: 'running' }]);
-      mocks.resumeAgentSession.mockResolvedValue({ ...headlessSession, status: 'running' });
-      renderChat();
-      fireEvent.click(await screen.findByRole('button', { name: 'Agente: Claude Code' }));
-      fireEvent.click(within(await screen.findByRole('menu', { name: 'Escolher agente' })).getByRole('menuitemradio', { name: /Grok CLI/ }));
-      fireEvent.change(await screen.findByLabelText('Mensagem'), { target: { value: 'oi' } });
-      fireEvent.keyDown(screen.getByLabelText('Mensagem'), { key: 'Enter' });
-      await waitFor(() => expect(mocks.startAgentSession).toHaveBeenCalled());
-      await waitFor(() => expect(mocks.listeners.has('agent-event')).toBe(true));
-      for (const text of ['Primeira linha', '', 'Segunda linha']) act(() => mocks.listeners.get('agent-event')!({ payload: { sessionId: 's-grok', eventType: 'raw', content: text } }));
-      const bubble = (await screen.findByText(/Primeira linha/)).closest('article') as HTMLElement;
-      expect(bubble.textContent).toContain('Segunda linha');
-      expect(document.querySelectorAll('.chat-msg--agent')).toHaveLength(1);
-      mocks.listAgentSessions.mockResolvedValue([{ ...headlessSession, status: 'ended' }]);
-      act(() => mocks.listeners.get('agent-session-exit')?.({ payload: {} }));
-      await waitFor(() => expect(screen.getByLabelText('Mensagem')).toBeEnabled());
-      fireEvent.change(screen.getByLabelText('Mensagem'), { target: { value: 'continue' } });
-      fireEvent.keyDown(screen.getByLabelText('Mensagem'), { key: 'Enter' });
-      await waitFor(() => expect(mocks.resumeAgentSession).toHaveBeenCalledWith('/tmp/chat', 's-grok', 'continue', 'read-only', null, null));
-    });
+  it('agentes headless de texto (Copilot, Cursor, Kiro, Antigravity, Grok) não aparecem no chat: só os de protocolo estruturado', async () => {
+    mocks.detectAgents.mockResolvedValue([adapter('claude', 'Claude Code', true), adapter('codex', 'Codex', true), adapter('copilot', 'GitHub Copilot CLI', true), adapter('grok', 'Grok CLI', true), adapter('kiro-cli', 'Kiro CLI', true)]);
+    renderChat();
+    fireEvent.click(await screen.findByRole('button', { name: 'Agente: Claude Code' }));
+    const menu = await screen.findByRole('menu', { name: 'Escolher agente' });
+    expect(within(menu).getByRole('menuitemradio', { name: /Codex/ })).toBeEnabled();
+    expect(within(menu).queryByRole('menuitemradio', { name: /GitHub Copilot CLI|Grok CLI|Kiro CLI/ })).not.toBeInTheDocument();
   });
 
   it('o seletor tem o botão "Ir para os agentes" que abre Configurações → Agentes', async () => {
@@ -434,7 +454,7 @@ describe('ChatWorkspace — imagens, colar, arrastar e captura de tela', () => {
     localStorage.clear();
     Object.values(mm).forEach((fn) => fn.mockReset());
     Object.values(mocks).forEach((value) => typeof value === 'function' && 'mockReset' in value && value.mockReset());
-    mocks.detectAgents.mockResolvedValue([adapter('claude', 'Claude Code', true), adapter('codex', 'Codex', true), adapter('grok', 'Grok CLI', true)]);
+    mocks.detectAgents.mockResolvedValue([adapter('claude', 'Claude Code', true), adapter('codex', 'Codex', true), adapter('gemini', 'Gemini CLI', true)]);
     ck.auto.mockReset().mockResolvedValue({ created: false, checkpoint: null, warning: null });
     mocks.listAgentSessions.mockResolvedValue([]);
     mocks.listAgentHistory.mockResolvedValue([]);
@@ -447,7 +467,7 @@ describe('ChatWorkspace — imagens, colar, arrastar e captura de tela', () => {
     mm.preview.mockResolvedValue('data:image/png;base64,AAAA');
     mm.del.mockResolvedValue(true);
     mm.pick.mockResolvedValue([]);
-    mm.support.mockResolvedValue([{ agentId: 'claude', image: 'prompt-path', note: '' }, { agentId: 'codex', image: 'flag', note: '' }, { agentId: 'grok', image: 'none', note: '' }]);
+    mm.support.mockResolvedValue([{ agentId: 'claude', image: 'prompt-path', note: '' }, { agentId: 'codex', image: 'flag', note: '' }, { agentId: 'gemini', image: 'none', note: '' }]);
   });
 
   const ready = async () => { renderChat(); await screen.findByRole('button', { name: 'Agente: Claude Code' }); await waitFor(() => expect(mm.support).toHaveBeenCalled()); return screen.getByLabelText('Mensagem'); };
@@ -538,11 +558,11 @@ describe('ChatWorkspace — imagens, colar, arrastar e captura de tela', () => {
     paste(box, [png('print.png')]);
     await screen.findByRole('button', { name: 'Visualizar print.png' });
     fireEvent.click(screen.getByRole('button', { name: 'Agente: Claude Code' }));
-    fireEvent.click(within(await screen.findByRole('menu', { name: 'Escolher agente' })).getByRole('menuitemradio', { name: /Grok CLI/ }));
+    fireEvent.click(within(await screen.findByRole('menu', { name: 'Escolher agente' })).getByRole('menuitemradio', { name: /Gemini CLI/ }));
     fireEvent.change(box, { target: { value: 'analise' } });
-    expect(await screen.findByText(/Grok CLI não aceita imagens: remova o anexo ou troque de agente/)).toBeInTheDocument();
+    expect(await screen.findByText(/Gemini CLI não aceita imagens: remova o anexo ou troque de agente/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Enviar' })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Agente: Grok CLI' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Agente: Gemini CLI' }));
     fireEvent.click(within(await screen.findByRole('menu', { name: 'Escolher agente' })).getByRole('menuitemradio', { name: /Codex/ }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Enviar' })).toBeEnabled());
     expect(screen.queryByText(/não aceita imagens/)).not.toBeInTheDocument();
@@ -576,7 +596,7 @@ describe('ChatWorkspace — imagens, colar, arrastar e captura de tela', () => {
 
   it('o botão de voz mostra o estado: gravar, e orienta quando falta motor', async () => {
     await ready();
-    const mic = screen.getByRole('button', { name: 'Gravar mensagem de voz' });
+    const mic = screen.getByRole('button', { name: /^Gravar mensagem de voz/ });
     expect(mic).toBeEnabled();
   });
 

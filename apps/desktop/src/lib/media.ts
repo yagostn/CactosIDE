@@ -36,6 +36,7 @@ export const mediaDelete = (path: string) => call<boolean>('media_delete', { pat
 export const mediaUsage = () => call<MediaUsage>('media_usage');
 export const mediaClear = () => call<number>('media_clear');
 export const mediaTranscribe = (path: string, language: string, executable: string, model: string) => call<string>('media_transcribe', { path, language, executable, model });
+export const detectTranscriberModel = () => (isTauriRuntime ? invoke<string | null>('media_detect_model') : Promise.resolve(null));
 export const detectTranscriber = () => (isTauriRuntime ? invoke<string | null>('media_detect_transcriber') : Promise.resolve(null));
 export const openPrivacySettings = (kind: 'microphone' | 'screen') => call<void>('media_open_privacy_settings', { kind });
 export const agentMediaSupport = () => (isTauriRuntime ? invoke<AgentMediaSupport[]>('media_agent_support') : Promise.resolve([] as AgentMediaSupport[]));

@@ -2,11 +2,13 @@ import { useCallback, useEffect, useLayoutEffect, useRef, type FormEvent, type R
 import { AudioLines, Camera, FileText, ImagePlus, Loader2, Mic, Monitor, Paperclip, Send, Square, SquareDashedMousePointer, X } from 'lucide-react';
 import { imagesFromTransfer, type MediaFile } from '../../lib/media';
 import type { CaptureMode } from '../../lib/media-settings';
+import { matchesShortcut, shortcutKeyCode, formatShortcut } from '../../lib/shortcut';
 import { IconButton } from '../shared/IconButton';
 import { Menu, MenuItem } from '../shared/Menu';
 import { MediaChip } from './MediaChip';
 import type { MediaNotice } from './use-media-attachments';
 import { useComposerDrop } from './use-composer-drop';
+import { useMediaSettings } from './use-media-settings';
 import type { VoiceState } from './use-voice-message';
 
 export type ChatAttachment = { path: string; content: string };
@@ -79,6 +81,22 @@ export function ChatComposer({ value, onChange, onSubmit, onStop, onAttach, voic
     event?.preventDefault();
     if (canSend) onSubmit();
   };
+  const mediaSettings = useMediaSettings();
+  const voiceShortcut = mediaSettings.voice.enabled ? mediaSettings.voice.shortcut : '';
+  /** Atalho para falar (configurável em Voz e Mídia) com o foco na caixa de mensagem. */
+  const onVoiceKey = (event: React.KeyboardEvent): boolean => {
+    if (!voiceShortcut) return false;
+    if (event.type === 'keyup') {
+      if (!voice.pushToTalk || event.nativeEvent.code !== shortcutKeyCode(voiceShortcut)) return false;
+      voice.onPressEnd();
+      return true;
+    }
+    if (!matchesShortcut(event.nativeEvent, voiceShortcut)) return false;
+    event.preventDefault();
+    if (event.repeat) return true;
+    if (voice.pushToTalk) voice.onPressStart(); else voice.onToggle();
+    return true;
+  };
   const recording = voice.state === 'recording';
   const transcribing = voice.state === 'transcribing';
   const starting = voice.state === 'starting';
@@ -116,7 +134,9 @@ export function ChatComposer({ value, onChange, onSubmit, onStop, onAttach, voic
           event.preventDefault();
           media.onPasteFiles(files);
         }}
+        onKeyUp={(event) => { onVoiceKey(event); }}
         onKeyDown={(event) => {
+          if (onVoiceKey(event)) return;
           if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
           const modified = event.metaKey || event.ctrlKey;
           if (enterSends ? !event.shiftKey : modified) { event.preventDefault(); submit(); }
@@ -158,7 +178,7 @@ export function ChatComposer({ value, onChange, onSubmit, onStop, onAttach, voic
         {transcribing && <span className="chat-voice-meter" role="status"><Loader2 size={13} className="fr-spin" aria-hidden /> Transcrevendo…</span>}
         {recording && !voice.pushToTalk && <button type="button" className="chat-voice-cancel" onClick={voice.onCancel} aria-label="Descartar gravação">Descartar</button>}
         <IconButton
-          label={recording ? (voice.pushToTalk ? 'Solte para transcrever' : 'Parar e transcrever') : transcribing ? 'Transcrevendo' : voice.pushToTalk ? 'Segure para falar' : 'Gravar mensagem de voz'}
+          label={recording ? (voice.pushToTalk ? 'Solte para transcrever' : 'Parar e transcrever') : transcribing ? 'Transcrevendo' : `${voice.pushToTalk ? 'Segure para falar' : 'Gravar mensagem de voz'}${voiceShortcut ? ` (${formatShortcut(voiceShortcut)})` : ''}`}
           size="sm"
           active={recording}
           disabled={transcribing || starting}

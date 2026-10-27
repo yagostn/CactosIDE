@@ -110,7 +110,6 @@ import { useRightPanelStore, type RightTab } from './stores/right-panel-store';
 import { buildAgentTab } from './components/layout/agent-menu-model';
 import { hostSettings, isEnabled, readAgentSettings } from './lib/agent-settings';
 import { desktopOs } from './lib/platform';
-import { openAgentTabNow } from './lib/open-agent-tab';
 import { selectProjectTabs, useWorkspaceTabs, type ToolKind, type WorkspaceTab } from './stores/workspace-tabs-store';
 import { readStoredPreferences } from './lib/preferences-storage';
 
@@ -1477,7 +1476,6 @@ function ChatTab({
         return Boolean(existing);
       }}
       onOpenSessionInNewTab={(session) => openNewChat(tab, session.id)}
-      onOpenAgentTerminal={(agent) => openAgentTabNow(agent, tab.cwd)}
       onOpenAgentSettings={onOpenAgentSettings}
     />
   );

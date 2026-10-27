@@ -405,6 +405,56 @@ pub(crate) fn detect_transcriber(exists: &dyn Fn(&str) -> bool) -> Option<String
     .map(String::from)
 }
 
+/// Procura um modelo `ggml-*.bin` nas pastas usuais. Prefere os maiores/mais precisos que ainda são leves:
+/// small > base > tiny > qualquer outro (ordem alfabética). Só aceita arquivos reais com tamanho plausível.
+pub(crate) fn detect_model(dirs: &[PathBuf]) -> Option<String> {
+    let rank = |name: &str| {
+        ["ggml-small", "ggml-base", "ggml-tiny"]
+            .iter()
+            .position(|prefix| name.starts_with(prefix))
+            .unwrap_or(3)
+    };
+    let mut found: Vec<(usize, String, PathBuf)> = Vec::new();
+    for dir in dirs {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let path = entry.path();
+            let plausible = std::fs::metadata(&path)
+                .map(|m| m.is_file() && m.len() > 10_000_000)
+                .unwrap_or(false);
+            if name.starts_with("ggml-") && name.ends_with(".bin") && plausible {
+                found.push((rank(&name), name, path));
+            }
+        }
+    }
+    found.sort();
+    found
+        .into_iter()
+        .next()
+        .map(|(_, _, path)| path.to_string_lossy().into_owned())
+}
+
+fn model_dirs() -> Vec<PathBuf> {
+    let Some(home) = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+    else {
+        return Vec::new();
+    };
+    vec![
+        home.join("Library/Application Support/Cactos IDE/models"),
+        home.join(".local/share/Cactos IDE/models"),
+        home.join(".cache/whisper.cpp"),
+        home.join(".cache/whisper"),
+        home.join("whisper.cpp/models"),
+        PathBuf::from("/opt/homebrew/share/whisper-cpp/models"),
+        PathBuf::from("/usr/local/share/whisper-cpp/models"),
+    ]
+}
+
 fn language_code(language: &str) -> String {
     let code = language
         .split(['-', '_'])
@@ -837,6 +887,12 @@ pub(crate) async fn media_delete(app: AppHandle, path: String) -> Result<bool, A
 #[tauri::command]
 pub(crate) fn media_detect_transcriber() -> Option<String> {
     detect_transcriber(&program_exists)
+}
+
+/// Modelo de transcrição já instalado no computador (nada é baixado).
+#[tauri::command]
+pub(crate) fn media_detect_model() -> Option<String> {
+    detect_model(&model_dirs())
 }
 
 #[tauri::command]
@@ -1331,6 +1387,33 @@ echo "segunda frase" "#,
             Some("whisper-cpp".into())
         );
         assert_eq!(detect_transcriber(&|_| false), None);
+        std::fs::remove_dir_all(d).ok();
+    }
+
+    #[test]
+    fn detecta_modelo_instalado_prefere_small_depois_base_e_ignora_arquivos_falsos() {
+        let d = dir("modelos");
+        let (a, b) = (d.join("a"), d.join("b"));
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        assert_eq!(
+            detect_model(&[a.clone(), b.clone(), d.join("nao-existe")]),
+            None
+        );
+        let big = vec![0u8; 11_000_000];
+        std::fs::write(a.join("ggml-tiny.bin"), &big).unwrap();
+        std::fs::write(a.join("ggml-base.en.bin"), vec![0u8; 100]).unwrap(); // pequeno demais: não é um modelo
+        std::fs::write(a.join("notas.bin"), &big).unwrap(); // nome fora do padrão
+        std::fs::create_dir_all(a.join("ggml-medium.bin")).unwrap(); // pasta, não arquivo
+        assert!(detect_model(std::slice::from_ref(&a))
+            .unwrap()
+            .ends_with("ggml-tiny.bin"));
+        std::fs::write(b.join("ggml-base.bin"), &big).unwrap();
+        assert!(detect_model(&[a.clone(), b.clone()])
+            .unwrap()
+            .ends_with("ggml-base.bin"));
+        std::fs::write(b.join("ggml-small.bin"), &big).unwrap();
+        assert!(detect_model(&[a, b]).unwrap().ends_with("ggml-small.bin"));
         std::fs::remove_dir_all(d).ok();
     }
 

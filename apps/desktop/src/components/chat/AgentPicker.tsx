@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Check, ChevronDown, Settings2, SquareTerminal } from 'lucide-react';
+import { Check, ChevronDown, Settings2 } from 'lucide-react';
 import type { AgentAdapterInfo } from '@cactos-ide/shared-types';
 import { agentDisplayName } from '../../lib/agent-meta';
 import { Menu } from '../shared/Menu';
@@ -19,9 +19,6 @@ type Props = {
   disabled?: boolean;
   hostLabel: string;
   sandboxLabel: string;
-  /** Outros agentes instalados (sem adaptador de chat): abrem em uma aba de terminal. */
-  terminalAgents?: Array<{ id: string; name: string; path: string; detail?: string }>;
-  onOpenTerminalAgent?: (agent: { id: string; name: string; path: string }) => void;
   /** Estado de login por agente (comando oficial de status). */
   authById?: Record<string, AgentAuthView>;
   /** Abre Configurações → Agentes (login, permissões, catálogo). */
@@ -33,8 +30,8 @@ function AgentAuthTag({ agentId, view }: { agentId: string; view: AgentAuthView 
   return <span className="chat-agent-auth" data-tone={label.tone}>{label.tone === 'warn' ? '⚠ ' : label.tone === 'ok' ? '● ' : ''}{label.text}{label.tone === 'warn' ? ' · faça login em Agentes' : ''}</span>;
 }
 
-/** Seletor único de agente: lista todos os adapters reais, mas só permite escolher os instalados. */
-export function AgentPicker({ adapters, selected, onSelect, disabled, hostLabel, sandboxLabel, terminalAgents = [], onOpenTerminalAgent, authById = {}, onOpenAgents }: Props) {
+/** Seletor do chat: recebe somente adaptadores de conversa instalados. */
+export function AgentPicker({ adapters, selected, onSelect, disabled, hostLabel, sandboxLabel, authById = {}, onOpenAgents }: Props) {
   const [query, setQuery] = useState('');
   const shown = useMemo(() => {
     const term = query.trim().toLowerCase();
@@ -66,19 +63,7 @@ export function AgentPicker({ adapters, selected, onSelect, disabled, hostLabel,
               {agent.id === selected && <Check size={14} aria-hidden />}
             </button>
           ))}
-          {onOpenTerminalAgent && terminalAgents.length > 0 && (
-            <>
-              <div className="chat-agent-section">Outros agentes · abrem em um terminal</div>
-              {terminalAgents.map((agent) => (
-                <button key={agent.id} type="button" role="menuitem" className="chat-agent-option" onClick={() => { onOpenTerminalAgent(agent); close(); }}>
-                  <AgentAvatar agentId={agent.id} size={24} />
-                  <span className="chat-agent-copy"><strong>{agent.name}</strong><small>{agent.detail ?? 'Instalado'} · abre numa nova aba de terminal</small></span>
-                  <SquareTerminal size={14} aria-hidden />
-                </button>
-              ))}
-            </>
-          )}
-          {shown.length === 0 && terminalAgents.length === 0 && <p className="cx-menu-empty">{adapters.length === 0 ? 'Nenhum agente suportado foi detectado.' : 'Nada encontrado.'}</p>}
+          {shown.length === 0 && <p className="cx-menu-empty">{adapters.length === 0 ? 'Nenhum agente de conversa instalado foi detectado.' : 'Nada encontrado.'}</p>}
           {onOpenAgents && <button type="button" role="menuitem" className="chat-agent-manage" onClick={() => { onOpenAgents(); close(); }}><Settings2 size={14} aria-hidden /> Ir para os agentes</button>}
           <p className="chat-agent-foot">Host: {hostLabel} · Permissão: {sandboxLabel}. Altere em Configurações › Agentes.</p>
         </div>
