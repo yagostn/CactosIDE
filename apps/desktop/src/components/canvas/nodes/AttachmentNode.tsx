@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react';
 import type { NodeProps } from '@xyflow/react';
-import { Copy, FileQuestion, FileText, FolderSearch, Paperclip } from 'lucide-react';
+import { Bot, Copy, FileQuestion, FileText, FolderSearch, Paperclip, Save } from 'lucide-react';
+import { saveMediaAs } from '../../../lib/media';
 import { runtimeErrorMessage } from '../../../lib/runtime';
+import { askConfirm } from '../../shared/dialogs';
+import { useCanvasActions } from '../CanvasContext';
 import { MenuItem } from '../../shared/Menu';
 import { CanvasNodeFrame } from '../CanvasNodeFrame';
 import { parseComments } from '../NodeComments';
@@ -19,6 +22,7 @@ export function AttachmentNode({ id, data, selected }: NodeProps) {
   const [preview, setPreview] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const actions = useCanvasActions();
 
   useEffect(() => {
     let cancelled = false;
@@ -46,6 +50,27 @@ export function AttachmentNode({ id, data, selected }: NodeProps) {
     try { await revealAttachment(path); } catch (caught) { setError(runtimeErrorMessage(caught, 'Não foi possível mostrar o arquivo.')); }
   };
 
+  /** Digita o caminho no terminal do agente (ele mesmo lê o arquivo); o usuário confere e aperta Enter lá. */
+  const sendToAgent = async (nodeId: string, title: string) => {
+    setError(null);
+    try {
+      const sent = await actions.typeIntoNode(nodeId, `${path} `);
+      setMessage(sent ? `Caminho digitado no terminal de “${title}”. Complete a mensagem e aperte Enter lá.` : `“${title}” não está em execução.`);
+    } catch (caught) {
+      setError(runtimeErrorMessage(caught, 'Não foi possível enviar o caminho ao agente.'));
+    }
+  };
+  const saveCopy = async () => {
+    if (!info) return;
+    setError(null);
+    try {
+      const destination = await saveMediaAs({ path, name: info.name, mime: info.mime, kind: 'image', size: info.size }, () => askConfirm({ title: 'Substituir o arquivo existente?', description: 'Já existe um arquivo com esse nome no destino escolhido.', confirmLabel: 'Substituir', destructive: true }));
+      if (destination) setMessage(`Cópia salva em ${destination}`);
+    } catch (caught) {
+      setError(runtimeErrorMessage(caught, 'Não foi possível salvar a cópia.'));
+    }
+  };
+
   return (
     <CanvasNodeFrame
       id={id}
@@ -59,6 +84,10 @@ export function AttachmentNode({ id, data, selected }: NodeProps) {
         <>
           <MenuItem icon={<Copy size={14} />} onSelect={() => { close(); void copyPath(); }}>Copiar caminho</MenuItem>
           <MenuItem icon={<FolderSearch size={14} />} disabled={!info?.exists} onSelect={() => { close(); void reveal(); }}>Mostrar no gerenciador de arquivos</MenuItem>
+          {info?.isImage && <MenuItem icon={<Save size={14} />} disabled={!info.exists} onSelect={() => { close(); void saveCopy(); }}>Salvar cópia…</MenuItem>}
+          {actions.agentNodes.map((agent) => (
+            <MenuItem key={agent.id} icon={<Bot size={14} />} disabled={!info?.exists || !agent.sessionId} title={agent.sessionId ? undefined : 'O agente não está em execução'} onSelect={() => { close(); void sendToAgent(agent.id, agent.title); }}>Enviar caminho a {agent.title}</MenuItem>
+          ))}
         </>
       )}
     >

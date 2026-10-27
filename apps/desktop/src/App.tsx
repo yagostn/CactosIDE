@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { relaunch } from '@tauri-apps/plugin-process';
 import {
@@ -62,6 +62,7 @@ import { CanvasIcon } from './components/shared/CanvasIcon';
 import { SETTINGS_CATEGORIES, type SettingsCategoryId } from './components/settings/catalog';
 import { ConfirmDialog } from './components/shared/ConfirmDialog';
 import { SettingsLoadBoundary } from './components/settings/SettingsLoadBoundary';
+import { SettingsPage } from './components/settings/SettingsPage';
 import { IconButton } from './components/shared/IconButton';
 import { Modal } from './components/shared/Modal';
 import { TerminalTab } from './components/terminal/TerminalTab';
@@ -113,9 +114,6 @@ import { openAgentTabNow } from './lib/open-agent-tab';
 import { selectProjectTabs, useWorkspaceTabs, type ToolKind, type WorkspaceTab } from './stores/workspace-tabs-store';
 import { readStoredPreferences } from './lib/preferences-storage';
 
-const createSettingsPage = () =>
-  lazy(() => import('./components/settings/SettingsPage').then((module) => ({ default: module.SettingsPage })));
-
 type CanvasPreferences = { snapToGrid: boolean; minimap: boolean };
 type ChatLaunchIntent = { provider: 'codex' | 'claude' | 'gemini'; prompt: string };
 type ConfirmRequest = {
@@ -157,7 +155,6 @@ const SETTINGS_SHORTCUT_CATEGORIES: Record<string, SettingsCategoryId> = {
 export function App() {
   const [view, setView] = useState<'workspace' | 'settings'>('workspace');
   const [settingsCategory, setSettingsCategory] = useState<SettingsCategoryId>('general');
-  const [SettingsPageView, setSettingsPageView] = useState(createSettingsPage);
   const [settingsLoadAttempt, setSettingsLoadAttempt] = useState(0);
   const [canvasCounts, setCanvasCounts] = useState({ nodes: 0, edges: 0 });
   const [commandOpen, setCommandOpen] = useState(false);
@@ -676,7 +673,6 @@ export function App() {
   }, []);
 
   const retrySettingsLoad = useCallback(() => {
-    setSettingsPageView(() => createSettingsPage());
     setSettingsLoadAttempt((attempt) => attempt + 1);
   }, []);
 
@@ -1044,6 +1040,7 @@ export function App() {
           project={projectOf(tab)}
           workspace={activeWorkspace}
           intent={chatIntents[tab.id]}
+          onOpenAgentSettings={() => openSettings('agents')}
         />
       );
     if (tab.kind === 'file' && tab.path) {
@@ -1284,40 +1281,38 @@ export function App() {
           onRetry={retrySettingsLoad}
           onBack={() => setView('workspace')}
         >
-          <Suspense fallback={<div className="cx-settings-loading" role="status">Carregando configurações…</div>}>
-            <SettingsPageView
-              projectPath={activeProject?.path ?? null}
-              dirtyFileCount={dirtyFileCount}
-              initialCategory={settingsCategory}
-              onBack={() => setView('workspace')}
-              onOpenTaskHub={() => {
-                setView('workspace');
-                openTool('tasks');
-              }}
-              onOpenAgent={(agent) => {
-                setView('workspace');
-                openAgentTab(agent);
-              }}
-              onRunAgentLogin={(agent) => {
-                const { activeProject: project, activeWorkspace: workspace } = useIdeStore.getState();
-                if (!project || project.path.startsWith('ssh://')) {
-                  setNotice('Abra um projeto local para autenticar o agente em um terminal.');
-                  return;
-                }
-                setView('workspace');
-                // Login interativo pelo PTY (fluxo oficial da CLI, que abre o navegador quando precisa).
-                useWorkspaceTabs.getState().open({ kind: 'terminal', projectId: project.id, workspaceId: workspace?.id ?? null, title: `Login · ${agent.name}`, cwd: null, sshConnectionId: null, sessionId: null, agentId: agent.id, agentExecutable: agent.path, agentArgs: [...agent.args], launch: true });
-              }}
-              onOpenSshTerminal={(connectionId) => {
-                setView('workspace');
-                openSshTerminal(connectionId);
-              }}
-              onSshProjectCreated={(project) => {
-                setView('workspace');
-                void handleProjectAdded(project);
-              }}
-            />
-          </Suspense>
+          <SettingsPage
+            projectPath={activeProject?.path ?? null}
+            dirtyFileCount={dirtyFileCount}
+            initialCategory={settingsCategory}
+            onBack={() => setView('workspace')}
+            onOpenTaskHub={() => {
+              setView('workspace');
+              openTool('tasks');
+            }}
+            onOpenAgent={(agent) => {
+              setView('workspace');
+              openAgentTab(agent);
+            }}
+            onRunAgentLogin={(agent) => {
+              const { activeProject: project, activeWorkspace: workspace } = useIdeStore.getState();
+              if (!project || project.path.startsWith('ssh://')) {
+                setNotice('Abra um projeto local para autenticar o agente em um terminal.');
+                return;
+              }
+              setView('workspace');
+              // Login interativo pelo PTY (fluxo oficial da CLI, que abre o navegador quando precisa).
+              useWorkspaceTabs.getState().open({ kind: 'terminal', projectId: project.id, workspaceId: workspace?.id ?? null, title: `Login · ${agent.name}`, cwd: null, sshConnectionId: null, sessionId: null, agentId: agent.id, agentExecutable: agent.path, agentArgs: [...agent.args], launch: true });
+            }}
+            onOpenSshTerminal={(connectionId) => {
+              setView('workspace');
+              openSshTerminal(connectionId);
+            }}
+            onSshProjectCreated={(project) => {
+              setView('workspace');
+              void handleProjectAdded(project);
+            }}
+          />
         </SettingsLoadBoundary>
       )}
 
@@ -1453,11 +1448,13 @@ function ChatTab({
   project,
   workspace,
   intent,
+  onOpenAgentSettings,
 }: {
   tab: WorkspaceTab;
   project: Project | null;
   workspace: Workspace | null;
   intent?: ChatLaunchIntent;
+  onOpenAgentSettings: () => void;
 }) {
   const effectiveProject = useMemo(
     () => (project && tab.cwd ? { ...project, path: tab.cwd } : project),
@@ -1481,6 +1478,7 @@ function ChatTab({
       }}
       onOpenSessionInNewTab={(session) => openNewChat(tab, session.id)}
       onOpenAgentTerminal={(agent) => openAgentTabNow(agent, tab.cwd)}
+      onOpenAgentSettings={onOpenAgentSettings}
     />
   );
 }

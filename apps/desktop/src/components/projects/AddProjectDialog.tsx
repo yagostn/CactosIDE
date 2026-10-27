@@ -7,8 +7,9 @@ import { joinPath, repoNameFromUrl, validateAbsolutePath, validateGitUrl, valida
 import { desktopOs } from '../../lib/platform';
 import { Modal } from '../shared/Modal';
 import { Button } from '../ui/Button';
+import { RemoteFolderBrowser } from './RemoteFolderBrowser';
 
-type Mode = 'menu' | 'remote-folder' | 'clone' | 'create';
+type Mode = 'menu' | 'remote-folder' | 'remote-browser' | 'clone' | 'create';
 
 type AddProjectDialogProps = {
   open: boolean;
@@ -111,21 +112,26 @@ export function AddProjectDialog({ open, onOpenChange, initialMode = 'menu', onP
     void run(() => createProject(fields.name.trim(), joinPath(fields.parent, fields.name)), 'Não foi possível criar o projeto.');
   };
 
-  const title = mode === 'menu' ? 'Adicionar um projeto' : mode === 'clone' ? 'Clonar de URL' : mode === 'create' ? 'Criar novo projeto' : 'Abrir pasta remota';
+  const title = mode === 'menu' ? 'Adicionar um projeto' : mode === 'clone' ? 'Clonar de URL' : mode === 'create' ? 'Criar novo projeto' : mode === 'remote-browser' ? 'Navegar pelas pastas do host' : 'Abrir pasta remota';
   const set = (key: keyof typeof fields) => (value: string) => setFields((current) => ({ ...current, [key]: value }));
 
   return (
-    <Modal open={open} onOpenChange={(next) => !busy && onOpenChange(next)} title={title} width={560}>
+    <Modal open={open} onOpenChange={(next) => !busy && onOpenChange(next)} title={title} width={mode === 'remote-browser' ? 700 : 560}>
       <div className="cx-form-row">
         <label htmlFor="add-project-host" className="cx-label">Host</label>
-        <select id="add-project-host" className="cx-select" value={hostId} disabled={busy} onChange={(event) => { setHostId(event.target.value); setError(null); }}>
+        <select id="add-project-host" className="cx-select" value={hostId} disabled={busy} onChange={(event) => {
+          if (event.target.value !== hostId) setFields((current) => ({ ...current, remotePath: '' }));
+          setHostId(event.target.value);
+          if (event.target.value === 'local' && mode === 'remote-browser') setMode('menu');
+          setError(null);
+        }}>
           <option value="local">{LOCAL_LABEL}</option>
           {connections.map((connection) => (
             <option key={connection.id} value={connection.id}>SSH · {connection.name} ({connection.host})</option>
           ))}
         </select>
         {mode !== 'menu' && (
-          <Button variant="ghost" disabled={busy} icon={<ArrowLeft size={14} aria-hidden />} onClick={() => { setMode('menu'); setError(null); }}>
+          <Button variant="ghost" disabled={busy} icon={<ArrowLeft size={14} aria-hidden />} onClick={() => { setMode(mode === 'remote-browser' ? 'remote-folder' : 'menu'); setError(null); }}>
             Voltar
           </Button>
         )}
@@ -137,7 +143,7 @@ export function AddProjectDialog({ open, onOpenChange, initialMode = 'menu', onP
             <span className="cx-option-icon">{busy ? <Loader2 className="cx-spin" size={18} /> : <FolderOpen size={18} />}</span>
             <span className="cx-option-copy">
               <strong>Navegar pela pasta</strong>
-              <small>{remote ? 'Informar o caminho absoluto de um diretório existente no host' : 'Projeto local, repositório Git ou pasta com vários repositórios'}</small>
+              <small>{remote ? 'Procurar uma pasta existente no host ou informar o caminho absoluto' : 'Projeto local, repositório Git ou pasta com vários repositórios'}</small>
             </span>
             <kbd><CornerDownLeft size={13} aria-hidden /></kbd>
           </button>
@@ -158,10 +164,26 @@ export function AddProjectDialog({ open, onOpenChange, initialMode = 'menu', onP
       {mode === 'remote-folder' && (
         <form className="cx-form" onSubmit={submitRemoteFolder} noValidate>
           <p className="cx-hint">O host precisa estar acessível sem senha (BatchMode). A Cactos valida o diretório com <code>test -d</code> antes de registrar o projeto.</p>
-          <Field label="Caminho absoluto no host" value={fields.remotePath} onChange={set('remotePath')} placeholder="/srv/meu-app" autoFocus mono />
+          <div className="cx-field">
+            <label htmlFor="add-project-remote-path" className="cx-label">Caminho absoluto no host</label>
+            <div className="cx-input-group">
+              <input id="add-project-remote-path" className="cx-input cx-mono" value={fields.remotePath} onChange={(event) => set('remotePath')(event.target.value)} placeholder="/srv/meu-app" autoFocus spellCheck={false} />
+              <Button disabled={busy || !remote} icon={<FolderOpen size={14} aria-hidden />} onClick={() => { setMode('remote-browser'); setError(null); }}>Procurar</Button>
+            </div>
+          </div>
           <Field label="Nome do projeto (opcional)" value={fields.name} onChange={set('name')} placeholder={fields.remotePath ? basename(fields.remotePath) : 'meu-app'} />
           <FormFooter busy={busy} submitLabel="Abrir projeto remoto" onCancel={() => onOpenChange(false)} />
         </form>
+      )}
+
+      {mode === 'remote-browser' && remote && (
+        <RemoteFolderBrowser
+          key={hostId}
+          connectionId={hostId}
+          initialPath={fields.remotePath}
+          onBack={() => setMode('remote-folder')}
+          onSelect={(path) => { setFields((current) => ({ ...current, remotePath: path })); setMode('remote-folder'); setError(null); }}
+        />
       )}
 
       {mode === 'clone' && (

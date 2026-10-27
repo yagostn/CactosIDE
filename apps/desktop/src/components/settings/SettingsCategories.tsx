@@ -15,6 +15,8 @@ import { KeyboardShortcuts } from './KeyboardShortcuts';
 import { useStartupStore } from '../../startup/startup-store';
 import { TerminalThemeSettings } from './TerminalThemeSettings';
 import { AccountsCenter } from './AccountsCenter';
+import { McpHub } from './McpHub';
+import { MediaSettingsPanel } from './MediaSettings';
 import { AgentsCenter } from './AgentsCenter';
 import { EditorSettings } from './EditorSettings';
 import type { SettingsCategoryId } from './catalog';
@@ -276,6 +278,8 @@ export const CATEGORY_RENDERERS: Record<SettingsCategoryId, (ctx: CategoryContex
   projects: () => <ProjectsCategory />,
   agents: (ctx) => <AgentsCategory {...ctx} />,
   accounts: (ctx) => <AccountsCategory {...ctx} />,
+  media: () => <Setting id="media-mic"><MediaSettingsPanel /></Setting>,
+  mcp: (ctx) => <Setting id="mcp-hub"><McpHub sshConnections={ctx.sshConnections} projectPath={ctx.projectPath ?? null} /></Setting>,
   canvas: (ctx) => <CanvasCategory {...ctx} />,
   chat: (ctx) => <ChatCategory {...ctx} />,
   remote: ({ onOpenSshTerminal, onSshProjectCreated }) => <Setting id="ssh"><SshPanel onOpenTerminal={onOpenSshTerminal} onProjectCreated={onSshProjectCreated} /></Setting>,

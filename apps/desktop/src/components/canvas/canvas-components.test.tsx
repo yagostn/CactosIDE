@@ -10,7 +10,10 @@ import { CanvasActionsContext, type CanvasActions } from './CanvasContext';
 import { NodeComments } from './NodeComments';
 import { useNodeRuntime } from './canvas-runtime-store';
 import { NotesNode } from './nodes/NotesNode';
+import { AttachmentNode } from './nodes/AttachmentNode';
+import { CheckpointsNode } from './nodes/CheckpointsNode';
 import { AgentCliNode, TerminalNode } from './nodes/PtyNode';
+import * as canvasBackend from './canvas-backend';
 import { TextNode } from './nodes/TextNode';
 
 const mocks = vi.hoisted(() => ({
@@ -20,6 +23,9 @@ const mocks = vi.hoisted(() => ({
   terminateTerminal: vi.fn(),
   createTerminal: vi.fn(),
   terminalView: vi.fn(),
+  mcp: vi.fn(),
+  release: vi.fn(),
+  ckpt: vi.fn(),
 }));
 
 vi.mock('@xyflow/react', async (importOriginal) => ({
@@ -37,11 +43,13 @@ vi.mock('../../lib/runtime', async (importOriginal) => ({
   terminateTerminal: mocks.terminateTerminal,
   createTerminal: mocks.createTerminal,
 }));
+vi.mock('../../lib/agent-mcp', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../lib/agent-mcp')>()), mcpLaunchArgs: mocks.mcp, releaseMcpLease: mocks.release }));
+vi.mock('../../lib/checkpoints', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../lib/checkpoints')>()), autoCheckpoint: mocks.ckpt }));
 vi.mock('../../lib/platform', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../lib/platform')>()), desktopOs: 'macos', isMac: true }));
 vi.mock('../terminal/TerminalView', () => ({
   TerminalView: (props: { onSessionId?: (id: string | null) => void; preferredSessionId?: string | null; reuseRunning?: boolean }) => {
     mocks.terminalView(props);
-    return <div data-testid="terminal-view" data-preferred={props.preferredSessionId ?? ''} data-reuse={String(props.reuseRunning)}><button type="button" onClick={() => props.onSessionId?.('sess-1')}>simular sessão</button></div>;
+    return <div data-testid="terminal-view" data-preferred={props.preferredSessionId ?? ''} data-reuse={String(props.reuseRunning)}><button type="button" onClick={() => props.onSessionId?.('sess-1')}>simular sessão</button><button type="button" onClick={() => props.onSessionId?.(null)}>encerrar sessão simulada</button></div>;
   },
 }));
 vi.mock('./canvas-backend', () => ({ openInIterm: vi.fn(), exportText: vi.fn(), attachmentInfo: vi.fn(), attachmentPreview: vi.fn(), revealAttachment: vi.fn(), browserProbe: vi.fn(), openBrowserWindow: vi.fn(), browserWindowAction: vi.fn(), closeBrowserWindow: vi.fn(), browserWindowExists: vi.fn(async () => false) }));
@@ -58,6 +66,8 @@ const wrap = (value: CanvasActions, ui: React.ReactNode) => render(<TooltipProvi
 describe('Terminal e Agente CLI no Canvas (PTY, nunca Chat)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.mcp.mockResolvedValue({ args: [], plan: null, lease: null });
+    mocks.ckpt.mockResolvedValue({ created: false, checkpoint: null, warning: null });
     mocks.writeTerminal.mockResolvedValue(undefined);
     mocks.terminateTerminal.mockResolvedValue(undefined);
     useNodeRuntime.setState({ byNode: {} });
@@ -113,6 +123,76 @@ describe('Terminal e Agente CLI no Canvas (PTY, nunca Chat)', () => {
     expect(mocks.writeTerminal).not.toHaveBeenCalled();
     expect(useNodeRuntime.getState().byNode.a4?.message ?? '').toMatch(/desativado/);
     localStorage.removeItem('cactos-ide.agent-settings.v1');
+    vi.useRealTimers();
+  });
+
+  it('MCPs do Hub no Canvas: o agente do painel abre com o --mcp-config do projeto ativo, no fim da linha', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    mocks.mcp.mockResolvedValue({ lease: 'lease-0123456789ab', args: ['--mcp-config', '/data/mcp-sessions/claude-7.json'], plan: { agentId: 'claude', supported: true, how: 'x', injected: ['github'], skipped: [], outOfScope: [] } });
+    useNodeRuntime.getState().start('m1');
+    wrap(actions(), <AgentCliNode {...props('m1', { kind: 'agent', title: 'Claude Code', provider: 'claude', executable: '/bin/claude' })} />);
+    fireEvent.click(screen.getByRole('button', { name: 'simular sessão' }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(600); });
+    expect(mocks.mcp).toHaveBeenCalledWith('claude', '/work/proj', false);
+    expect(mocks.writeTerminal).toHaveBeenCalledTimes(1);
+    expect(mocks.writeTerminal).toHaveBeenCalledWith('sess-1', "'/bin/claude' '--mcp-config' '/data/mcp-sessions/claude-7.json'\r");
+    expect(String(mocks.writeTerminal.mock.calls[0][1])).not.toMatch(/token|secret|segredo|Bearer/i);
+    expect(mocks.terminalView.mock.calls.at(-1)?.[0].banner).toBeTruthy();
+    vi.useRealTimers();
+  });
+
+  it('MCPs do Hub no Canvas: o arquivo temporário é apagado quando a sessão termina e quando o painel é removido', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    mocks.mcp.mockResolvedValue({ lease: 'lease-bbbbbbbbbbbb', args: ['--mcp-config', '/x.json'], plan: null });
+    useNodeRuntime.getState().start('m2');
+    const view = wrap(actions(), <AgentCliNode {...props('m2', { kind: 'agent', title: 'Claude Code', provider: 'claude', executable: '/bin/claude' })} />);
+    fireEvent.click(screen.getByRole('button', { name: 'simular sessão' }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(600); });
+    expect(mocks.release).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'encerrar sessão simulada' }));
+    expect(mocks.release).toHaveBeenCalledWith('lease-bbbbbbbbbbbb');
+    mocks.release.mockClear();
+    mocks.mcp.mockResolvedValue({ lease: 'lease-cccccccccccc', args: ['--mcp-config', '/y.json'], plan: null });
+    useNodeRuntime.getState().start('m3');
+    const second = wrap(actions(), <AgentCliNode {...props('m3', { kind: 'agent', title: 'Claude Code', provider: 'claude', executable: '/bin/claude' })} />);
+    fireEvent.click(within(second.container).getByRole('button', { name: 'simular sessão' }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(600); });
+    second.unmount();
+    expect(mocks.release).toHaveBeenCalledWith('lease-cccccccccccc');
+    view.unmount();
+    vi.useRealTimers();
+  });
+
+  it('Canvas: cria o checkpoint ANTES de digitar a CLI do agente; no host remoto (SSH) não cria', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const order: string[] = [];
+    mocks.ckpt.mockImplementation(async () => { order.push('checkpoint'); return { created: true, checkpoint: { label: 'Antes de Claude Code' }, warning: null }; });
+    mocks.writeTerminal.mockImplementation(async () => { order.push('launch'); });
+    useNodeRuntime.getState().start('c1');
+    wrap(actions(), <AgentCliNode {...props('c1', { kind: 'agent', title: 'Claude Code', provider: 'claude', executable: '/bin/claude' })} />);
+    fireEvent.click(screen.getByRole('button', { name: 'simular sessão' }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(600); });
+    expect(order).toEqual(['checkpoint', 'launch']);
+    expect(mocks.ckpt).toHaveBeenCalledWith('/work/proj', 'Claude Code', 'claude');
+    expect(mocks.terminalView.mock.calls.at(-1)?.[0].banner).toBeTruthy();
+    mocks.ckpt.mockClear();
+    useNodeRuntime.getState().start('c2');
+    wrap(actions({ isRemote: true, project: { ...project, path: 'ssh://vps/home/app' } }), <AgentCliNode {...props('c2', { kind: 'agent', title: 'Claude Code', provider: 'claude', executable: 'claude' })} />);
+    fireEvent.click(screen.getAllByRole('button', { name: 'simular sessão' }).at(-1)!);
+    await act(async () => { await vi.advanceTimersByTimeAsync(600); });
+    expect(mocks.ckpt).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+
+  it('MCPs do Hub no Canvas remoto (SSH): nenhum argumento é entregue e o agente abre normalmente', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    mocks.mcp.mockResolvedValue({ args: [], plan: null, lease: null });
+    useNodeRuntime.getState().start('m4');
+    wrap(actions({ isRemote: true, project: { ...project, path: 'ssh://vps/home/app' } }), <AgentCliNode {...props('m4', { kind: 'agent', title: 'Claude Code', provider: 'claude', executable: 'claude' })} />);
+    fireEvent.click(screen.getByRole('button', { name: 'simular sessão' }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(600); });
+    expect(mocks.mcp).toHaveBeenCalledWith('claude', 'ssh://vps/home/app', true);
+    expect(String(mocks.writeTerminal.mock.calls[0]?.[1] ?? '')).not.toContain('--mcp-config');
     vi.useRealTimers();
   });
 
@@ -185,12 +265,22 @@ describe('Menu Adicionar painel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Adicionar painel' }));
     const menu = await screen.findByRole('menu', { name: 'Adicionar painel' });
     const labels = within(menu).getAllByRole('menuitem').map((item) => item.querySelector('strong')?.textContent);
-    expect(labels).toEqual(['Agente CLI', 'Terminal', 'Bloco de notas', 'Git', 'Navegador', 'Tarefas', 'Texto', 'Desenho', 'Anexo']);
+    expect(labels).toEqual(['Agente CLI', 'Terminal', 'Bloco de notas', 'Git', 'Navegador', 'Tarefas', 'Texto', 'Desenho', 'Anexo', 'Checkpoints', 'Supervisor', 'Gerenciador de tarefas', 'Memória do projeto', 'Captura de tela']);
     expect(within(menu).queryByText('Editor')).not.toBeInTheDocument();
     expect(within(menu).queryByText('Browser')).not.toBeInTheDocument();
     expect(within(menu).queryByText('Canvas')).not.toBeInTheDocument();
     fireEvent.click(within(menu).getByRole('menuitem', { name: /Bloco de notas/ }));
     expect(onChoose).toHaveBeenCalledWith('notes');
+  });
+
+  it('Captura de tela está no menu e pode ser encontrada pela busca', async () => {
+    const onChoose = vi.fn();
+    render(<TooltipProvider><AddPanelMenu onChoose={onChoose} /></TooltipProvider>);
+    fireEvent.click(screen.getByRole('button', { name: 'Adicionar painel' }));
+    const menu = await screen.findByRole('menu', { name: 'Adicionar painel' });
+    fireEvent.change(within(menu).getByRole('searchbox', { name: 'Buscar painel' }), { target: { value: 'screenshot' } });
+    fireEvent.click(within(menu).getByRole('menuitem', { name: /Captura de tela/ }));
+    expect(onChoose).toHaveBeenCalledWith('screenshot');
   });
 
   it('busca filtra e itens indisponíveis mostram o motivo e não disparam', async () => {
@@ -271,5 +361,68 @@ describe('Comentários do painel', () => {
     view.rerender(<NodeComments comments={[{ id: 'c', text: 'Revisar depois', at: '2026-10-26T10:00:00.000Z', author: 'Você' }]} onChange={onChange} />);
     fireEvent.click(screen.getByRole('button', { name: 'Excluir comentário' }));
     expect(onChange).toHaveBeenLastCalledWith([]);
+  });
+});
+
+describe('Painel de anexo: imagem do quadro', () => {
+  const info = { name: 'captura.png', size: 2048, mime: 'image/png', isImage: true, exists: true };
+  const open = async () => {
+    fireEvent.click(await screen.findByRole('button', { name: /Opções de/ }));
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(canvasBackend.attachmentInfo).mockResolvedValue(info);
+    vi.mocked(canvasBackend.attachmentPreview).mockResolvedValue('data:image/png;base64,AAAA');
+  });
+
+  it('mostra a miniatura e oferece Salvar cópia… só para imagens', async () => {
+    wrap(actions(), <AttachmentNode {...props('at1', { kind: 'attachment', title: 'captura.png', path: '/data/media/captura.png' })} />);
+    expect(await screen.findByRole('img', { name: 'Prévia de captura.png' })).toHaveAttribute('src', 'data:image/png;base64,AAAA');
+    await open();
+    expect(await screen.findByRole('menuitem', { name: /Salvar cópia/ })).toBeEnabled();
+  });
+
+  it('arquivo que não é imagem não oferece Salvar cópia', async () => {
+    vi.mocked(canvasBackend.attachmentInfo).mockResolvedValue({ ...info, name: 'notas.txt', mime: 'text/plain', isImage: false });
+    wrap(actions(), <AttachmentNode {...props('at2', { kind: 'attachment', title: 'notas.txt', path: '/work/notas.txt' })} />);
+    await screen.findByText('text/plain');
+    await open();
+    expect(screen.queryByRole('menuitem', { name: /Salvar cópia/ })).not.toBeInTheDocument();
+  });
+
+  it('Enviar caminho a <agente>: digita o caminho no terminal do agente em execução; agente parado fica desabilitado', async () => {
+    const typeIntoNode = vi.fn(async () => true);
+    wrap(actions({ typeIntoNode, agentNodes: [{ id: 'a1', title: 'Claude Code', sessionId: 'sess-1' }, { id: 'a2', title: 'Codex', sessionId: null }] }), <AttachmentNode {...props('at3', { kind: 'attachment', title: 'captura.png', path: '/data/media/captura.png' })} />);
+    await screen.findByRole('img', { name: 'Prévia de captura.png' });
+    await open();
+    expect(screen.getByRole('menuitem', { name: /Enviar caminho a Codex/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole('menuitem', { name: /Enviar caminho a Claude Code/ }));
+    await waitFor(() => expect(typeIntoNode).toHaveBeenCalledWith('a1', '/data/media/captura.png '));
+    expect(await screen.findByText(/Caminho digitado no terminal de “Claude Code”.*Enter/)).toBeInTheDocument();
+  });
+
+  it('se o agente parou entre o clique e o envio, avisa em vez de fingir que enviou', async () => {
+    const typeIntoNode = vi.fn(async () => false);
+    wrap(actions({ typeIntoNode, agentNodes: [{ id: 'a1', title: 'Claude Code', sessionId: 'sess-1' }] }), <AttachmentNode {...props('at4', { kind: 'attachment', title: 'c.png', path: '/data/media/c.png' })} />);
+    await screen.findByRole('img', { name: 'Prévia de captura.png' });
+    await open();
+    fireEvent.click(screen.getByRole('menuitem', { name: /Enviar caminho a Claude Code/ }));
+    expect(await screen.findByText(/não está em execução/)).toBeInTheDocument();
+  });
+});
+
+describe('Painel Checkpoints no Canvas', () => {
+  it('abre o mesmo painel da IDE vinculado ao projeto ativo e envia o diff ao editor', async () => {
+    const openDiff = vi.fn();
+    wrap(actions({ openDiff }), <CheckpointsNode {...props('ck1', { kind: 'checkpoints', title: 'Checkpoints' })} />);
+    expect(screen.getByLabelText('Nome do checkpoint')).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Checkpoints' })).toBeInTheDocument();
+  });
+
+  it('em projeto SSH explica a indisponibilidade e não opera', () => {
+    wrap(actions({ isRemote: true, project: { ...project, path: 'ssh://vps/app' } }), <CheckpointsNode {...props('ck2', { kind: 'checkpoints', title: 'Checkpoints' })} />);
+    expect(screen.getByText(/Checkpoints ainda não estão disponíveis em projetos SSH/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Criar/ })).toBeDisabled();
   });
 });

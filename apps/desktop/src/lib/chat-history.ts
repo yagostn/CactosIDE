@@ -32,3 +32,50 @@ export function filterSessions(sessions: AgentSessionRecord[], query: string, ag
   if (!needle) return sessions;
   return sessions.filter((session) => normalize(`${sessionTitle(session)} ${agentName(session.agentId)}`).includes(needle));
 }
+
+export type ChatLineLike = {
+  id: string;
+  role: 'user' | 'agent' | 'system';
+  text: string;
+  /** Linha de texto simples (agentes headless): linhas seguidas formam um único balão. */
+  raw?: boolean;
+  /** Imagens anexadas à mensagem do usuário (miniaturas no balão). */
+  media?: Array<{ path: string; name: string; mime: string; kind: 'image' | 'audio'; size: number }>;
+};
+
+/** Agentes que respondem por eventos estruturados (um evento = uma mensagem). Os demais enviam texto simples por linha. */
+export const STRUCTURED_CHAT_AGENTS = ['codex', 'claude', 'gemini'];
+export const isTextStreamAgent = (agentId: string) => !STRUCTURED_CHAT_AGENTS.includes(agentId);
+
+/**
+ * Acrescenta o conteúdo de um evento do agente. Eventos estruturados viram uma linha cada (vazios são ignorados);
+ * linhas de texto simples ("raw") seguidas são juntadas no mesmo balão, preservando as quebras de parágrafo.
+ */
+export function appendAgentText<T extends ChatLineLike>(lines: T[], id: string, content: string | null, raw: boolean): T[] {
+  if (raw) {
+    const text = (content ?? '').replace(/\s+$/, '');
+    const last = lines[lines.length - 1];
+    if (last && last.role === 'agent' && last.raw) return [...lines.slice(0, -1), { ...last, text: `${last.text}\n${text}` }];
+    if (!text.trim()) return lines;
+    return [...lines, { id, role: 'agent', text, raw: true } as T];
+  }
+  const text = content?.trim();
+  if (!text) return lines;
+  return [...lines, { id, role: 'agent', text } as T];
+}
+
+/** Junta o histórico persistido com as linhas ao vivo sem duplicar (balões de texto simples comparam por prefixo). */
+export function mergeHistoryLines<T extends ChatLineLike>(persisted: T[], live: T[]): T[] {
+  const merged = [...persisted];
+  for (const line of live) {
+    if (line.raw) {
+      const index = merged.findIndex((item) => item.raw && (item.text.startsWith(line.text) || line.text.startsWith(item.text)));
+      if (index >= 0) {
+        if (line.text.length > merged[index].text.length) merged[index] = { ...merged[index], text: line.text };
+        continue;
+      }
+    } else if (merged.some((item) => item.role === line.role && item.text === line.text)) continue;
+    merged.push(line);
+  }
+  return merged;
+}

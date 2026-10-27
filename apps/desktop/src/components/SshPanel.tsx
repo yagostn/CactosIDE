@@ -1,70 +1,167 @@
-import { useEffect, useState } from 'react';
-import { askConfirm } from './shared/dialogs';
-import { CheckCircle2, FolderOpen, Link2, Plus, RefreshCw, SquareTerminal, Trash2, WifiOff } from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { CheckCircle2, FolderOpen, KeyRound, Plus, RefreshCw, Server, SquareTerminal, Trash2, WifiOff } from 'lucide-react';
 import type { Project, SshConnection } from '@cactos-ide/shared-types';
-import { createRemoteProject, deleteSshConnection, listSshConnections, runtimeErrorMessage, saveSshConnection, testSshConnection } from '../lib/runtime';
+import { createRemoteProject, deleteSshConnection, listSshConfigHosts, listSshConnections, runtimeErrorMessage, saveSshConnection, testSshConnection, type SshConfigHost } from '../lib/runtime';
+import { Modal } from './shared/Modal';
+import { askConfirm } from './shared/dialogs';
 
 const emptyForm = { name: '', host: '', port: '22', username: '', identityFile: '', forwardAgent: false };
+type HostForm = typeof emptyForm;
+type ConnectionStatus = 'testing' | 'verified' | 'failed';
 
 export function SshPanel({ onOpenTerminal, onProjectCreated }: { onOpenTerminal?: (connectionId: string) => void; onProjectCreated?: (project: Project) => void }) {
   const [connections, setConnections] = useState<SshConnection[]>([]);
-  const [form, setForm] = useState(emptyForm);
+  const [form, setForm] = useState<HostForm>(emptyForm);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [configHosts, setConfigHosts] = useState<SshConfigHost[]>([]);
+  const [loadingConfig, setLoadingConfig] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [statuses, setStatuses] = useState<Record<string, ConnectionStatus>>({});
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
-  const [testing, setTesting] = useState<string | null>(null);
   const [remoteProject, setRemoteProject] = useState({ name: '', path: '' });
+  const [projectFor, setProjectFor] = useState<string | null>(null);
   const [creatingProject, setCreatingProject] = useState<string | null>(null);
 
   const refresh = async () => {
-    try { setConnections(await listSshConnections()); } catch (caught) { setError(runtimeErrorMessage(caught, 'Não foi possível carregar as conexões SSH.')); }
+    try { setConnections(await listSshConnections()); setError(''); }
+    catch (caught) { setError(runtimeErrorMessage(caught, 'Não foi possível carregar os hosts SSH.')); }
   };
   useEffect(() => { void refresh(); }, []);
 
-  const save = async (event: React.FormEvent) => {
+  const openForm = (connection?: SshConnection) => {
+    setEditingId(connection?.id ?? null);
+    setForm(connection ? { name: connection.name, host: connection.host, port: String(connection.port), username: connection.username, identityFile: connection.identityFile ?? '', forwardAgent: connection.forwardAgent !== 0 } : emptyForm);
+    setError('');
+    setFormOpen(true);
+  };
+
+  const save = async (event: FormEvent) => {
     event.preventDefault();
-    setError(''); setMessage('');
+    if (saving) return;
+    setSaving(true); setError(''); setMessage('');
     try {
-      await saveSshConnection({ name: form.name, host: form.host, port: Number(form.port), username: form.username, identityFile: form.identityFile || null, forwardAgent: form.forwardAgent });
-      setForm(emptyForm); setMessage('Conexão salva sem copiar ou ler a chave privada.'); await refresh();
-    } catch (caught) { setError(runtimeErrorMessage(caught, 'Não foi possível salvar a conexão SSH.')); }
+      const saved = await saveSshConnection({ id: editingId, name: form.name.trim(), host: form.host.trim(), port: Number(form.port), username: form.username.trim(), identityFile: form.identityFile.trim() || null, forwardAgent: form.forwardAgent });
+      setStatuses((current) => { const next = { ...current }; delete next[saved.id]; return next; });
+      setFormOpen(false);
+      setMessage(`Host “${saved.name}” salvo. Use Testar para verificar a conexão.`);
+      await refresh();
+    } catch (caught) { setError(runtimeErrorMessage(caught, 'Não foi possível salvar o host SSH.')); }
+    finally { setSaving(false); }
   };
 
   const test = async (connection: SshConnection) => {
-    setTesting(connection.id); setError(''); setMessage('');
-    try { setMessage(await testSshConnection(connection.id)); } catch (caught) { setError(runtimeErrorMessage(caught, 'Falha no teste SSH não interativo.')); } finally { setTesting(null); }
+    setStatuses((current) => ({ ...current, [connection.id]: 'testing' }));
+    setError(''); setMessage('');
+    try {
+      setMessage(await testSshConnection(connection.id));
+      setStatuses((current) => ({ ...current, [connection.id]: 'verified' }));
+    } catch (caught) {
+      setError(runtimeErrorMessage(caught, `Não foi possível conectar ao host “${connection.name}”.`));
+      setStatuses((current) => ({ ...current, [connection.id]: 'failed' }));
+    }
   };
 
   const remove = async (connection: SshConnection) => {
-    if (!(await askConfirm({ title: `Remover a conexão ${connection.name}?`, confirmLabel: 'Remover', destructive: true }))) return;
-    try { await deleteSshConnection(connection.id); await refresh(); } catch (caught) { setError(runtimeErrorMessage(caught, 'Não foi possível remover a conexão.')); }
+    if (!(await askConfirm({ title: `Remover o host ${connection.name}?`, confirmLabel: 'Remover', destructive: true }))) return;
+    try { await deleteSshConnection(connection.id); await refresh(); setMessage(`Host “${connection.name}” removido da IDE.`); }
+    catch (caught) { setError(runtimeErrorMessage(caught, 'Não foi possível remover o host.')); }
   };
 
-  const createProject = async (event: React.FormEvent, connectionId: string) => {
+  const openImport = async () => {
+    setImportOpen(true); setLoadingConfig(true); setError('');
+    try { setConfigHosts(await listSshConfigHosts()); }
+    catch (caught) { setError(runtimeErrorMessage(caught, 'Não foi possível ler ~/.ssh/config.')); setImportOpen(false); }
+    finally { setLoadingConfig(false); }
+  };
+
+  const importHost = (host: SshConfigHost) => {
+    const existing = connections.find((connection) => connection.host === host.alias);
+    setEditingId(existing?.id ?? null);
+    setForm({ name: existing?.name ?? host.alias, host: host.alias, port: String(host.port ?? 22), username: host.username ?? existing?.username ?? '', identityFile: existing?.identityFile ?? '', forwardAgent: existing?.forwardAgent !== undefined && existing.forwardAgent !== 0 });
+    setError('');
+    setImportOpen(false);
+    setFormOpen(true);
+  };
+
+  const createProject = async (event: FormEvent, connectionId: string) => {
     event.preventDefault();
     if (!remoteProject.name.trim() || !remoteProject.path.trim()) return;
     setCreatingProject(connectionId); setError(''); setMessage('');
     try {
       const project = await createRemoteProject(remoteProject.name.trim(), connectionId, remoteProject.path.trim());
-      setRemoteProject({ name: '', path: '' });
+      setRemoteProject({ name: '', path: '' }); setProjectFor(null);
       onProjectCreated?.(project);
       setMessage(`Projeto remoto “${project.name}” aberto.`);
-    } catch (caught) {
-      setError(runtimeErrorMessage(caught, 'Não foi possível abrir o projeto remoto.'));
-    } finally { setCreatingProject(null); }
+    } catch (caught) { setError(runtimeErrorMessage(caught, 'Não foi possível abrir o projeto remoto.')); }
+    finally { setCreatingProject(null); }
   };
 
-  return <section className="agents-panel">
-    <div className="agents-toolbar"><span className="muted-text">Remote SSH · sem senha armazenada</span><button className="icon-button" onClick={() => void refresh()} title="Atualizar conexões" aria-label="Atualizar conexões"><RefreshCw size={14} /></button></div>
-    {error && <p className="form-error agents-error">{error}</p>}
-    {message && <p className="permission-help">{message}</p>}
-    <form className="agent-prompt-form" onSubmit={(event) => void save(event)}>
-      <input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="Nome da conexão" aria-label="Nome da conexão" required />
-      <div className="ssh-form-grid"><input value={form.username} onChange={(event) => setForm({ ...form, username: event.target.value })} placeholder="Usuário" aria-label="Usuário SSH" required /><input value={form.host} onChange={(event) => setForm({ ...form, host: event.target.value })} placeholder="Host" aria-label="Host SSH" required /><input value={form.port} onChange={(event) => setForm({ ...form, port: event.target.value })} placeholder="Porta" aria-label="Porta SSH" inputMode="numeric" required /></div>
-      <input value={form.identityFile} onChange={(event) => setForm({ ...form, identityFile: event.target.value })} placeholder="Caminho absoluto da chave (opcional)" aria-label="Arquivo de identidade SSH" />
-      <label className="permission-scope"><input type="checkbox" checked={form.forwardAgent} onChange={(event) => setForm({ ...form, forwardAgent: event.target.checked })} /> <span>Encaminhar SSH agent</span></label>
-      <button className="primary-button"><Plus size={13} /> Salvar conexão</button>
-    </form>
-    {connections.length === 0 ? <div className="empty-panel"><Link2 size={22} /><p>Nenhuma conexão salva. O teste exige host conhecido e autenticação SSH não interativa.</p></div> : <div className="agent-sessions"><div className="section-label"><span>CONEXÕES SALVAS</span></div>{connections.map((connection) => <article className="agent-session ssh-connection-card" key={connection.id}><span className="status-dot amber" /><div><strong>{connection.name}</strong><span>{connection.username}@{connection.host}:{connection.port}</span><small>{connection.identityFile ? 'chave configurada' : 'SSH agent/configuração padrão'}</small></div><button className="icon-button" onClick={() => onOpenTerminal?.(connection.id)} disabled={!onOpenTerminal} title="Abrir terminal remoto" aria-label={`Abrir terminal de ${connection.name}`}><SquareTerminal size={13} /></button><button className="icon-button" onClick={() => void test(connection)} disabled={testing === connection.id} title="Testar conexão" aria-label={`Testar ${connection.name}`}>{testing === connection.id ? <RefreshCw size={13} className="spin" /> : <CheckCircle2 size={13} />}</button><button className="icon-button" onClick={() => void remove(connection)} title="Remover conexão" aria-label={`Remover ${connection.name}`}><Trash2 size={13} /></button><form className="ssh-remote-project-form" onSubmit={(event) => void createProject(event, connection.id)}><input value={remoteProject.name} onChange={(event) => setRemoteProject({ ...remoteProject, name: event.target.value })} placeholder="Nome do projeto" aria-label={`Nome do projeto em ${connection.name}`} required /><input value={remoteProject.path} onChange={(event) => setRemoteProject({ ...remoteProject, path: event.target.value })} placeholder="/srv/app" aria-label={`Diretório remoto em ${connection.name}`} required /><button className="secondary-button" disabled={creatingProject === connection.id}><FolderOpen size={13} /> Abrir projeto remoto</button></form></article>)}</div>}
-    <p className="permission-help"><WifiOff size={13} /> O teste e os projetos remotos usam `BatchMode=yes`, `StrictHostKeyChecking=yes` e não abrem prompt de senha. A chave privada nunca é copiada para a IDE; o arquivo referenciado ou o SSH agent existente continua sob controle do sistema.</p>
+  return <section className="cx-ssh">
+    <div className="cx-ssh-intro">
+      <p>Use máquinas existentes via SSH para arquivos, terminais, Git e projetos.</p>
+      <div className="cx-ssh-toolbar">
+        <button type="button" className="cx-button" onClick={() => void openImport()}><RefreshCw size={16} aria-hidden /> Importar de ~/.ssh/config</button>
+        <button type="button" className="cx-button cx-button--primary" onClick={() => openForm()}><Plus size={16} aria-hidden /> Adicionar host</button>
+        <button type="button" className="cx-icon-button cx-icon-button--md" onClick={() => void refresh()} aria-label="Atualizar conexões" title="Atualizar hosts"><RefreshCw size={16} aria-hidden /></button>
+      </div>
+    </div>
+
+    {error && <p className="cx-ssh-feedback cx-ssh-feedback--error" role="alert">{error}</p>}
+    {message && <p className="cx-ssh-feedback" role="status">{message}</p>}
+
+    <div className="cx-ssh-list-head">{connections.length} host{connections.length === 1 ? '' : 's'} salvo{connections.length === 1 ? '' : 's'}</div>
+    {connections.length === 0 ? (
+      <div className="cx-ssh-empty"><Server size={22} aria-hidden /><strong>Nenhum host SSH adicionado</strong><p>Adicione uma conexão ou importe aliases do seu arquivo SSH local.</p></div>
+    ) : (
+      <div className="cx-ssh-list">
+        <div className="cx-ssh-list-label">Adicionados na Cactos · {connections.length}</div>
+        {connections.map((connection) => {
+          const status = statuses[connection.id];
+          return <article className="cx-ssh-host" key={connection.id}>
+            <div className="cx-ssh-host-info"><Server size={17} aria-hidden /><div><strong>{connection.name}</strong><small>{connection.username}@{connection.host}:{connection.port} · {connection.identityFile ? 'chave configurada' : 'SSH agent/config'}</small></div></div>
+            <span className="cx-ssh-status" data-status={status ?? 'idle'}>{status === 'testing' ? 'Testando…' : status === 'verified' ? 'Teste aprovado' : status === 'failed' ? 'Falhou' : 'Não testado'}</span>
+            <div className="cx-ssh-host-actions">
+              <button type="button" className="cx-button" onClick={() => void test(connection)} disabled={status === 'testing'} aria-label={`Testar ${connection.name}`}><CheckCircle2 size={14} aria-hidden /> Testar</button>
+              <button type="button" className="cx-button" onClick={() => onOpenTerminal?.(connection.id)} disabled={!onOpenTerminal} aria-label={`Abrir terminal de ${connection.name}`}><SquareTerminal size={14} aria-hidden /> Terminal</button>
+              <button type="button" className="cx-button" onClick={() => { setProjectFor(projectFor === connection.id ? null : connection.id); setRemoteProject({ name: '', path: '' }); }} aria-expanded={projectFor === connection.id} aria-label={`Abrir projeto em ${connection.name}`}><FolderOpen size={14} aria-hidden /> Projeto</button>
+              <button type="button" className="cx-button" onClick={() => openForm(connection)} aria-label={`Editar ${connection.name}`}>Editar</button>
+              <button type="button" className="cx-icon-button cx-icon-button--md" onClick={() => void remove(connection)} aria-label={`Remover ${connection.name}`} title="Remover host"><Trash2 size={15} aria-hidden /></button>
+            </div>
+            {projectFor === connection.id && <form className="cx-ssh-project-form" onSubmit={(event) => void createProject(event, connection.id)}>
+              <label>Nome do projeto<input className="cx-input" value={remoteProject.name} onChange={(event) => setRemoteProject({ ...remoteProject, name: event.target.value })} required /></label>
+              <label>Diretório remoto<input className="cx-input" value={remoteProject.path} onChange={(event) => setRemoteProject({ ...remoteProject, path: event.target.value })} placeholder="/srv/app" required /></label>
+              <button type="submit" className="cx-button cx-button--primary" disabled={creatingProject === connection.id}>Abrir projeto</button>
+            </form>}
+          </article>;
+        })}
+      </div>
+    )}
+    <p className="cx-ssh-note"><WifiOff size={14} aria-hidden /> Testes e projetos remotos exigem chave de host já confiável e autenticação SSH sem senha. Se este for o primeiro acesso, confirme a fingerprint em um terminal do sistema antes de usar a IDE. A Cactos não copia sua chave privada.</p>
+
+    <Modal open={formOpen} onOpenChange={setFormOpen} title={editingId ? 'Editar host SSH' : 'Adicionar host SSH'} description="Cadastre uma máquina que você acessa por SSH." width={600}>
+      <form className="cx-ssh-form" onSubmit={(event) => void save(event)}>
+        <div className="cx-ssh-fields">
+          <label>Rótulo<input className="cx-input" autoFocus value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="Meu servidor" required /></label>
+          <label>Host ou alias *<input className="cx-input" value={form.host} onChange={(event) => setForm({ ...form, host: event.target.value })} placeholder="servidor.exemplo.com" required /></label>
+          <label>Nome de usuário<input className="cx-input" value={form.username} onChange={(event) => setForm({ ...form, username: event.target.value })} placeholder="deploy" required /></label>
+          <label>Porta<input className="cx-input" type="number" min={1} max={65535} value={form.port} onChange={(event) => setForm({ ...form, port: event.target.value })} required /></label>
+          <label className="cx-ssh-full"><span><KeyRound size={15} aria-hidden /> Arquivo de identidade</span><input className="cx-input" value={form.identityFile} onChange={(event) => setForm({ ...form, identityFile: event.target.value })} placeholder="/Users/voce/.ssh/id_ed25519" /><small>Opcional. Use caminho absoluto; vazio utiliza o SSH agent ou sua configuração SSH.</small></label>
+        </div>
+        <label className="cx-ssh-forward"><input type="checkbox" checked={form.forwardAgent} onChange={(event) => setForm({ ...form, forwardAgent: event.target.checked })} /> Encaminhar SSH agent para este host</label>
+        {error && <p className="cx-ssh-feedback cx-ssh-feedback--error" role="alert">{error}</p>}
+        <div className="cx-modal-footer"><button type="button" className="cx-button" onClick={() => setFormOpen(false)}>Cancelar</button><button type="submit" className="cx-button cx-button--primary" disabled={saving}>{saving ? 'Salvando…' : editingId ? 'Salvar alterações' : 'Adicionar host'}</button></div>
+      </form>
+    </Modal>
+
+    <Modal open={importOpen} onOpenChange={setImportOpen} title="Importar hosts SSH" description="Aliases simples do ~/.ssh/config. Escolha um host para adicioná-lo à Cactos; o arquivo original não será alterado." width={560}>
+      {loadingConfig ? <p className="cx-ssh-note">Lendo configuração SSH…</p> : configHosts.length === 0 ? <p className="cx-ssh-note">Nenhum alias explícito encontrado em ~/.ssh/config.</p> : <div className="cx-ssh-import-list">
+        {configHosts.map((host) => <button type="button" key={host.alias} className="cx-ssh-import-row" onClick={() => importHost(host)}><Server size={16} aria-hidden /><span><strong>{host.alias}</strong><small>{host.username ? `${host.username}@` : ''}{host.host}:{host.port ?? 22}</small></span><Plus size={16} aria-hidden /></button>)}
+      </div>}
+      {error && <p className="cx-ssh-feedback cx-ssh-feedback--error" role="alert">{error}</p>}
+      <p className="cx-ssh-note">Hosts com padrões (*, ?) e diretivas Include não são importados. Suas chaves privadas permanecem no sistema.</p>
+    </Modal>
   </section>;
 }

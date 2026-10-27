@@ -15,10 +15,12 @@ import {
   selectFile,
   startAgentSession,
   stopAgentSession,
+  type AgentProvider,
 } from '../lib/runtime';
 import { agentDisplayName, projectHostId } from '../lib/agent-meta';
 import { hostSettings, isEnabled, readAgentSettings } from '../lib/agent-settings';
-import { filterSessions, relativeTime, sessionTitle } from '../lib/chat-history';
+import { useAgentAuth } from '../lib/agent-auth';
+import { appendAgentText, filterSessions, isTextStreamAgent, mergeHistoryLines, relativeTime, sessionTitle, type ChatLineLike } from '../lib/chat-history';
 import { readJson, writeJson } from '../lib/safe-storage';
 import { loadPreferences } from './settings/preferences';
 import { AgentAvatar } from './chat/AgentAvatar';
@@ -26,7 +28,12 @@ import { AgentPicker } from './chat/AgentPicker';
 import { ModelPicker } from './chat/ModelPicker';
 import { ChatComposer, type ChatAttachment } from './chat/ChatComposer';
 import { MessageContent } from './chat/MessageContent';
-import { useVoiceCapture } from './chat/use-voice-capture';
+import { MediaChip, MediaPreviewDialog } from './chat/MediaChip';
+import { useMediaAttachments } from './chat/use-media-attachments';
+import { useVoiceMessage } from './chat/use-voice-message';
+import { readMediaSettings } from '../lib/media-settings';
+import { autoCheckpoint, autoCheckpointNotice } from '../lib/checkpoints';
+import { agentMediaSupport, imageSupport, pickImages, type AgentMediaSupport, type MediaFile } from '../lib/media';
 import { Menu } from './shared/Menu';
 import { useAgentMenu } from './layout/use-agent-menu';
 import { Badge } from './ui/Controls';
@@ -48,13 +55,15 @@ type ChatWorkspaceProps = {
   onOpenSessionInNewTab?: (session: AgentSessionRecord) => void;
   /** Agentes sem adaptador de chat (Copilot, Cursor, Kiro…): abre numa aba de terminal. Devolve o erro, se houver. */
   onOpenAgentTerminal?: (agent: { id: string; name: string; path: string }) => string | null;
+  /** Abre Configurações → Agentes. */
+  onOpenAgentSettings?: () => void;
 };
-type ChatLine = { id: string; role: 'user' | 'agent' | 'system'; text: string };
+type ChatLine = ChatLineLike;
 
 const CHAT_AGENT_KEY = 'cactos-ide.chat-agent.v1';
 const SANDBOX_LABEL = { 'read-only': 'somente leitura', 'workspace-write': 'escrita no projeto' } as const;
 const STICK_THRESHOLD = 80;
-const CHAT_ADAPTER_IDS = ['codex', 'claude', 'gemini'];
+const loadMediaPushToTalk = () => readMediaSettings().voice.pushToTalk;
 
 const agentStatusLabel = (status: string) =>
   status === 'running' ? 'Executando' : status === 'waiting' || status === 'pending' ? 'Aguardando' : status === 'error' || status === 'failed' ? 'Erro' : status === 'ended' || status === 'stopped' ? 'Encerrado' : 'Ocioso';
@@ -71,7 +80,7 @@ function explicitDefaultAgent(): string | null {
   return host.defaultAgent !== 'auto' && ['codex', 'claude', 'gemini'].includes(host.defaultAgent) && isEnabled(host, host.defaultAgent) ? host.defaultAgent : null;
 }
 
-export function ChatWorkspace({ project, workspace, initialProvider, initialPrompt, initialSessionId, onSessionChange, onNewChat, onFocusSession, onOpenSessionInNewTab, onOpenAgentTerminal }: ChatWorkspaceProps) {
+export function ChatWorkspace({ project, workspace, initialProvider, initialPrompt, initialSessionId, onSessionChange, onNewChat, onFocusSession, onOpenSessionInNewTab, onOpenAgentTerminal, onOpenAgentSettings }: ChatWorkspaceProps) {
   const [sessions, setSessions] = useState<AgentSessionRecord[]>([]);
   const [adapters, setAdapters] = useState<AgentAdapterInfo[]>([]);
   const [adaptersLoaded, setAdaptersLoaded] = useState(false);
@@ -89,14 +98,20 @@ export function ChatWorkspace({ project, workspace, initialProvider, initialProm
   const [stuck, setStuck] = useState(true);
   const scrollRef = useRef<HTMLDivElement>(null);
   const providerChosen = useRef(Boolean(initialProvider));
-  const voice = useVoiceCapture(prompt, setPrompt, setError);
+  const mediaAtt = useMediaAttachments(project?.path ?? null);
+  const [mediaSupport, setMediaSupport] = useState<AgentMediaSupport[]>([]);
+  const [previewFile, setPreviewFile] = useState<MediaFile | null>(null);
+  useEffect(() => { void agentMediaSupport().then(setMediaSupport).catch(() => undefined); }, []);
+  const submitRef = useRef<(text?: string) => void>(() => undefined);
+  const voice = useVoiceMessage({ prompt, setPrompt, setError, projectPath: project?.path ?? null, onAutoSend: (text) => submitRef.current(text) });
   // Todos os agentes instalados e habilitados (catálogo + personalizados); os sem adaptador de chat abrem em terminal.
   const agentMenu = useAgentMenu(isTauriRuntime && !project?.path.startsWith('ssh://'));
+  const agentAuth = useAgentAuth(adapters.filter((agent) => agent.installed && agent.executionContext === 'local').map((agent) => agent.id), isTauriRuntime);
   const terminalAgents = useMemo(
-    () => [...agentMenu.agents.filter((agent) => agent.availability === 'installed' && !CHAT_ADAPTER_IDS.includes(agent.id)), ...agentMenu.custom]
+    () => [...agentMenu.agents.filter((agent) => agent.availability === 'installed' && !adapters.some((adapter) => adapter.id === agent.id)), ...agentMenu.custom]
       .filter((agent): agent is typeof agent & { path: string } => Boolean(agent.path))
       .map((agent) => ({ id: agent.id, name: agent.name, path: agent.path, detail: agent.version ?? undefined })),
-    [agentMenu.agents, agentMenu.custom],
+    [agentMenu.agents, agentMenu.custom, adapters],
   );
 
   const refresh = useCallback(async () => {
@@ -155,15 +170,11 @@ export function ChatWorkspace({ project, workspace, initialProvider, initialProm
     void listAgentHistory(project.path, selectedSessionId)
       .then((history) => {
         if (cancelled) return;
-        const persisted = history
-          .filter((record) => record.content?.trim())
-          .map((record) => ({ id: `history-${record.id}`, role: record.role === 'user' ? ('user' as const) : ('agent' as const), text: record.content?.trim() ?? '' }));
-        setLinesBySession((current) => {
-          const live = current[selectedSessionId] ?? [];
-          const merged: ChatLine[] = [...persisted];
-          for (const line of live) if (!merged.some((item) => item.role === line.role && item.text === line.text)) merged.push(line);
-          return { ...current, [selectedSessionId]: merged };
-        });
+        const persisted = history.reduce<ChatLine[]>((lines, record) => {
+          if (record.role === 'user') return record.content?.trim() ? [...lines, { id: `history-${record.id}`, role: 'user', text: record.content.trim() }] : lines;
+          return appendAgentText(lines, `history-${record.id}`, record.content, record.eventType === 'raw');
+        }, []);
+        setLinesBySession((current) => ({ ...current, [selectedSessionId]: mergeHistoryLines(persisted, current[selectedSessionId] ?? []) }));
       })
       .catch((caught) => {
         if (!cancelled) setError(runtimeErrorMessage(caught, 'Não foi possível carregar o histórico da conversa.'));
@@ -178,11 +189,11 @@ export function ChatWorkspace({ project, workspace, initialProvider, initialProm
     const cleanups: Array<() => void> = [];
     void listen<unknown>('agent-event', (event) => {
       const parsed: AgentEvent = parseAgentEvent(event.payload);
-      const text = parsed.content?.trim();
-      if (!text) return;
+      const raw = parsed.eventType === 'raw';
+      if (!raw && !parsed.content?.trim()) return;
       setLinesBySession((current) => ({
         ...current,
-        [parsed.sessionId]: [...(current[parsed.sessionId] ?? []), { id: `${parsed.sessionId}-${Date.now()}-${Math.random()}`, role: 'agent', text }],
+        [parsed.sessionId]: appendAgentText(current[parsed.sessionId] ?? [], `${parsed.sessionId}-${Date.now()}-${Math.random()}`, parsed.content, raw),
       }));
     }).then((cleanup) => (disposed ? cleanup() : cleanups.push(cleanup)));
     void listen('agent-session-exit', () => void refresh()).then((cleanup) => (disposed ? cleanup() : cleanups.push(cleanup)));
@@ -261,7 +272,7 @@ export function ChatWorkspace({ project, workspace, initialProvider, initialProm
     }
   };
 
-  const send = async (text: string, files: ChatAttachment[]) => {
+  const send = async (text: string, files: ChatAttachment[], images: MediaFile[] = []) => {
     if (!project || !isTauriRuntime) return;
     const context = files.length > 0 ? `\n\nContexto de arquivos anexados pelo usuário:\n${files.map((attachment) => `--- ${attachment.path} ---\n${attachment.content}`).join('\n')}` : '';
     const requestText = `${text}${context}`;
@@ -269,16 +280,25 @@ export function ChatWorkspace({ project, workspace, initialProvider, initialProm
     setError('');
     setFailedPrompt(null);
     setStuck(true);
+    // Só passa o argumento de imagens quando há imagens (sessões sem mídia seguem exatamente como antes).
+    const imageArgs: [string[]] | [] = images.length ? [images.map((image) => image.path)] : [];
     const tempId = selectedSessionId ?? `pending-${Date.now()}`;
     setLinesBySession((current) => ({
       ...current,
-      [tempId]: [...(current[tempId] ?? []), { id: `user-${Date.now()}`, role: 'user', text: files.length ? `${text}\n\nAnexos: ${files.map((attachment) => attachment.path).join(', ')}` : text }],
+      [tempId]: [...(current[tempId] ?? []), { id: `user-${Date.now()}`, role: 'user', text: files.length ? `${text}\n\nAnexos: ${files.map((attachment) => attachment.path).join(', ')}` : text, ...(images.length ? { media: images } : {}) }],
     }));
     try {
+      // Antes de uma sessão que pode escrever no projeto, guarda o estado atual (se a opção estiver ligada).
+      const sessionSandbox = selectedSession ? selectedSession.sandbox : loadPreferences().agentSandbox;
+      if (sessionSandbox === 'workspace-write') {
+        const checkpoint = await autoCheckpoint(project.path, agentDisplayName(selectedSession?.agentId ?? provider), selectedSession?.agentId ?? provider);
+        const note = autoCheckpointNotice(checkpoint);
+        if (note) setLinesBySession((current) => ({ ...current, [tempId]: [...(current[tempId] ?? []), { id: `checkpoint-${Date.now()}`, role: 'system', text: note }] }));
+      }
       const session =
-        selectedSession?.externalSessionId && selectedSession.status !== 'running'
-          ? await resumeAgentSession(project.path, selectedSession.id, requestText, selectedSession.sandbox as 'read-only' | 'workspace-write', null, model || null)
-          : await startAgentSession(project.path, provider as 'codex' | 'claude' | 'gemini', requestText, loadPreferences().agentSandbox, null, model || null);
+        selectedSession && (selectedSession.externalSessionId || isTextStreamAgent(selectedSession.agentId)) && selectedSession.status !== 'running'
+          ? await resumeAgentSession(project.path, selectedSession.id, requestText, selectedSession.sandbox as 'read-only' | 'workspace-write', null, model || null, ...imageArgs)
+          : await startAgentSession(project.path, provider as AgentProvider, requestText, loadPreferences().agentSandbox, null, model || null, ...imageArgs);
       if (tempId !== session.id)
         setLinesBySession((current) => {
           const pending = current[tempId] ?? [];
@@ -292,19 +312,24 @@ export function ChatWorkspace({ project, workspace, initialProvider, initialProm
     } catch (caught) {
       setError(runtimeErrorMessage(caught, 'Não foi possível iniciar a sessão do agente.'));
       setFailedPrompt(text);
+      if (images.length) mediaAtt.restore(images);
     } finally {
       setBusy(false);
     }
   };
 
-  const submit = () => {
-    const text = prompt.trim();
-    if (!text || busy) return;
+  const submit = (override?: string) => {
+    const images = mediaAtt.media;
+    // Imagem sem texto: a instrução padrão evita enviar uma mensagem vazia ao agente.
+    const text = (override ?? prompt).trim() || (images.length ? 'Analise a(s) imagem(ns) anexada(s).' : '');
+    if (!text || busy || !canSendNow) return;
     const files = attachments;
     setPrompt('');
     setAttachments([]);
-    void send(text, files);
+    mediaAtt.clear();
+    void send(text, files, images);
   };
+  submitRef.current = submit;
 
   const stop = async () => {
     if (!project || !selectedSession) return;
@@ -316,6 +341,11 @@ export function ChatWorkspace({ project, workspace, initialProvider, initialProm
     }
   };
 
+  // Imagens só seguem para agentes cuja CLI tem mecanismo verificado (o backend repete essa checagem).
+  const sessionAgent = selectedSession?.agentId ?? provider;
+  const imagesBlocked = mediaAtt.media.some((file) => file.kind === 'image') && mediaSupport.length > 0 && imageSupport(mediaSupport, sessionAgent) === 'none';
+  const mediaReason = imagesBlocked ? `${agentDisplayName(sessionAgent)} não aceita imagens: remova o anexo ou troque de agente` : null;
+  const canSendNow = Boolean(project) && isTauriRuntime && Boolean(selectedAdapter?.installed) && !imagesBlocked;
   const disabledReason = !isTauriRuntime
     ? 'Disponível na janela desktop'
     : !project
@@ -324,8 +354,8 @@ export function ChatWorkspace({ project, workspace, initialProvider, initialProm
         ? 'Nenhum agente detectado neste host'
         : adaptersLoaded && selectedAdapter && !selectedAdapter.installed
           ? `${agentDisplayName(provider)} não está instalado neste host`
-          : null;
-  const canSend = Boolean(prompt.trim()) && !busy && Boolean(project) && isTauriRuntime && Boolean(selectedAdapter?.installed);
+          : mediaReason;
+  const canSend = (Boolean(prompt.trim()) || mediaAtt.media.length > 0) && !busy && canSendNow;
 
   const onScroll = () => {
     const node = scrollRef.current;
@@ -388,8 +418,9 @@ export function ChatWorkspace({ project, workspace, initialProvider, initialProm
             {chatLines.map((line, index) => {
               const previous = chatLines[index - 1];
               const groupStart = line.role === 'user' || !previous || previous.role !== line.role;
+              if (line.role === 'system') return <article key={line.id} className="chat-msg chat-msg--system" role="status">{line.text}</article>;
               return line.role === 'user' ? (
-                <article key={line.id} className="chat-msg chat-msg--user"><div className="chat-bubble">{line.text}</div></article>
+                <article key={line.id} className="chat-msg chat-msg--user"><div className="chat-bubble">{line.text}{line.media?.length ? <div className="chat-bubble-media">{line.media.map((file) => <MediaChip key={file.path} file={file} onOpen={setPreviewFile} />)}</div> : null}</div></article>
               ) : (
                 <article key={line.id} className="chat-msg chat-msg--agent" data-grouped={!groupStart || undefined}>
                   <span className="chat-msg-avatar">{groupStart && <AgentAvatar agentId={lineAgent} size={26} />}</span>
@@ -415,21 +446,34 @@ export function ChatWorkspace({ project, workspace, initialProvider, initialProm
           <button type="button" aria-label="Dispensar erro" onClick={() => { setError(''); setFailedPrompt(null); }}>×</button>
         </div>
       )}
+      <MediaPreviewDialog file={previewFile} onClose={() => setPreviewFile(null)} />
       <ChatComposer
         value={prompt}
         onChange={setPrompt}
-        onSubmit={submit}
+        onSubmit={() => submit()}
         onStop={() => void stop()}
         onAttach={() => void attachFile()}
-        onToggleVoice={voice.toggle}
-        recording={voice.isRecording}
+        voice={{ state: voice.state, level: voice.level, seconds: voice.seconds, pushToTalk: loadMediaPushToTalk(), onToggle: voice.toggle, onPressStart: voice.pressStart, onPressEnd: voice.pressEnd, onCancel: voice.cancel }}
+        media={{
+          items: mediaAtt.media,
+          busy: mediaAtt.busy,
+          notice: mediaAtt.notice,
+          onRemove: mediaAtt.remove,
+          onOpen: setPreviewFile,
+          onDismissNotice: mediaAtt.dismiss,
+          onPasteFiles: (files) => void mediaAtt.addFiles(files),
+          onDropPaths: (paths) => void mediaAtt.addPaths(paths),
+          onUnsupported: mediaAtt.report,
+          onPickImages: () => void pickImages().then((paths) => (paths.length ? mediaAtt.addPaths(paths) : undefined)).catch((caught) => mediaAtt.report(runtimeErrorMessage(caught, 'Não foi possível abrir o seletor de imagens.'))),
+          onCapture: (mode) => void mediaAtt.capture(mode),
+        }}
         running={Boolean(selectedSession?.status === 'running')}
         canSend={canSend}
         disabledReason={disabledReason}
         enterSends={loadPreferences().chatEnterSends}
         attachments={attachments}
         onRemoveAttachment={(path) => setAttachments((current) => current.filter((item) => item.path !== path))}
-        agentPicker={<AgentPicker adapters={adapters} selected={provider} onSelect={chooseAgent} hostLabel={hostId === 'local' ? 'local' : 'SSH'} sandboxLabel={SANDBOX_LABEL[sandbox]} terminalAgents={onOpenAgentTerminal ? terminalAgents : []} onOpenTerminalAgent={onOpenAgentTerminal ? (agent) => { const message = onOpenAgentTerminal({ id: agent.id, name: agent.name, path: agent.path }); if (message) setError(message); } : undefined} />}
+        agentPicker={<AgentPicker adapters={adapters} selected={provider} onSelect={chooseAgent} hostLabel={hostId === 'local' ? 'local' : 'SSH'} sandboxLabel={SANDBOX_LABEL[sandbox]} authById={agentAuth.auth} onOpenAgents={onOpenAgentSettings} terminalAgents={onOpenAgentTerminal ? terminalAgents : []} onOpenTerminalAgent={onOpenAgentTerminal ? (agent) => { const message = onOpenAgentTerminal({ id: agent.id, name: agent.name, path: agent.path }); if (message) setError(message); } : undefined} />}
         modelPicker={<ModelPicker projectId={project?.id} provider={provider} value={model} onChange={(next) => {
           setModel(next);
           try { localStorage.setItem(`cactos-ide.chat-model.v1:${project?.id ?? 'none'}:${provider}`, next); } catch { /* preferência opcional */ }

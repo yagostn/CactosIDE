@@ -113,7 +113,7 @@ export function SettingsPage({ projectPath, dirtyFileCount, initialCategory = 'g
               <>
                 <h1 className="cx-settings-title">{meta.title}</h1>
                 <p className="cx-settings-subtitle">{meta.description} <span className="cx-chip cx-chip--muted">{SCOPE_LABEL[meta.scope]}</span></p>
-                <div className="cx-settings-card" data-layout={category === 'agents' || category === 'editor' || category === 'accounts' ? 'sections' : 'rows'}>
+                <div className="cx-settings-card" data-layout={category === 'agents' || category === 'editor' || category === 'accounts' || category === 'mcp' || category === 'media' || category === 'remote' ? 'sections' : 'rows'}>
                   {CATEGORY_RENDERERS[category]({ preferences, update, reset: () => setPreferences(DEFAULTS), hostId, sshConnections, projectPath, dirtyFileCount, onOpenTaskHub, onRunAgentLogin, onOpenAgent, onOpenSshTerminal, onSshProjectCreated })}
                 </div>
               </>

@@ -2,7 +2,15 @@ mod agent_detection;
 mod agent_models;
 mod agent_usage;
 mod browser;
+mod checkpoints;
 mod host_processes;
+mod mcp_hub;
+mod mcp_inject;
+mod media;
+mod orch_commands;
+mod orch_engine;
+mod orch_model;
+mod orch_store;
 mod workspace_tools;
 
 use std::{
@@ -159,6 +167,8 @@ pub enum AppError {
     FileTooLarge(String),
     #[error("já existe um arquivo neste caminho: {0}")]
     FileExists(String),
+    #[error("o arquivo mudou no disco desde que foi aberto: {0}")]
+    FileConflict(String),
     #[error("erro de terminal: {0}")]
     Terminal(String),
     #[error("erro de Git: {0}")]
@@ -1289,6 +1299,219 @@ fn gemini_args(sandbox: &str, external_session_id: Option<&str>) -> Vec<String> 
     args
 }
 
+/// Agentes sem protocolo de eventos estruturado verificado: rodam em modo headless e a saída em texto vira o chat.
+/// (id, provider, nome, executável, protocolo)
+const HEADLESS_AGENTS: [(&str, &str, &str, &str, &str); 5] = [
+    (
+        "copilot",
+        "github",
+        "GitHub Copilot CLI",
+        "copilot",
+        "copilot --prompt (texto)",
+    ),
+    (
+        "cursor-agent",
+        "cursor",
+        "Cursor Agent CLI",
+        "cursor-agent",
+        "cursor-agent -p --output-format text",
+    ),
+    (
+        "kiro-cli",
+        "aws",
+        "Kiro CLI",
+        "kiro-cli",
+        "kiro-cli chat --no-interactive",
+    ),
+    (
+        "antigravity",
+        "google",
+        "Antigravity",
+        "agy",
+        "agy --print --output-format text",
+    ),
+    (
+        "grok",
+        "xai",
+        "Grok CLI",
+        "grok",
+        "grok --single --output-format plain",
+    ),
+];
+
+fn headless_agent_definition(
+    id: &str,
+) -> Option<&'static (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+)> {
+    HEADLESS_AGENTS.iter().find(|agent| agent.0 == id)
+}
+
+fn headless_adapter(id: &str) -> Option<AgentAdapterInfo> {
+    let (id, provider, name, executable, protocol) = headless_agent_definition(id)?;
+    Some(detect_agent_adapter(
+        id,
+        provider,
+        name,
+        executable,
+        &[
+            "headless",
+            "streaming-events",
+            "session-resume",
+            "process-cancellation",
+        ],
+        protocol,
+    ))
+}
+
+/// Argumentos do modo headless de cada agente. Apenas flags verificadas em `--help`; o prompt vai como valor de uma
+/// flag (`--flag=valor`) ou após `--`, nunca interpretado como opção. O sandbox nunca vira acesso total: shell é negado
+/// ou o agente roda em modo somente leitura/edição conforme o sandbox escolhido.
+fn extend_args(args: &mut Vec<String>, values: &[&str]) {
+    args.extend(values.iter().map(|value| (*value).to_string()));
+}
+
+/// Argumentos do modo headless de cada agente (ver HEADLESS_AGENTS).
+fn headless_agent_args(
+    id: &str,
+    sandbox: &str,
+    prompt: &str,
+    model: Option<&str>,
+    resume: bool,
+) -> Result<Vec<String>, AppError> {
+    let write = sandbox == "workspace-write";
+    let mut args: Vec<String> = Vec::new();
+    match id {
+        "copilot" => {
+            // Regras de negação têm precedência sobre --allow-all-tools (necessário no modo não interativo).
+            extend_args(
+                &mut args,
+                &["--allow-all-tools", "--deny-tool=shell", "--no-color"],
+            );
+            if !write {
+                extend_args(&mut args, &["--deny-tool=write"]);
+            }
+            if resume {
+                extend_args(&mut args, &["--continue"]);
+            }
+            append_model_arg(&mut args, model);
+            args.push(format!("--prompt={prompt}"));
+        }
+        "cursor-agent" => {
+            extend_args(&mut args, &["-p", "--output-format", "text", "--trust"]);
+            if write {
+                extend_args(&mut args, &["--sandbox", "enabled"]);
+            } else {
+                extend_args(&mut args, &["--mode", "plan"]);
+            }
+            if resume {
+                extend_args(&mut args, &["--continue"]);
+            }
+            append_model_arg(&mut args, model);
+            args.push("--".into());
+            args.push(prompt.to_string());
+        }
+        "kiro-cli" => {
+            extend_args(&mut args, &["chat", "--no-interactive"]);
+            extend_args(
+                &mut args,
+                &[if write {
+                    "--trust-tools=fs_read,fs_write"
+                } else {
+                    "--trust-tools=fs_read"
+                }],
+            );
+            if resume {
+                extend_args(&mut args, &["--resume"]);
+            }
+            append_model_arg(&mut args, model);
+            args.push("--".into());
+            args.push(prompt.to_string());
+        }
+        "antigravity" => {
+            extend_args(
+                &mut args,
+                &[
+                    "--output-format",
+                    "text",
+                    "--mode",
+                    if write { "accept-edits" } else { "plan" },
+                ],
+            );
+            if resume {
+                extend_args(&mut args, &["--continue"]);
+            }
+            append_model_arg(&mut args, model);
+            args.push(format!("--print={prompt}"));
+        }
+        "grok" => {
+            extend_args(
+                &mut args,
+                &[
+                    "--output-format=plain",
+                    "--permission-mode",
+                    if write { "acceptEdits" } else { "plan" },
+                ],
+            );
+            if resume {
+                extend_args(&mut args, &["--continue"]);
+            }
+            append_model_arg(&mut args, model);
+            args.push(format!("--single={prompt}"));
+        }
+        _ => {
+            return Err(AppError::Terminal(
+                "o adaptador ainda não possui execução de sessão implementada".into(),
+            ))
+        }
+    }
+    Ok(args)
+}
+
+/// Remove sequências ANSI (cores, cursor, OSC) da saída em texto dos agentes headless.
+fn strip_ansi(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut chars = line.chars().peekable();
+    while let Some(character) = chars.next() {
+        if character != '\u{1b}' {
+            if character != '\r' {
+                out.push(character);
+            }
+            continue;
+        }
+        match chars.peek() {
+            Some('[') => {
+                chars.next();
+                for next in chars.by_ref() {
+                    if ('@'..='~').contains(&next) {
+                        break;
+                    }
+                }
+            }
+            Some(']') => {
+                chars.next();
+                while let Some(next) = chars.next() {
+                    if next == '\u{7}' || (next == '\u{1b}' && chars.peek() == Some(&'\\')) {
+                        if next == '\u{1b}' {
+                            chars.next();
+                        }
+                        break;
+                    }
+                }
+            }
+            Some(_) => {
+                chars.next();
+            }
+            None => {}
+        }
+    }
+    out
+}
+
 fn validate_agent_model(model: Option<String>) -> Result<Option<String>, AppError> {
     let Some(model) = model
         .map(|value| value.trim().to_string())
@@ -1309,10 +1532,29 @@ fn validate_agent_model(model: Option<String>) -> Result<Option<String>, AppErro
     Ok(Some(model))
 }
 
+/// Insere `--image <arquivo>` logo depois do subcomando (`exec` ou `exec resume`). A flag é variádica: precisa vir antes
+/// de outra flag, senão engoliria o prompt posicional que fica no fim.
+fn insert_image_args(arguments: &mut Vec<String>, after: usize, image_args: &[String]) {
+    let at = after.min(arguments.len());
+    arguments.splice(at..at, image_args.iter().cloned());
+}
+
 fn append_model_arg(arguments: &mut Vec<String>, model: Option<&str>) {
     if let Some(model) = model {
         arguments.extend(["--model".to_string(), model.to_string()]);
     }
+}
+
+/// Argumentos do Claude com os MCPs do Hub. `--mcp-config` é variádico (consome valores até a próxima flag), então vem
+/// SEMPRE antes de `-p`, nunca antes do prompt posicional.
+fn claude_args_with_mcp(
+    mcp_args: &[String],
+    sandbox: &str,
+    external_session_id: Option<&str>,
+) -> Vec<String> {
+    let mut args = mcp_args.to_vec();
+    args.extend(claude_args(sandbox, external_session_id));
+    args
 }
 
 fn claude_args(sandbox: &str, external_session_id: Option<&str>) -> Vec<String> {
@@ -1933,6 +2175,11 @@ async fn detect_agents(
 ) -> Result<Vec<AgentAdapterInfo>, AppError> {
     let database = pool(&state)?;
     let mut adapters = vec![codex_adapter(), claude_adapter(), gemini_adapter()];
+    adapters.extend(
+        HEADLESS_AGENTS
+            .iter()
+            .filter_map(|agent| headless_adapter(agent.0)),
+    );
     for adapter in &mut adapters {
         apply_manual_agent_detection(&database, project_path.as_deref(), adapter).await?;
     }
@@ -4677,8 +4924,9 @@ fn spawn_agent_output_reader(
     std::thread::spawn(move || {
         for line in BufReader::new(stdout).lines() {
             let Ok(line) = line else { break };
-            let event = serde_json::from_str::<serde_json::Value>(&line)
-                .unwrap_or_else(|_| serde_json::json!({ "type": "raw", "text": line }));
+            let event = serde_json::from_str::<serde_json::Value>(&line).unwrap_or_else(
+                |_| serde_json::json!({ "type": "raw", "text": strip_ansi(&line) }),
+            );
             let terminal_event =
                 event.get("type").and_then(serde_json::Value::as_str) == Some("result");
             let database = database.clone();
@@ -4749,6 +4997,8 @@ fn spawn_agent_exit_watcher(
     session_id: String,
     child: Arc<Mutex<Child>>,
     database: SqlitePool,
+    // Arquivos temporários de MCP da sessão: apagados quando esta thread termina (processo encerrado).
+    _session_files: mcp_inject::SessionFiles,
 ) {
     std::thread::spawn(move || loop {
         let result = child
@@ -4834,6 +5084,7 @@ async fn ensure_agent_record(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 async fn start_agent_session(
     app: AppHandle,
     provider: String,
@@ -4842,6 +5093,7 @@ async fn start_agent_session(
     sandbox: String,
     approval_id: Option<String>,
     model: Option<String>,
+    images: Option<Vec<String>>,
     state: State<'_, AppState>,
 ) -> Result<AgentSessionRecord, AppError> {
     let database = pool(&state)?;
@@ -4853,6 +5105,7 @@ async fn start_agent_session(
         sandbox,
         approval_id,
         model,
+        images,
         database,
         state.agents.clone(),
     )
@@ -4868,6 +5121,7 @@ async fn start_agent_runtime(
     sandbox: String,
     approval_id: Option<String>,
     model: Option<String>,
+    images: Option<Vec<String>>,
     database: SqlitePool,
     agents: Arc<Mutex<HashMap<String, AgentSession>>>,
 ) -> Result<AgentSessionRecord, AppError> {
@@ -4885,11 +5139,11 @@ async fn start_agent_runtime(
             "codex" => codex_adapter(),
             "claude" => claude_adapter(),
             "gemini" => gemini_adapter(),
-            _ => {
-                return Err(AppError::Terminal(
+            other => headless_adapter(other).ok_or_else(|| {
+                AppError::Terminal(
                     "o adaptador ainda não possui execução de sessão implementada".into(),
-                ))
-            }
+                )
+            })?,
         }
     };
     let manual_arguments = if let Some((executable, arguments)) =
@@ -4907,6 +5161,15 @@ async fn start_agent_runtime(
         )));
     }
     let prompt = prompt.trim();
+    // Imagens anexadas: só de pastas de mídia da Cactos e só para CLIs com suporte verificado (ver media.rs).
+    if remote_project.is_some() && images.as_ref().is_some_and(|list| !list.is_empty()) {
+        return Err(AppError::Permission(
+            "imagens locais não podem ser enviadas a sessões em hosts SSH".into(),
+        ));
+    }
+    let image_delivery = media::images_for_session(&app, &adapter.id, &images)?;
+    let prompt_with_images = format!("{prompt}{}", image_delivery.prompt_suffix);
+    let prompt = prompt_with_images.as_str();
     if prompt.is_empty() || prompt.len() > 50_000 {
         return Err(AppError::Terminal("o prompt do agente é inválido".into()));
     }
@@ -4932,6 +5195,8 @@ async fn start_agent_runtime(
         local
     };
     let mut agent_arguments = Vec::new();
+    // MCPs do Hub autorizados para este agente/projeto/permissão (sem tocar nas configs globais do agente).
+    let mcp = mcp_inject::prepare_for_process(&app, &adapter.id, &project_path, sandbox);
     if adapter.id == "codex" {
         agent_arguments.extend(
             [
@@ -4944,7 +5209,10 @@ async fn start_agent_runtime(
             .into_iter()
             .map(ToString::to_string),
         );
+        insert_image_args(&mut agent_arguments, 1, &image_delivery.args);
+        insert_image_args(&mut agent_arguments, 2, &image_delivery.args);
         append_model_arg(&mut agent_arguments, model.as_deref());
+        agent_arguments.extend(mcp.args.clone());
         agent_arguments.extend(manual_arguments.clone());
         agent_arguments.push(prompt.to_string());
     } else if adapter.id == "gemini" {
@@ -4952,8 +5220,18 @@ async fn start_agent_runtime(
         append_model_arg(&mut agent_arguments, model.as_deref());
         agent_arguments.extend(manual_arguments.clone());
         agent_arguments.push(prompt.to_string());
+    } else if headless_agent_definition(&adapter.id).is_some() {
+        agent_arguments.extend(headless_agent_args(
+            &adapter.id,
+            sandbox,
+            prompt,
+            model.as_deref(),
+            false,
+        )?);
+        command.stdin(Stdio::null());
     } else {
-        agent_arguments.extend(claude_args(sandbox, None));
+        // `--mcp-config` é variádico: vem antes de `-p` para nunca engolir o prompt posicional.
+        agent_arguments.extend(claude_args_with_mcp(&mcp.args, sandbox, None));
         append_model_arg(&mut agent_arguments, model.as_deref());
         agent_arguments.extend(manual_arguments.clone());
         if sandbox == "workspace-write" {
@@ -4973,6 +5251,7 @@ async fn start_agent_runtime(
         }
     } else {
         command.args(&agent_arguments);
+        command.envs(&mcp.env);
     }
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = command.spawn().map_err(|error| {
@@ -5027,6 +5306,15 @@ async fn start_agent_runtime(
                 project_path: project_path.clone(),
             },
         );
+    if let Some(notice) = mcp_inject::plan_notice(&mcp.plan) {
+        let _ = persist_agent_event(
+            &app,
+            &database,
+            &session_id,
+            serde_json::json!({ "type": "mcp_injection", "text": notice }),
+        )
+        .await;
+    }
     spawn_agent_output_reader(
         app.clone(),
         database.clone(),
@@ -5036,7 +5324,14 @@ async fn start_agent_runtime(
         stdout,
     );
     spawn_agent_stderr_reader(app.clone(), database.clone(), session_id.clone(), stderr);
-    spawn_agent_exit_watcher(app, agents, session_id.clone(), child, database.clone());
+    spawn_agent_exit_watcher(
+        app,
+        agents,
+        session_id.clone(),
+        child,
+        database.clone(),
+        mcp.files,
+    );
     Ok(sqlx::query_as::<_, AgentSessionRecord>("SELECT id, agent_id, project_path, cwd, external_session_id, status, sandbox, created_at, started_at, ended_at FROM agent_sessions WHERE id = ?")
         .bind(session_id)
         .fetch_one(&database)
@@ -5052,6 +5347,7 @@ async fn resume_agent_runtime(
     sandbox: String,
     approval_id: Option<String>,
     model: Option<String>,
+    images: Option<Vec<String>>,
     database: SqlitePool,
     agents: Arc<Mutex<HashMap<String, AgentSession>>>,
 ) -> Result<AgentSessionRecord, AppError> {
@@ -5072,6 +5368,17 @@ async fn resume_agent_runtime(
         .fetch_optional(&database)
         .await?
         .ok_or_else(|| AppError::Terminal("sessão de agente não encontrada".into()))?;
+    if remote_project.is_some() && images.as_ref().is_some_and(|list| !list.is_empty()) {
+        return Err(AppError::Permission(
+            "imagens locais não podem ser enviadas a sessões em hosts SSH".into(),
+        ));
+    }
+    let image_delivery = media::images_for_session(&app, &record.agent_id, &images)?;
+    let prompt_with_images = format!("{prompt}{}", image_delivery.prompt_suffix);
+    let prompt = prompt_with_images.as_str();
+    if prompt.len() > 50_000 {
+        return Err(AppError::Terminal("o prompt do agente é inválido".into()));
+    }
     let sandbox = validate_agent_sandbox(&record.sandbox)?;
     let model = validate_agent_model(model)?;
     if requested_sandbox != sandbox {
@@ -5079,9 +5386,16 @@ async fn resume_agent_runtime(
             "a retomada deve preservar o sandbox original da sessão".into(),
         ));
     }
-    let external_session_id = record.external_session_id.ok_or_else(|| {
-        AppError::Terminal("a sessão ainda não forneceu um identificador retomável".into())
-    })?;
+    let external_session_id = match record.external_session_id {
+        Some(value) => value,
+        // Agentes headless retomam pela conversa mais recente do diretório (sem identificador próprio).
+        None if headless_agent_definition(&record.agent_id).is_some() => String::new(),
+        None => {
+            return Err(AppError::Terminal(
+                "a sessão ainda não forneceu um identificador retomável".into(),
+            ))
+        }
+    };
     let mut adapter = if remote_project.is_some() {
         remote_agent_adapter(&database, &project_path, &record.agent_id).await?
     } else {
@@ -5089,11 +5403,11 @@ async fn resume_agent_runtime(
             "codex" => codex_adapter(),
             "claude" => claude_adapter(),
             "gemini" => gemini_adapter(),
-            _ => {
-                return Err(AppError::Terminal(
+            other => headless_adapter(other).ok_or_else(|| {
+                AppError::Terminal(
                     "o adaptador desta sessão ainda não possui retomada implementada".into(),
-                ))
-            }
+                )
+            })?,
         }
     };
     let manual_arguments = if let Some((executable, arguments)) =
@@ -5138,6 +5452,8 @@ async fn resume_agent_runtime(
         local
     };
     let mut agent_arguments = Vec::new();
+    // MCPs do Hub autorizados para este agente/projeto/permissão (sem tocar nas configs globais do agente).
+    let mcp = mcp_inject::prepare_for_process(&app, &adapter.id, &project_path, sandbox);
     if adapter.id == "codex" {
         agent_arguments.extend(
             [
@@ -5151,6 +5467,7 @@ async fn resume_agent_runtime(
             .map(ToString::to_string),
         );
         append_model_arg(&mut agent_arguments, model.as_deref());
+        agent_arguments.extend(mcp.args.clone());
         agent_arguments.extend(manual_arguments.clone());
         agent_arguments.push(prompt.to_string());
     } else if adapter.id == "gemini" {
@@ -5158,8 +5475,21 @@ async fn resume_agent_runtime(
         append_model_arg(&mut agent_arguments, model.as_deref());
         agent_arguments.extend(manual_arguments.clone());
         agent_arguments.push(prompt.to_string());
+    } else if headless_agent_definition(&adapter.id).is_some() {
+        agent_arguments.extend(headless_agent_args(
+            &adapter.id,
+            sandbox,
+            prompt,
+            model.as_deref(),
+            true,
+        )?);
+        command.stdin(Stdio::null());
     } else {
-        agent_arguments.extend(claude_args(sandbox, Some(external_session_id.as_str())));
+        agent_arguments.extend(claude_args_with_mcp(
+            &mcp.args,
+            sandbox,
+            Some(external_session_id.as_str()),
+        ));
         append_model_arg(&mut agent_arguments, model.as_deref());
         agent_arguments.extend(manual_arguments.clone());
         if sandbox == "workspace-write" {
@@ -5179,6 +5509,7 @@ async fn resume_agent_runtime(
         }
     } else {
         command.args(&agent_arguments);
+        command.envs(&mcp.env);
     }
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = command.spawn().map_err(|error| {
@@ -5229,6 +5560,15 @@ async fn resume_agent_runtime(
                 project_path: project_path.clone(),
             },
         );
+    if let Some(notice) = mcp_inject::plan_notice(&mcp.plan) {
+        let _ = persist_agent_event(
+            &app,
+            &database,
+            &session_id,
+            serde_json::json!({ "type": "mcp_injection", "text": notice }),
+        )
+        .await;
+    }
     spawn_agent_output_reader(
         app.clone(),
         database.clone(),
@@ -5238,7 +5578,14 @@ async fn resume_agent_runtime(
         stdout,
     );
     spawn_agent_stderr_reader(app.clone(), database.clone(), session_id.clone(), stderr);
-    spawn_agent_exit_watcher(app, agents, session_id.clone(), child, database.clone());
+    spawn_agent_exit_watcher(
+        app,
+        agents,
+        session_id.clone(),
+        child,
+        database.clone(),
+        mcp.files,
+    );
     Ok(sqlx::query_as::<_, AgentSessionRecord>("SELECT id, agent_id, project_path, cwd, external_session_id, status, sandbox, created_at, started_at, ended_at FROM agent_sessions WHERE id = ?")
         .bind(session_id)
         .fetch_one(&database)
@@ -5246,6 +5593,7 @@ async fn resume_agent_runtime(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 async fn resume_agent_session(
     app: AppHandle,
     project_path: String,
@@ -5254,6 +5602,7 @@ async fn resume_agent_session(
     sandbox: String,
     approval_id: Option<String>,
     model: Option<String>,
+    images: Option<Vec<String>>,
     state: State<'_, AppState>,
 ) -> Result<AgentSessionRecord, AppError> {
     let database = pool(&state)?;
@@ -5265,6 +5614,7 @@ async fn resume_agent_session(
         sandbox,
         approval_id,
         model,
+        images,
         database,
         state.agents.clone(),
     )
@@ -5644,6 +5994,7 @@ async fn dispatch_agent_message_runtime(
         recipient_id.clone(),
         prompt,
         recipient.sandbox.clone(),
+        None,
         None,
         None,
         database.clone(),
@@ -6482,6 +6833,8 @@ async fn initialize_runtime(
         .app_data_dir()
         .map_err(|error| AppError::InvalidProjectPath(error.to_string()))?;
     std::fs::create_dir_all(&data_dir)?;
+    // Arquivos temporários de MCP de execuções anteriores (podem conter segredos) não sobrevivem ao app.
+    mcp_inject::wipe_stale_session_files(&data_dir);
     let database_path = data_dir.join("workflow-ide.sqlite3");
     let options = SqliteConnectOptions::new()
         .filename(&database_path)
@@ -6539,16 +6892,23 @@ async fn initialize_runtime(
     .bind(&reconciled_at)
     .execute(&database)
     .await?;
+    let orchestration_db = database.clone();
     *state
         .db
         .lock()
         .map_err(|_| AppError::RuntimeNotInitialized)? = Some(database);
+    if !ORCHESTRATION_STARTED.swap(true, Ordering::SeqCst) {
+        orch_commands::spawn_background(app.clone(), orchestration_db, state.agents.clone());
+    }
     info!(path = %database_path.display(), "runtime inicializado");
     Ok(RuntimeInfo {
         database_path: database_path.to_string_lossy().into_owned(),
         platform: std::env::consts::OS.to_string(),
     })
 }
+
+/// O ciclo de fundo da orquestração roda uma única vez por processo, mesmo se o runtime for reinicializado.
+static ORCHESTRATION_STARTED: AtomicBool = AtomicBool::new(false);
 
 async fn reconcile_agent_sessions(
     database: &SqlitePool,
@@ -7541,11 +7901,36 @@ async fn read_project_image(
     )))
 }
 
+/// `expected`: conteúdo que o chamador viu por último. `None` = sem verificação (comportamento antigo).
+fn check_expected_content(
+    path: &Path,
+    expected: Option<&str>,
+    relative_path: &str,
+) -> Result<(), AppError> {
+    let Some(expected) = expected else {
+        return Ok(());
+    };
+    match fs::read(path) {
+        Ok(current) if current == expected.as_bytes() => Ok(()),
+        Ok(_) => Err(AppError::FileConflict(relative_path.to_string())),
+        // arquivo novo (nunca existiu) ou vazio no editor: nada a proteger; se tinha conteúdo e sumiu, é conflito
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            if expected.is_empty() {
+                Ok(())
+            } else {
+                Err(AppError::FileConflict(relative_path.to_string()))
+            }
+        }
+        Err(error) => Err(error.into()),
+    }
+}
+
 #[tauri::command]
 async fn write_file(
     project_path: String,
     relative_path: String,
     content: String,
+    expected_content: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<(), AppError> {
     if content.len() > 2 * 1024 * 1024 {
@@ -7568,6 +7953,9 @@ async fn write_file(
         return Ok(());
     }
     let (_, file_path) = safe_project_path(&project_path, &relative_path, true)?;
+    // Proteção contra sobrescrita silenciosa: se o editor informa o conteúdo que viu por último e o disco é outro
+    // (um agente ou outro programa alterou o arquivo), a gravação é recusada para o usuário decidir.
+    check_expected_content(&file_path, expected_content.as_deref(), &relative_path)?;
     fs::write(file_path, content)?;
     let database = pool(&state)?;
     audit_user_operation(
@@ -11743,6 +12131,178 @@ async fn list_ssh_connections(
         .await?)
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SshDirectoryListing {
+    path: String,
+    directories: Vec<String>,
+}
+
+fn ssh_directory_list_command(path: &str) -> Result<String, AppError> {
+    let path = path.trim();
+    if !path.is_empty()
+        && (!path.starts_with('/') || path.len() > 4096 || path.chars().any(char::is_control))
+    {
+        return Err(AppError::InvalidProjectPath(
+            "o diretório SSH precisa ter um caminho absoluto válido".into(),
+        ));
+    }
+    let change_directory = if path.is_empty() {
+        "cd".to_string()
+    } else {
+        format!("cd {}", shell_quote(path))
+    };
+    Ok(format!(
+        "{change_directory} 2>/dev/null || exit 2; physical=$(pwd -P) || exit 2; printf '%s\\0' \"$physical\"; for item in ./* ./.[!.]* ./..?*; do [ -d \"$item\" ] || continue; name=\"${{item##*/}}\"; printf '%s\\0' \"$name\"; done"
+    ))
+}
+
+#[tauri::command]
+async fn list_ssh_directories(
+    connection_id: String,
+    path: String,
+    state: State<'_, AppState>,
+) -> Result<SshDirectoryListing, AppError> {
+    let database = pool(&state)?;
+    let connection = load_ssh_connection(&database, &connection_id).await?;
+    let output =
+        run_ssh_command(&database, &connection, &ssh_directory_list_command(&path)?).await?;
+    let mut items = output.split('\0');
+    let canonical_path = items.next().unwrap_or("");
+    if !canonical_path.starts_with('/') || canonical_path.chars().any(char::is_control) {
+        return Err(AppError::InvalidProjectPath(
+            "o host SSH não retornou um diretório absoluto".into(),
+        ));
+    }
+    let mut directories = items
+        .filter(|name| {
+            !name.is_empty() && *name != "." && *name != ".." && !name.chars().any(char::is_control)
+        })
+        .map(str::to_string)
+        .collect::<Vec<_>>();
+    directories.sort_by_key(|name| name.to_lowercase());
+    Ok(SshDirectoryListing {
+        path: canonical_path.to_string(),
+        directories,
+    })
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+struct SshConfigHost {
+    alias: String,
+    host: String,
+    username: Option<String>,
+    port: Option<i64>,
+}
+
+#[derive(Default)]
+struct SshConfigBlock {
+    aliases: Vec<String>,
+    host: Option<String>,
+    username: Option<String>,
+    port: Option<i64>,
+}
+
+fn parse_ssh_config_hosts(content: &str) -> Vec<SshConfigHost> {
+    let mut blocks = Vec::new();
+    let mut block = SshConfigBlock::default();
+    for line in content.lines() {
+        let line = line.split('#').next().unwrap_or("").trim();
+        let Some((key, value)) =
+            line.split_once(|character: char| character.is_whitespace() || character == '=')
+        else {
+            continue;
+        };
+        let value = value.trim().trim_start_matches('=').trim();
+        let first = value
+            .split_whitespace()
+            .next()
+            .unwrap_or("")
+            .trim_matches('"');
+        match key.to_ascii_lowercase().as_str() {
+            "host" => {
+                blocks.push(block);
+                block = SshConfigBlock {
+                    aliases: value
+                        .split_whitespace()
+                        .map(|alias| alias.trim_matches('"').to_string())
+                        .filter(|alias| {
+                            !alias.is_empty()
+                                && !alias
+                                    .chars()
+                                    .any(|character| matches!(character, '*' | '?' | '!'))
+                        })
+                        .collect(),
+                    ..Default::default()
+                };
+            }
+            "match" => {
+                blocks.push(block);
+                block = SshConfigBlock::default();
+            }
+            "hostname"
+                if !block.aliases.is_empty() && block.host.is_none() && !first.is_empty() =>
+            {
+                block.host = Some(first.to_string())
+            }
+            "user"
+                if !block.aliases.is_empty() && block.username.is_none() && !first.is_empty() =>
+            {
+                block.username = Some(first.to_string())
+            }
+            "port" if !block.aliases.is_empty() && block.port.is_none() => {
+                block.port = first
+                    .parse::<i64>()
+                    .ok()
+                    .filter(|port| (1..=65_535).contains(port))
+            }
+            _ => {}
+        }
+    }
+    blocks.push(block);
+    let mut seen = HashSet::new();
+    blocks
+        .into_iter()
+        .flat_map(|block| {
+            let SshConfigBlock {
+                aliases,
+                host,
+                username,
+                port,
+            } = block;
+            aliases.into_iter().map(move |alias| SshConfigHost {
+                host: host
+                    .as_deref()
+                    .filter(|value| !value.contains('%'))
+                    .unwrap_or(&alias)
+                    .to_string(),
+                alias,
+                username: username.clone(),
+                port,
+            })
+        })
+        .filter(|host| seen.insert(host.alias.clone()))
+        .collect()
+}
+
+#[tauri::command]
+async fn list_ssh_config_hosts() -> Result<Vec<SshConfigHost>, AppError> {
+    let Some(home) = vscode_home_directory() else {
+        return Ok(Vec::new());
+    };
+    let path = home.join(".ssh/config");
+    if !path.exists() {
+        return Ok(Vec::new());
+    }
+    if fs::metadata(&path)?.len() > 1_048_576 {
+        return Err(AppError::Permission(
+            "arquivo ~/.ssh/config é grande demais para importar".into(),
+        ));
+    }
+    Ok(parse_ssh_config_hosts(&fs::read_to_string(path)?))
+}
+
 #[tauri::command]
 async fn save_ssh_connection(
     input: SshConnectionInput,
@@ -12578,6 +13138,7 @@ async fn execute_workflow_run_inner(
                     sandbox.clone(),
                     None,
                     node.model.clone(),
+                    None,
                     database.clone(),
                     agents.clone(),
                 )
@@ -13611,6 +14172,42 @@ pub fn run() {
             agent_detection::probe_executable,
             agent_models::list_agent_models,
             agent_usage::agent_usage,
+            mcp_hub::mcp_hub_list,
+            mcp_hub::mcp_hub_save,
+            mcp_hub::mcp_hub_delete,
+            mcp_hub::mcp_hub_test,
+            mcp_hub::mcp_hub_scan_clients,
+            mcp_hub::mcp_hub_import,
+            mcp_hub::mcp_hub_sync_preview,
+            mcp_hub::mcp_hub_sync_apply,
+            mcp_hub::mcp_hub_backups,
+            mcp_hub::mcp_hub_restore,
+            mcp_inject::mcp_hub_prepare_session,
+            mcp_inject::mcp_hub_session_preview,
+            mcp_inject::mcp_hub_agent_support,
+            mcp_inject::mcp_hub_release_session,
+            media::media_save_bytes,
+            media::media_import_file,
+            media::media_capture_screenshot,
+            media::media_preview,
+            media::media_export,
+            media::media_transcribe,
+            media::media_detect_transcriber,
+            media::media_agent_support,
+            media::media_open_privacy_settings,
+            media::media_usage,
+            media::media_clear,
+            media::media_delete,
+            checkpoints::checkpoint_create,
+            checkpoints::checkpoint_list,
+            checkpoints::checkpoint_changes,
+            checkpoints::checkpoint_original,
+            checkpoints::checkpoint_file_diff,
+            checkpoints::checkpoint_restore,
+            checkpoints::checkpoint_delete,
+            checkpoints::checkpoint_prune,
+            checkpoints::checkpoint_overlap,
+            checkpoints::git_merge_conflicts,
             browser::browser_probe,
             browser::open_browser_window,
             browser::browser_window_action,
@@ -13714,6 +14311,34 @@ pub fn run() {
             set_permission_scope,
             list_approvals,
             resolve_approval,
+            orch_commands::orch_agents,
+            orch_commands::orch_snapshot,
+            orch_commands::orch_task_events,
+            orch_commands::orch_task_create,
+            orch_commands::orch_task_update,
+            orch_commands::orch_task_assign,
+            orch_commands::orch_task_delete,
+            orch_commands::orch_task_start,
+            orch_commands::orch_task_cancel,
+            orch_commands::orch_task_replan,
+            orch_commands::orch_task_message,
+            orch_commands::orch_task_verify,
+            orch_commands::orch_task_approve_criterion,
+            orch_commands::orch_task_complete,
+            orch_commands::orch_task_review,
+            orch_commands::orch_task_integrate,
+            orch_commands::orch_task_remove_worktree,
+            orch_commands::orch_task_suggest,
+            orch_commands::orch_memory_save,
+            orch_commands::orch_memory_archive,
+            orch_commands::orch_memory_history,
+            orch_commands::orch_team_save,
+            orch_commands::orch_team_delete,
+            orch_commands::orch_settings_set,
+            orch_commands::orch_plan_start,
+            orch_commands::orch_plan_commit,
+            orch_commands::orch_plan_discard,
+            orch_commands::orch_report,
             start_agent_session,
             resume_agent_session,
             list_agent_sessions,
@@ -13737,6 +14362,8 @@ pub fn run() {
             load_editor_state,
             save_editor_state,
             list_ssh_connections,
+            list_ssh_directories,
+            list_ssh_config_hosts,
             save_ssh_connection,
             delete_ssh_connection,
             test_ssh_connection,
@@ -13758,6 +14385,175 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mcp_do_claude_vem_antes_de_p_para_nao_engolir_o_prompt() {
+        let mcp = vec!["--mcp-config".to_string(), "/tmp/m.json".to_string()];
+        for sandbox in ["read-only", "workspace-write"] {
+            let args = claude_args_with_mcp(&mcp, sandbox, Some("sessao-1"));
+            assert_eq!(&args[..2], ["--mcp-config", "/tmp/m.json"]);
+            assert_eq!(args[2], "-p", "a flag seguinte encerra o valor variádico");
+            let sem = claude_args_with_mcp(&[], sandbox, None);
+            assert_eq!(sem[0], "-p");
+        }
+    }
+
+    #[test]
+    fn gravacao_recusa_sobrescrever_arquivo_alterado_fora_da_ide() {
+        let dir = std::env::temp_dir().join(format!("cactos-guard-{}", Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("a.txt");
+        std::fs::write(&file, "versão do agente\n").unwrap();
+        // o editor abriu "v1" mas o agente já gravou outra coisa
+        let error = check_expected_content(&file, Some("v1\n"), "a.txt").unwrap_err();
+        assert!(matches!(&error, AppError::FileConflict(path) if path == "a.txt"));
+        assert!(error
+            .to_string()
+            .starts_with("o arquivo mudou no disco desde que foi aberto"));
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            "versão do agente\n",
+            "a checagem nunca escreve"
+        );
+        // disco igual ao que o editor viu: pode gravar
+        assert!(check_expected_content(&file, Some("versão do agente\n"), "a.txt").is_ok());
+        // sem verificação (chamadas antigas): comportamento anterior
+        assert!(check_expected_content(&file, None, "a.txt").is_ok());
+        // arquivo apagado por fora: conflito se o editor tinha conteúdo; arquivo novo vazio passa
+        std::fs::remove_file(&file).unwrap();
+        assert!(matches!(
+            check_expected_content(&file, Some("v1\n"), "a.txt"),
+            Err(AppError::FileConflict(_))
+        ));
+        assert!(check_expected_content(&file, Some(""), "a.txt").is_ok());
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn imagens_do_codex_vem_antes_das_flags_para_nao_engolir_o_prompt() {
+        let images = vec![
+            "--image".to_string(),
+            "/m/a.png".to_string(),
+            "--image".to_string(),
+            "/m/b.png".to_string(),
+        ];
+        let mut start: Vec<String> = [
+            "exec",
+            "--json",
+            "--sandbox",
+            "read-only",
+            "--skip-git-repo-check",
+        ]
+        .map(String::from)
+        .to_vec();
+        insert_image_args(&mut start, 1, &images);
+        start.push("o prompt".into());
+        assert_eq!(
+            &start[..6],
+            ["exec", "--image", "/m/a.png", "--image", "/m/b.png", "--json"]
+        );
+        assert_eq!(start.last().unwrap(), "o prompt");
+        let mut resume: Vec<String> = ["exec", "resume", "--json", "id-1"]
+            .map(String::from)
+            .to_vec();
+        insert_image_args(&mut resume, 2, &images);
+        assert_eq!(&resume[..4], ["exec", "resume", "--image", "/m/a.png"]);
+        let mut none = vec!["exec".to_string()];
+        insert_image_args(&mut none, 1, &[]);
+        assert_eq!(none, ["exec"]);
+    }
+
+    #[test]
+    fn agentes_headless_respeitam_sandbox_e_nao_interpretam_prompt_como_flag() {
+        let hostil = "--yolo; rm -rf /";
+        for (id, ..) in HEADLESS_AGENTS {
+            for sandbox in ["read-only", "workspace-write"] {
+                let args =
+                    headless_agent_args(id, sandbox, hostil, Some("modelo-1"), false).unwrap();
+                assert!(
+                    !args.iter().any(|a| [
+                        "--yolo",
+                        "--force",
+                        "--allow-all",
+                        "--always-approve",
+                        "--dangerously-skip-permissions",
+                        "-a",
+                        "--trust-all-tools",
+                        "--allow-all-paths",
+                        "--allow-all-urls",
+                        "bypassPermissions"
+                    ]
+                    .contains(&a.as_str())),
+                    "{id} {sandbox}: {args:?}"
+                );
+                // o prompt só aparece como valor de flag (`--flag=…`) ou depois de `--`
+                let posicao = args.iter().position(|a| a.contains(hostil)).unwrap();
+                let valor_de_flag = args[posicao].starts_with("--") && args[posicao].contains('=');
+                assert!(valor_de_flag || args[posicao - 1] == "--", "{id}: {args:?}");
+            }
+        }
+        assert!(headless_agent_args("claude", "read-only", "x", None, false).is_err());
+    }
+
+    #[test]
+    fn agentes_headless_mapeiam_leitura_escrita_e_continuacao() {
+        let a = |id: &str, sb: &str, resume: bool| {
+            headless_agent_args(id, sb, "oi", None, resume).unwrap()
+        };
+        let tem = |args: &[String], par: &[&str]| {
+            args.windows(par.len())
+                .any(|w| w.iter().zip(par).all(|(x, y)| x == y))
+        };
+        assert!(a("copilot", "read-only", false).contains(&"--deny-tool=write".to_string()));
+        assert!(!a("copilot", "workspace-write", false).contains(&"--deny-tool=write".to_string()));
+        assert!(a("copilot", "workspace-write", false).contains(&"--deny-tool=shell".to_string()));
+        assert!(tem(
+            &a("cursor-agent", "read-only", false),
+            &["--mode", "plan"]
+        ));
+        assert!(tem(
+            &a("cursor-agent", "workspace-write", false),
+            &["--sandbox", "enabled"]
+        ));
+        assert!(a("kiro-cli", "read-only", false).contains(&"--trust-tools=fs_read".to_string()));
+        assert!(a("kiro-cli", "workspace-write", false)
+            .contains(&"--trust-tools=fs_read,fs_write".to_string()));
+        assert!(tem(
+            &a("antigravity", "workspace-write", false),
+            &["--mode", "accept-edits"]
+        ));
+        assert!(tem(
+            &a("grok", "read-only", false),
+            &["--permission-mode", "plan"]
+        ));
+        assert!(tem(
+            &a("grok", "workspace-write", false),
+            &["--permission-mode", "acceptEdits"]
+        ));
+        assert!(a("grok", "read-only", true).contains(&"--continue".to_string()));
+        assert!(!a("grok", "read-only", false).contains(&"--continue".to_string()));
+        assert!(a("kiro-cli", "read-only", true).contains(&"--resume".to_string()));
+        // o schema do front só aceita estas capacidades; qualquer outra invalida a detecção inteira
+        for agent in HEADLESS_AGENTS {
+            let adapter = headless_adapter(agent.0).unwrap();
+            assert!(adapter.capabilities.iter().all(|c| [
+                "headless",
+                "streaming-events",
+                "session-resume",
+                "process-cancellation"
+            ]
+            .contains(&c.as_str())));
+        }
+        assert!(headless_adapter("copilot").is_some() && headless_adapter("codex").is_none());
+    }
+
+    #[test]
+    fn strip_ansi_remove_cores_cursor_e_osc() {
+        assert_eq!(strip_ansi("\u{1b}[1;32mok\u{1b}[0m texto"), "ok texto");
+        assert_eq!(strip_ansi("a\u{1b}]0;titulo\u{7}b\r"), "ab");
+        assert_eq!(strip_ansi("\u{1b}[2K\u{1b}[1Gpronto"), "pronto");
+        assert_eq!(strip_ansi("sem escapes"), "sem escapes");
+    }
 
     #[test]
     fn detecta_janela_fora_de_todos_os_monitores() {
@@ -15632,6 +16428,19 @@ mod tests {
         assert!(validate_remote_relative_path("src/main.rs").is_ok());
     }
 
+    #[test]
+    fn importa_apenas_aliases_ssh_explicitos_sem_ler_chaves() {
+        let hosts = parse_ssh_config_hosts("Host *\n  User global\nHost qa-vps\n  HostName qa.example.test\n  User deploy\n  Port 2222\n  IdentityFile ~/.ssh/id_qa\nHost qa-backup qa-second\n  HostName backup.example.test\nHost qa-*\n  HostName ignored.example.test\nMatch host qa-vps\n  HostName override.example.test\n");
+        assert_eq!(hosts.len(), 3);
+        assert_eq!(hosts[0].alias, "qa-vps");
+        assert_eq!(hosts[0].host, "qa.example.test");
+        assert_eq!(hosts[0].username.as_deref(), Some("deploy"));
+        assert_eq!(hosts[0].port, Some(2222));
+        assert_eq!(hosts[1].alias, "qa-backup");
+        assert_eq!(hosts[2].alias, "qa-second");
+        assert_eq!(hosts[1].username, None);
+    }
+
     #[cfg(unix)]
     #[test]
     fn guarda_caminhos_remotos_contra_symlink_e_preserva_caminhos_com_espacos() {
@@ -15723,6 +16532,18 @@ mod tests {
             .expect("terminador de opções");
         assert_eq!(separator + 2, args.len());
         assert_eq!(args[separator + 1], "-oProxyCommand=payload@example.test");
+    }
+
+    #[test]
+    fn listagem_ssh_de_pastas_valida_caminho_e_nao_lista_arquivos() {
+        let home = ssh_directory_list_command("").unwrap();
+        assert!(home.starts_with("cd 2>/dev/null"));
+        assert!(home.contains("[ -d \"$item\" ]"));
+        assert!(home.contains("./.[!.]*"));
+        let quoted = ssh_directory_list_command("/srv/projeto 'qa'").unwrap();
+        assert!(quoted.contains("cd '/srv/projeto '\"'\"'qa'\"'\"''"));
+        assert!(ssh_directory_list_command("relativo").is_err());
+        assert!(ssh_directory_list_command("/srv/linha\nnova").is_err());
     }
 
     #[test]

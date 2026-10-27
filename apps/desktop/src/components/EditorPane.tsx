@@ -8,10 +8,13 @@ import CssWorker from 'monaco-editor/language/css/css.worker?worker';
 import HtmlWorker from 'monaco-editor/language/html/html.worker?worker';
 import TypeScriptWorker from 'monaco-editor/language/typescript/ts.worker?worker';
 import { Check, RefreshCw, Save, TriangleAlert } from 'lucide-react';
+import { checkpointCreate } from '../lib/checkpoints';
+import { Modal } from './shared/Modal';
+import { askConfirm } from './shared/dialogs';
 import { listen } from '@tauri-apps/api/event';
 import type { Project } from '@cactos-ide/shared-types';
 import { readStoredPreferences } from '../lib/preferences-storage';
-import { isTauriRuntime, readProjectFile, readProjectImage, sendLanguageServerMessage, startLanguageServer, stopLanguageServer, type FileChangeEvent, type LanguageServerMessageEvent, writeProjectFile } from '../lib/runtime';
+import { FILE_CONFLICT_MESSAGE, isTauriRuntime, readProjectFile, readProjectImage, sendLanguageServerMessage, startLanguageServer, stopLanguageServer, type FileChangeEvent, type LanguageServerMessageEvent, writeProjectFile } from '../lib/runtime';
 
 // The default @monaco-editor/loader URL points to jsDelivr, which is blocked by
 // the desktop CSP and makes the editor remain on its loading screen offline.
@@ -56,6 +59,9 @@ export function EditorPane({ project, filePath, openFiles, diffOriginal, revealL
   const [loading, setLoading] = useState(false);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [externalContent, setExternalContent] = useState<string | null>(null);
+  /** A gravação foi bloqueada porque o arquivo mudou no disco (agente ou outro programa). */
+  const [blockedSave, setBlockedSave] = useState(false);
+  const [comparing, setComparing] = useState(false);
   const contentRef = useRef('');
   const savedContentRef = useRef('');
   const editorRef = useRef<Parameters<OnMount>[0] | null>(null);
@@ -248,16 +254,38 @@ export function EditorPane({ project, filePath, openFiles, diffOriginal, revealL
       setLspStatus('idle');
     };
   }, [diffOriginal, editorReady, filePath, language, project]);
-  const save = async () => {
+  const save = async (force = false) => {
     if (!project || !filePath) return;
     setError('');
     try {
-      await writeProjectFile(project.path, filePath, content);
+      if (force) {
+        const ok = await askConfirm({
+          title: 'Sobrescrever a versão do disco?',
+          description: `O arquivo ${filePath} foi alterado fora da IDE (por um agente ou outro programa). A Cactos tenta criar um checkpoint antes, mas se o projeto não usa Git a versão atual do disco será perdida.`,
+          confirmLabel: 'Sobrescrever',
+          destructive: true,
+        });
+        if (!ok) return;
+        await checkpointCreate(project.path, `Antes de sobrescrever ${filePath}`, 'arquivo alterado fora da IDE', { auto: true }).catch(() => undefined);
+        await writeProjectFile(project.path, filePath, content);
+      } else {
+        await writeProjectFile(project.path, filePath, content, savedContentRef.current);
+      }
       setSavedContent(content);
       savedContentRef.current = content;
       setExternalContent(null);
+      setBlockedSave(false);
+      setComparing(false);
     } catch (caught: unknown) {
-      setError(caught instanceof Error ? caught.message : 'Não foi possível salvar o arquivo.');
+      const message = caught instanceof Error ? caught.message : String(caught);
+      if (message.includes(FILE_CONFLICT_MESSAGE)) {
+        // Mostra o que está no disco agora para o usuário decidir; nada foi sobrescrito.
+        const disk = await readProjectFile(project.path, filePath).then((file) => file.content).catch(() => '');
+        setExternalContent(disk);
+        setBlockedSave(true);
+        return;
+      }
+      setError(message || 'Não foi possível salvar o arquivo.');
     }
   };
 
@@ -270,6 +298,8 @@ export function EditorPane({ project, filePath, openFiles, diffOriginal, revealL
     contentRef.current = externalContent;
     savedContentRef.current = externalContent;
     setExternalContent(null);
+    setBlockedSave(false);
+    setComparing(false);
     setError('');
   };
 
@@ -277,7 +307,18 @@ export function EditorPane({ project, filePath, openFiles, diffOriginal, revealL
     {showTabs && <div className="editor-tabs">{openFiles.map((openFile) => <button className={`editor-tab ${openFile === filePath ? 'active' : ''}`} key={openFile} onClick={() => onSelectFile(openFile)}><span>{openFile.split('/').pop()}</span><span className="editor-tab-close" onClick={(event) => { event.stopPropagation(); onCloseFile(openFile); }}>×</span></button>)}</div>}
     <header className="editor-toolbar"><span className="editor-file-name">{filePath}{diffOriginal !== null ? ' · Diff HEAD' : ''}</span>{diffOriginal !== null && <button className="secondary-button editor-exit-diff" onClick={onExitDiff}>Editor</button>}{diffOriginal === null && !isImageFile(filePath) && LSP_LANGUAGES.has(language) && <span className="editor-lsp-status" title={lspStatus === 'active' ? 'Servidor LSP conectado' : lspStatus === 'starting' ? 'Iniciando servidor LSP' : lspStatus === 'unavailable' ? 'Servidor LSP indisponível; syntax highlighting continua disponível' : 'Servidor LSP não iniciado'}>{lspStatus === 'active' ? 'LSP' : lspStatus === 'starting' ? 'LSP…' : lspStatus === 'unavailable' ? 'Syntax' : 'LSP'}</span>}<span className="editor-dirty">{dirty ? 'Alterado' : <><Check size={12} />Salvo</>}</span>{!isImageFile(filePath) && <button className="icon-button" onClick={() => void save()} disabled={!dirty || loading} title="Salvar arquivo"><Save size={14} /></button>}</header>
     {error && <p className="form-error editor-error">{error}</p>}
-    {externalContent !== null && <div className="editor-conflict"><span>O arquivo mudou fora da IDE.</span><button className="secondary-button" onClick={reloadExternal}><RefreshCw size={13} />Recarregar</button><button className="secondary-button" onClick={() => setExternalContent(null)}>Manter edição</button></div>}
+    {externalContent !== null && (
+      <div className="editor-conflict" role={blockedSave ? 'alert' : 'status'}>
+        <span>{blockedSave ? 'A gravação foi bloqueada: o arquivo mudou no disco depois que você o abriu (um agente ou outro programa).' : 'O arquivo mudou fora da IDE.'}</span>
+        <button className="secondary-button" onClick={reloadExternal}><RefreshCw size={13} />Recarregar (descarta minhas edições)</button>
+        {blockedSave && <button className="secondary-button" onClick={() => setComparing(true)}>Comparar</button>}
+        {blockedSave && <button className="secondary-button" onClick={() => void save(true)}>Sobrescrever mesmo assim</button>}
+        <button className="secondary-button" onClick={() => { setExternalContent(null); setBlockedSave(false); }}>Manter edição</button>
+      </div>
+    )}
+    <Modal open={comparing && externalContent !== null} onOpenChange={(next) => !next && setComparing(false)} title={`Comparar ${filePath}`} description="Esquerda: o que está no disco agora. Direita: o que você está editando." width={980}>
+      <div className="editor-conflict-diff"><DiffEditor theme={editorTheme} beforeMount={registerEditorThemes} language={language} original={externalContent ?? ''} modified={content} options={{ readOnly: true, renderSideBySide: true, minimap: { enabled: false }, automaticLayout: true, scrollBeyondLastLine: false }} height="60vh" loading="Carregando diff…" /></div>
+    </Modal>
     <div className="monaco-frame">
       {isImageFile(filePath) ? (
         loading ? <div className="editor-image-state">Carregando imagem…</div> : imagePreview ? <div className="editor-image-preview"><img src={imagePreview} alt={`Pré-visualização de ${filePath.split('/').pop() ?? 'imagem'}`} /><span>Pré-visualização · {filePath.split('/').pop()}</span></div> : null

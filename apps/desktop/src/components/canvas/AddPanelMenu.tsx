@@ -1,9 +1,9 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { Bot, Globe2, GitBranch, ListTodo, NotebookPen, Paperclip, PenLine, Plus, SquareTerminal, Type } from 'lucide-react';
+import { Bot, Brain, Camera, Globe2, History, GitBranch, ListChecks, ListTodo, NotebookPen, Paperclip, PenLine, Plus, SquareTerminal, Type, Workflow } from 'lucide-react';
 import { Menu } from '../shared/Menu';
 import { SearchInput } from '../ui/Inputs';
 
-export type AddItemId = 'agent' | 'terminal' | 'notes' | 'git' | 'browser' | 'tasks' | 'text' | 'drawing' | 'attachment';
+export type AddItemId = 'agent' | 'terminal' | 'notes' | 'git' | 'browser' | 'tasks' | 'text' | 'drawing' | 'attachment' | 'screenshot' | 'checkpoints' | 'orchestrator' | 'orch-tasks' | 'orch-memory';
 
 export type AddItem = { id: AddItemId; label: string; description: string; icon: ReactNode; keywords: string };
 
@@ -17,6 +17,11 @@ export const ADD_ITEMS: AddItem[] = [
   { id: 'text', label: 'Texto', description: 'Anotação solta em qualquer ponto do quadro', icon: <Type size={16} />, keywords: 'texto anotação label' },
   { id: 'drawing', label: 'Desenho', description: 'Lápis livre, cores e borracha', icon: <PenLine size={16} />, keywords: 'desenho lápis caneta rabisco' },
   { id: 'attachment', label: 'Anexo', description: 'Referência a um arquivo ou imagem local', icon: <Paperclip size={16} />, keywords: 'anexo arquivo imagem clipe' },
+  { id: 'checkpoints', label: 'Checkpoints', description: 'Pontos de restauração do projeto, comparação e restauração segura', icon: <History size={16} />, keywords: 'checkpoint ponto restauração histórico desfazer comparar restaurar snapshot' },
+  { id: 'orchestrator', label: 'Supervisor', description: 'Objetivo → plano revisável, agentes, equipes, limites e relatório', icon: <Workflow size={16} />, keywords: 'supervisor orquestração plano equipe multiagente objetivo agentes paralelo' },
+  { id: 'orch-tasks', label: 'Gerenciador de tarefas', description: 'Tarefas dos agentes: lista, Kanban, dependências, critérios e histórico', icon: <ListChecks size={16} />, keywords: 'tarefas kanban dependências critérios revisão orquestração agentes' },
+  { id: 'orch-memory', label: 'Memória do projeto', description: 'Decisões, convenções e resultados compartilhados entre agentes', icon: <Brain size={16} />, keywords: 'memória contexto decisões convenções compartilhada agentes' },
+  { id: 'screenshot', label: 'Captura de tela', description: 'Captura a tela e coloca a imagem no quadro', icon: <Camera size={16} />, keywords: 'captura tela screenshot print imagem região' },
 ];
 
 type Props = {

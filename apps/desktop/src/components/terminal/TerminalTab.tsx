@@ -1,7 +1,12 @@
-import { useCallback, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { X } from 'lucide-react';
 import type { Project } from '@cactos-ide/shared-types';
 import { basename } from '../../lib/agent-meta';
+import { launchNotice, mcpLaunchArgs, releaseMcpLease } from '../../lib/agent-mcp';
+import { autoCheckpoint, autoCheckpointNotice } from '../../lib/checkpoints';
+import { agentDisplayName } from '../../lib/agent-meta';
 import { desktopOs } from '../../lib/platform';
+import { isTauriRuntime } from '../../lib/runtime';
 import { agentLaunchLine } from '../canvas/shell-command';
 import type { WorkspaceTab } from '../../stores/workspace-tabs-store';
 import { TerminalView } from './TerminalView';
@@ -19,20 +24,51 @@ export function TerminalTab({ tab, project, onPatch }: TerminalTabProps) {
     // O objeto precisa ser estável para não recriar o PTY a cada render.
     [project?.id, project?.path, tab.cwd],
   );
+  const lease = useRef<string | null>(null);
+  const releaseLease = useCallback(() => {
+    releaseMcpLease(lease.current);
+    lease.current = null;
+  }, []);
+  // Fechar a aba apaga os arquivos temporários de MCP da sessão.
+  useEffect(() => releaseLease, [releaseLease]);
   const onSessionId = useCallback(
-    (sessionId: string | null) => onPatch(tab.id, { sessionId, live: sessionId !== null }),
-    [onPatch, tab.id],
+    (sessionId: string | null) => {
+      if (sessionId === null) releaseLease(); // o PTY terminou: o arquivo temporário com segredos não deve sobrar
+      onPatch(tab.id, { sessionId, live: sessionId !== null });
+    },
+    [onPatch, tab.id, releaseLease],
   );
   // Aba de agente: a linha que inicia a CLI só existe enquanto `launch` está ligado (clique explícito) e é
   // calculada uma vez; abas restauradas nunca reiniciam o agente sozinhas.
+  const flavor = tab.sshConnectionId ? 'posix' : desktopOs === 'windows' ? 'powershell' : 'posix';
+  // No desktop local, a linha leva os MCPs do Hub autorizados para este agente/projeto (preparados pelo backend).
+  const needsMcp = isTauriRuntime && Boolean(tab.launch && tab.agentExecutable && tab.agentId && !tab.sshConnectionId);
   const initialInput = useRef<string | null | undefined>(undefined);
-  if (initialInput.current === undefined) {
+  const [ready, setReady] = useState(!needsMcp);
+  const [notice, setNotice] = useState<string | null>(null);
+  const started = useRef(false);
+  if (!needsMcp && initialInput.current === undefined) {
     try {
-      initialInput.current = tab.launch && tab.agentExecutable ? agentLaunchLine(tab.agentExecutable, tab.sshConnectionId ? 'posix' : desktopOs === 'windows' ? 'powershell' : 'posix', tab.agentArgs ?? []) : null;
+      initialInput.current = tab.launch && tab.agentExecutable ? agentLaunchLine(tab.agentExecutable, flavor, tab.agentArgs ?? []) : null;
     } catch {
       initialInput.current = null;
     }
   }
+  useEffect(() => {
+    if (!needsMcp || started.current) return;
+    started.current = true;
+    // Primeiro o checkpoint (estado ANTES do agente), depois os MCPs; nenhum dos dois impede o agente de abrir.
+    void autoCheckpoint(project?.path ?? null, agentDisplayName(tab.agentId as string), tab.agentId as string).then(async (checkpoint) => ({ checkpoint, launch: await mcpLaunchArgs(tab.agentId as string, project?.path ?? null) })).then(({ checkpoint, launch: { args, plan, lease: leaseId } }) => {
+      lease.current = leaseId;
+      try {
+        initialInput.current = agentLaunchLine(tab.agentExecutable as string, flavor, [...(tab.agentArgs ?? []), ...args]);
+      } catch {
+        initialInput.current = null;
+      }
+      setNotice([autoCheckpointNotice(checkpoint), launchNotice(plan)].filter(Boolean).join(' ') || null);
+      setReady(true);
+    });
+  }, [needsMcp, tab.agentId, tab.agentExecutable, tab.agentArgs, project?.path, flavor]);
   const onInitialInputSent = useCallback(() => onPatch(tab.id, { launch: false }), [onPatch, tab.id]);
   const onShell = useCallback(
     (shell: string) => {
@@ -42,6 +78,7 @@ export function TerminalTab({ tab, project, onPatch }: TerminalTabProps) {
     },
     [onPatch, tab.id, tab.sshConnectionId, tab.agentId, tab.cwd, project?.path],
   );
+  if (!ready) return <div className="terminal-launching" role="status">Preparando o agente…</div>;
   return (
     <TerminalView
       variant="tab"
@@ -53,6 +90,7 @@ export function TerminalTab({ tab, project, onPatch }: TerminalTabProps) {
       onSessionId={onSessionId}
       onShell={onShell}
       initialInput={initialInput.current}
+      banner={notice ? <div className="cx-terminal-banner" role="status"><span>{notice}</span><button type="button" aria-label="Dispensar aviso" onClick={() => setNotice(null)}><X size={12} aria-hidden /></button></div> : null}
       onInitialInputSent={onInitialInputSent}
     />
   );

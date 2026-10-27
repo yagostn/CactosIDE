@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { clearAgentAuthCache } from '../../lib/agent-auth';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SshConnection } from '@cactos-ide/shared-types';
 import { AGENT_SETTINGS_KEY, hostSettings, readAgentSettings } from '../../lib/agent-settings';
@@ -22,6 +23,7 @@ const stored = (host = 'local') => hostSettings(readAgentSettings(), host);
 
 describe('Central de agentes', () => {
   beforeEach(() => {
+    clearAgentAuthCache();
     localStorage.clear();
     Object.values(mocks).forEach((mock) => mock.mockReset());
     mocks.detect.mockImplementation(async (ids: string[], onResult: (p: unknown) => void) => { for (const id of ids) onResult(probe(id)); return { firstMs: 1, totalMs: 2 }; });
@@ -167,21 +169,21 @@ describe('Central de agentes', () => {
     expect(screen.queryByRole('button', { name: /^Instalar$/ })).not.toBeInTheDocument();
   });
 
-  it('verifica o login só por ação explícita e usa o comando oficial; conectar conta abre o login interativo', async () => {
+  it('mostra se está logado (verificação automática, só leitura) e o botão Logar abre o login oficial no navegador', async () => {
+    mocks.auth.mockImplementation(async (id: string) => (id === 'claude' ? 'not-confirmed' : 'authenticated'));
     const onRunAgentLogin = vi.fn();
     setup({ onRunAgentLogin });
     const claude = await waitFor(() => row('Claude Code'));
-    expect(mocks.auth).not.toHaveBeenCalled();
-    fireEvent.click(within(claude).getByRole('button', { name: 'Configurar Claude Code' }));
-    expect(within(claude).getByText('Autenticação não verificada')).toBeInTheDocument();
-    fireEvent.click(within(claude).getByRole('button', { name: 'Verificar login' }));
-    await waitFor(() => expect(within(claude).getAllByText(/Login confirmado/).length).toBeGreaterThan(0));
+    await waitFor(() => expect(within(claude).getByText('Sem login')).toBeInTheDocument());
     expect(mocks.auth).toHaveBeenCalledWith('claude');
-    fireEvent.click(within(claude).getByRole('button', { name: 'Conectar conta' }));
+    await waitFor(() => expect(within(row('OpenAI Codex CLI')).getByText('Logado')).toBeInTheDocument());
+    expect(within(row('OpenAI Codex CLI')).queryByRole('button', { name: /Logar/ })).not.toBeInTheDocument();
+    fireEvent.click(within(claude).getByRole('button', { name: /Logar/ }));
     expect(onRunAgentLogin).toHaveBeenCalledWith({ id: 'claude', name: 'Claude Code', path: PATHS.claude, args: ['auth', 'login'] });
-    mocks.auth.mockResolvedValue('not-confirmed');
+    fireEvent.click(within(claude).getByRole('button', { name: 'Configurar Claude Code' }));
+    mocks.auth.mockResolvedValue('authenticated');
     fireEvent.click(within(claude).getByRole('button', { name: 'Verificar login' }));
-    await waitFor(() => expect(within(claude).getByText(/Login não confirmado/)).toBeInTheDocument());
+    await waitFor(() => expect(within(claude).getByText('Logado')).toBeInTheDocument());
   });
 
   it('host SSH: usa a detecção remota, não mistura com o local e guarda configurações separadas', async () => {

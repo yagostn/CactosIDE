@@ -1328,7 +1328,7 @@ html[data-motion='reduced'] *::after {
 .cactos-auth-card {
   position: relative;
   width: min(420px, calc(100vw - 32px));
-  padding: 34px;
+  padding: 36px 34px 30px;
   border: 1px solid var(--border);
   border-radius: var(--radius-xl);
   background: color-mix(in srgb, var(--surface) 92%, transparent);
@@ -1339,31 +1339,35 @@ html[data-motion='reduced'] *::after {
 }
 .cactos-auth-logo {
   display: block;
-  width: 42px;
-  height: 42px;
-  margin-bottom: 8px;
+  width: 190px;
+  max-width: 70%;
+  height: auto;
+  margin: 0 auto 6px;
   object-fit: contain;
 }
 .cactos-auth-card h1 {
-  margin: 6px 0 0;
-  font-size: 25px;
-  letter-spacing: -0.05em;
+  margin: 8px 0 0;
+  font-size: 22px;
+  letter-spacing: -0.03em;
+  text-align: center;
 }
 .cactos-auth-card p {
+  margin: 0 0 6px;
   color: var(--muted-foreground);
-  font-size: 12px;
-  line-height: 1.6;
+  font-size: 13px;
+  line-height: 1.55;
+  text-align: center;
 }
 .cactos-auth-card label {
   margin-top: 9px;
   color: var(--muted-foreground);
-  font-size: 11px;
+  font-size: 12px;
 }
 .cactos-auth-card input {
   display: block;
   width: 100%;
   margin-top: 5px;
-  padding: 9px 10px;
+  padding: 11px 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--background);
@@ -1382,8 +1386,57 @@ html[data-motion='reduced'] *::after {
 }
 .cactos-auth-oauth {
   display: grid;
-  grid-template-columns: 1fr 1fr;
   gap: 8px;
+  margin-top: 4px;
+}
+.cactos-auth-oauth .secondary-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 0;
+  min-height: 40px;
+  font-size: 13px;
+}
+.cactos-auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 10px 0 2px;
+  color: var(--faint);
+  font-size: 11px;
+}
+.cactos-auth-divider::before,
+.cactos-auth-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+.cactos-auth-field {
+  position: relative;
+}
+.cactos-auth-field .cactos-auth-link {
+  position: absolute;
+  top: 9px;
+  right: 0;
+}
+.cactos-auth-link {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--primary);
+  font-size: 11px;
+  cursor: pointer;
+}
+.cactos-auth-link:hover {
+  text-decoration: underline;
+}
+.cactos-auth-card .primary-button {
+  min-height: 40px;
+}
+.cactos-auth-card small.cactos-auth-legal {
+  text-align: center;
+  font: 11px/1.5 var(--font-sans, inherit);
 }
 .cactos-auth-card small {
   margin-top: 8px;

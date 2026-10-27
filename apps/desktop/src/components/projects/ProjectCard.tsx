@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Bot, Check, ChevronDown, Copy, FolderPlus, MoreHorizontal, SquareTerminal, TriangleAlert } from 'lucide-react';
 import type { AgentSessionRecord } from '@cactos-ide/shared-types';
 import { agentDisplayName, agentLogo } from '../../lib/agent-meta';
@@ -30,6 +30,7 @@ type ProjectCardProps = {
   onOpenAsProject?: () => void;
   onOpenAgents?: () => void;
   onCopyPath: () => void;
+  children?: ReactNode;
 };
 
 export function ProjectCard({
@@ -47,6 +48,7 @@ export function ProjectCard({
   onOpenAsProject,
   onOpenAgents,
   onCopyPath,
+  children,
 }: ProjectCardProps) {
   const show = (property: VisibleProperty) => properties.includes(property);
   const title = item.branch ?? 'HEAD desanexado';
@@ -142,6 +144,7 @@ export function ProjectCard({
           ))}
         </div>
       )}
+      {children && <div className="cx-card-content">{children}</div>}
     </div>
   );
 }

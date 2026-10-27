@@ -1,13 +1,13 @@
 import {
   Bell, Bot, Cloud, Code2, GitBranch, Info, Keyboard, MessageSquare, Palette,
-  RefreshCw, Settings2, ShieldCheck, SquareTerminal, Users, FolderGit2, ListTodo,
+  Mic, Plug, RefreshCw, Settings2, ShieldCheck, SquareTerminal, Users, FolderGit2, ListTodo,
   type LucideIcon,
 } from 'lucide-react';
 import { CanvasIcon } from '../shared/CanvasIcon';
 
 export type SettingsScope = 'global' | 'host' | 'project';
 export type SettingsCategoryId =
-  | 'general' | 'appearance' | 'editor' | 'terminal' | 'shortcuts' | 'projects' | 'agents' | 'accounts'
+  | 'general' | 'appearance' | 'editor' | 'terminal' | 'shortcuts' | 'projects' | 'agents' | 'accounts' | 'mcp' | 'media'
   | 'canvas' | 'chat' | 'remote' | 'git' | 'integrations' | 'notifications' | 'privacy' | 'updates' | 'about';
 
 export type SettingsCategory = {
@@ -29,6 +29,8 @@ export const SETTINGS_CATEGORIES: SettingsCategory[] = [
   { id: 'projects', label: 'Projetos e worktrees', title: 'Projetos e worktrees', description: 'Como projetos e worktrees aparecem na sidebar.', group: 'Fluxos de trabalho', icon: FolderGit2, scope: 'global' },
   { id: 'agents', label: 'Agentes', title: 'Agentes de IA', description: 'Gerencie seus agentes, conexões, comandos e permissões.', group: 'Capacidades de IA', icon: Bot, scope: 'host' },
   { id: 'accounts', label: 'Contas de provedores', title: 'Contas de provedores', description: 'Conta Cactos e autenticação dos provedores usados pela IDE.', group: 'Capacidades de IA', icon: Users, scope: 'global' },
+  { id: 'mcp', label: 'MCP Hub', title: 'MCP Hub', description: 'Servidores MCP centralizados, autorizados por agente e sincronizados com Claude e Codex.', group: 'Capacidades de IA', icon: Plug, scope: 'host' },
+  { id: 'media', label: 'Voz e Mídia', title: 'Voz e Mídia', description: 'Microfone, transcrição, anexos de imagem e capturas de tela.', group: 'Capacidades de IA', icon: Mic, scope: 'global' },
   { id: 'canvas', label: 'Orquestração / Canvas', title: 'Orquestração e Canvas', description: 'Preferências do canvas multiagente.', group: 'Capacidades de IA', icon: CanvasIcon, scope: 'global' },
   { id: 'chat', label: 'Chat', title: 'Chat', description: 'Como conversas com agentes são abertas e mantidas.', group: 'Capacidades de IA', icon: MessageSquare, scope: 'project' },
   { id: 'remote', label: 'Remote SSH e hosts', title: 'Remote SSH e hosts', description: 'Conexões SSH usadas por projetos, terminais e clonagem.', group: 'Fluxos de trabalho', icon: Cloud, scope: 'global' },
@@ -49,6 +51,11 @@ export const SETTINGS_ENTRIES: SettingsEntry[] = [
   { id: 'confirm-close-terminal', category: 'general', title: 'Confirmar antes de fechar terminais em execução', keywords: 'terminal fechar confirmar processo sessão' },
   { id: 'review-onboarding', category: 'general', title: 'Rever introdução e personalização', keywords: 'onboarding boas-vindas assistente primeira execução personalizar' },
   { id: 'reset-preferences', category: 'general', title: 'Restaurar preferências padrão', keywords: 'resetar redefinir padrão' },
+  { id: 'mcp-hub', category: 'mcp', title: 'MCP Hub: servidores MCP', keywords: 'mcp servidor model context protocol ferramentas stdio http streamable catálogo' },
+  { id: 'mcp-import', category: 'mcp', title: 'Importar MCPs do Claude Code e do Codex', keywords: 'importar mcp claude codex config sincronizar backup restaurar' },
+  { id: 'media-mic', category: 'media', title: 'Microfone e dispositivo de entrada', keywords: 'voz microfone áudio gravar dispositivo entrada permissão push-to-talk' },
+  { id: 'media-stt', category: 'media', title: 'Transcrição de voz', keywords: 'transcrição voz whisper idioma ditado falar texto' },
+  { id: 'media-attach', category: 'media', title: 'Anexos de imagem e capturas de tela', keywords: 'imagem anexo foto colar arrastar screenshot captura tela região png jpeg formatos tamanho' },
   { id: 'theme', category: 'appearance', title: 'Tema', keywords: 'cores escuro claro obsidian daylight' },
   { id: 'language', category: 'appearance', title: 'Idioma', keywords: 'idioma língua português inglês' },
   { id: 'density', category: 'appearance', title: 'Densidade', keywords: 'compacta confortável espaçamento' },

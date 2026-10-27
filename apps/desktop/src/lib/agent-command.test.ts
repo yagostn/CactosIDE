@@ -133,4 +133,14 @@ describe('persistência por host', () => {
     expect(defaultHostSettings().globalMode).toBe('own');
     expect(readAgentSettings().hosts).toEqual({});
   });
+
+  it('argumentos de sessão (MCPs do Hub) entram por último e com aspas; segredos nunca fazem parte deles', () => {
+    const host = hostSettings(readAgentSettings(), 'local');
+    const plain = buildAgentCommand('claude', host, '/Users/a b/bin/claude', 'posix');
+    const withMcp = buildAgentCommand('claude', host, '/Users/a b/bin/claude', 'posix', ['--mcp-config', '/Users/a b/Application Support/mcp-sessions/claude-1.json']);
+    expect(withMcp?.args.slice(0, plain?.args.length)).toEqual(plain?.args);
+    expect(withMcp?.args.slice(-2)).toEqual(['--mcp-config', '/Users/a b/Application Support/mcp-sessions/claude-1.json']);
+    expect(withMcp?.line).toContain("'--mcp-config' '/Users/a b/Application Support/mcp-sessions/claude-1.json'\r");
+    expect(buildAgentCommand('claude', host, '/bin/claude', 'posix', ['--mcp-config', "/tmp/x'; rm -rf /"])?.line).toContain("'/tmp/x'\\''; rm -rf /'");
+  });
 });

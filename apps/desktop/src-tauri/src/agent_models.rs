@@ -157,6 +157,10 @@ pub(crate) fn models_for(agent_id: &str, codex_cache: Option<&str>) -> Option<Ag
             gemini_catalog(),
             "O Gemini CLI não lista modelos; esta é a lista do Cactos baseada nos IDs da CLI instalada. Prévias podem exigir acesso.".to_string(),
         ),
+        "copilot" | "cursor-agent" | "kiro-cli" | "antigravity" | "grok" => (
+            Vec::new(),
+            "Este agente usa o modelo padrão da própria conta. Para outro modelo, use as configurações do agente no terminal.".to_string(),
+        ),
         _ => return None,
     };
     Some(AgentModelList {
@@ -188,6 +192,15 @@ mod tests {
       {"slug":"gpt-reserve","display_name":"Reserve","visibility":"hide"},
       {"slug":"gpt 5; rm -rf","display_name":"mau","visibility":"list"},
       {"slug":"gpt-5.6-luna","visibility":"list"}]}"#;
+
+    #[test]
+    fn agentes_headless_nao_inventam_modelos() {
+        for id in ["copilot", "cursor-agent", "kiro-cli", "antigravity", "grok"] {
+            let list = models_for(id, None).expect(id);
+            assert!(list.models.is_empty() && !list.source_note.is_empty());
+        }
+        assert!(models_for("desconhecido", None).is_none());
+    }
 
     #[test]
     fn codex_so_lista_modelos_visiveis_e_com_id_valido() {
@@ -230,7 +243,7 @@ mod tests {
 
     #[test]
     fn agentes_sem_adaptador_de_chat_sao_recusados() {
-        assert!(models_for("kiro-cli", None).is_none());
+        assert!(models_for("opencode", None).is_none());
         assert!(models_for("../x", None).is_none());
     }
 }

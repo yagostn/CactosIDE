@@ -8,7 +8,7 @@ type Props = {
 
 type State = { failed: boolean };
 
-/** Evita tela vazia quando o chunk lazy de Configurações falha ao carregar. */
+/** Evita tela vazia se a renderização de Configurações falhar; o retry remonta a tela. */
 export class SettingsLoadBoundary extends Component<Props, State> {
   state: State = { failed: false };
 

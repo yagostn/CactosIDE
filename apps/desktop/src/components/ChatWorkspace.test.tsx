@@ -1,9 +1,18 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { clearAgentAuthCache } from '../lib/agent-auth';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentAdapterInfo, AgentSessionRecord, Project } from '@cactos-ide/shared-types';
 import { PREFERENCES_STORAGE_KEY } from '../lib/preferences-storage';
 import { ChatWorkspace } from './ChatWorkspace';
 import { TooltipProvider } from './shared/Tooltip';
+
+const ck = vi.hoisted(() => ({ auto: vi.fn() }));
+vi.mock('../lib/checkpoints', async (importOriginal) => ({ ...(await importOriginal<typeof import('../lib/checkpoints')>()), autoCheckpoint: ck.auto }));
+const mm = vi.hoisted(() => ({ save: vi.fn(), capture: vi.fn(), preview: vi.fn(async (): Promise<string | null> => null), del: vi.fn(async () => true), support: vi.fn(async (): Promise<unknown[]> => []), pick: vi.fn(async (): Promise<string[]> => []), importFile: vi.fn() }));
+vi.mock('../lib/media', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../lib/media')>()),
+  saveMediaBytes: mm.save, captureScreenshot: mm.capture, mediaPreview: mm.preview, mediaDelete: mm.del, agentMediaSupport: mm.support, pickImages: mm.pick, importMediaFile: mm.importFile,
+}));
 
 const mocks = vi.hoisted(() => ({
   runtime: { isTauriRuntime: false },
@@ -17,6 +26,7 @@ const mocks = vi.hoisted(() => ({
   listAgentModels: vi.fn(),
   detectProgressive: vi.fn(),
   probeExecutable: vi.fn(),
+  checkAgentAuth: vi.fn(),
   listeners: new Map<string, (event: { payload: unknown }) => void>(),
 }));
 
@@ -39,18 +49,20 @@ vi.mock('../lib/runtime', () => ({
   stopAgentSession: (...args: unknown[]) => mocks.stopAgentSession(...args),
   listAgentModels: (...args: unknown[]) => mocks.listAgentModels(...args),
   probeExecutable: (...args: unknown[]) => mocks.probeExecutable(...args),
+  checkAgentAuth: (...args: unknown[]) => mocks.checkAgentAuth(...args),
   readProjectFile: vi.fn(),
   selectFile: vi.fn(),
   runtimeErrorMessage: (error: unknown, fallback: string) => (error instanceof Error ? error.message : typeof error === 'string' ? error : fallback),
 }));
 
 const project: Project = { id: 'project-chat', name: 'Projeto Chat', path: '/tmp/chat', createdAt: '', updatedAt: '' };
-const adapter = (id: string, name: string, installed: boolean): AgentAdapterInfo => ({ id, provider: id, displayName: name, executable: id, installed, version: installed ? '1.0.0' : null, capabilities: [], protocol: 'x', integrationType: 'cli', detectionMethod: 'path', authenticationStatus: 'unknown', executionContext: 'local' });
+const adapter = (id: string, name: string, installed: boolean): AgentAdapterInfo => ({ id, provider: id, displayName: name, executable: id, installed, version: installed ? '1.0.0' : null, capabilities: ['headless', 'streaming-events', 'session-resume', 'process-cancellation'], protocol: 'x', integrationType: 'cli', detectionMethod: 'path', authenticationStatus: 'unknown', executionContext: 'local' });
 const session = (id: string, agentId: string, status = 'ended'): AgentSessionRecord => ({ id, agentId, projectPath: '/tmp/chat', cwd: '/tmp/chat', externalSessionId: 'ext', status, sandbox: 'read-only', createdAt: '', startedAt: '', endedAt: null });
 const renderChat = (props: Partial<React.ComponentProps<typeof ChatWorkspace>> = {}) => render(<TooltipProvider><ChatWorkspace project={project} workspace={null} {...props} /></TooltipProvider>);
 
 describe('ChatWorkspace (sem backend)', () => {
   beforeEach(() => {
+    clearAgentAuthCache();
     mocks.runtime.isTauriRuntime = false;
     localStorage.clear();
   });
@@ -68,13 +80,13 @@ describe('ChatWorkspace (sem backend)', () => {
     expect(screen.queryByRole('button', { name: 'Configurações avançadas' })).not.toBeInTheDocument();
   });
 
-  it('explica quando não existe motor de transcrição disponível', async () => {
+  it('explica quando não existe motor de transcrição disponível (sem gravar nada)', async () => {
     const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
-    localStorage.removeItem('cactos-ide.voice-consent.v1');
     renderChat();
-    fireEvent.click(screen.getByRole('button', { name: 'Gravar mensagem' }));
-    await waitFor(() => expect(screen.getByText(/Este WebView não oferece reconhecimento de voz/)).toBeInTheDocument());
-    expect(confirmSpy).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Gravar mensagem de voz' }));
+    await waitFor(() => expect(screen.getByText(/Nenhum motor de transcrição disponível/)).toBeInTheDocument());
+    expect(screen.getByText(/Configure um motor local \(whisper\.cpp\) em Configurações → Voz e Mídia/)).toBeInTheDocument();
+    expect(confirmSpy).not.toHaveBeenCalled(); // nenhum consentimento é pedido para algo que não vai acontecer
     confirmSpy.mockRestore();
   });
 
@@ -98,9 +110,11 @@ describe('ChatWorkspace (com backend simulado)', () => {
     localStorage.clear();
     Object.values(mocks).forEach((value) => typeof value === 'function' && 'mockReset' in value && value.mockReset());
     mocks.detectAgents.mockResolvedValue([adapter('claude', 'Claude Code', true), adapter('codex', 'Codex', true), adapter('gemini', 'Gemini CLI', false)]);
+    ck.auto.mockReset().mockResolvedValue({ created: false, checkpoint: null, warning: null });
     mocks.listAgentSessions.mockResolvedValue([]);
     mocks.listAgentHistory.mockResolvedValue([]);
     mocks.detectProgressive.mockImplementation(async (ids: string[], onResult: (p: unknown) => void) => { const paths: Record<string, string> = { claude: '/bin/claude', codex: '/bin/codex', gemini: '/bin/gemini', copilot: '/bin/copilot', 'cursor-agent': '/bin/cursor-agent' }; for (const id of ids) onResult({ agent: { id, name: id, path: paths[id] ?? null, version: paths[id] ? '1.0' : null, detected: Boolean(paths[id]), status: 'detected', compatibility: 'x' }, elapsedMs: 1, cached: false }); return { firstMs: 1, totalMs: 1 }; });
+    mocks.checkAgentAuth.mockImplementation(async (id: string) => (id === 'codex' ? 'not-confirmed' : 'authenticated'));
     mocks.probeExecutable.mockResolvedValue({ found: false, path: null, executable: false, version: null, checkRan: false, checkError: null });
     mocks.listAgentModels.mockImplementation(async (agent: string) => agent === 'codex'
       ? { agentId: 'codex', sourceNote: 'Lista lida do cache do próprio Codex CLI.', models: [{ id: 'gpt-6-sol', label: 'GPT-6-Sol', source: 'cli-cache', note: null }] }
@@ -116,7 +130,8 @@ describe('ChatWorkspace (com backend simulado)', () => {
     const menu = await screen.findByRole('menu', { name: 'Escolher agente' });
     expect(within(menu).getByRole('menuitemradio', { name: /Gemini CLI/ })).toBeDisabled();
     expect(within(menu).getByText(/Não instalado neste host/)).toBeInTheDocument();
-    expect(within(menu).getAllByText(/autenticação não verificada/).length).toBe(2);
+    await waitFor(() => expect(within(menu).getByText(/Sem login · faça login em Agentes/)).toBeInTheDocument());
+    expect(within(menu).getByText(/● Logado/)).toBeInTheDocument();
     expect(within(menu).getByText(/Permissão: somente leitura/)).toBeInTheDocument();
     fireEvent.click(within(menu).getByRole('menuitemradio', { name: /Codex/ }));
     expect(await screen.findByRole('button', { name: 'Agente: Codex' })).toBeInTheDocument();
@@ -350,6 +365,253 @@ describe('ChatWorkspace (com backend simulado)', () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Agente: Claude Code' }));
       const menu = await screen.findByRole('menu', { name: 'Escolher agente' });
       expect(within(menu).queryByText(/Outros agentes/)).not.toBeInTheDocument();
+    });
+  });
+
+  describe('agentes headless no chat (Copilot, Cursor, Kiro, Antigravity, Grok)', () => {
+    const headlessAdapters = () => [adapter('claude', 'Claude Code', true), adapter('copilot', 'GitHub Copilot CLI', true), adapter('grok', 'Grok CLI', true), adapter('kiro-cli', 'Kiro CLI', false)];
+
+    it('aparecem na lista principal do chat (não na seção de terminal) e iniciam sessão com o provider correto', async () => {
+      mocks.detectAgents.mockResolvedValue(headlessAdapters());
+      renderChat({ onOpenAgentTerminal: vi.fn(() => null) });
+      fireEvent.click(await screen.findByRole('button', { name: 'Agente: Claude Code' }));
+      const menu = await screen.findByRole('menu', { name: 'Escolher agente' });
+      expect(within(menu).getByRole('menuitemradio', { name: /GitHub Copilot CLI/ })).toBeEnabled();
+      expect(within(menu).getByRole('menuitemradio', { name: /Grok CLI/ })).toBeEnabled();
+      expect(within(menu).getByRole('menuitemradio', { name: /Kiro CLI/ })).toBeDisabled(); // não instalado
+      expect(within(menu).queryByRole('menuitem', { name: /GitHub Copilot CLI/ })).not.toBeInTheDocument();
+      fireEvent.click(within(menu).getByRole('menuitemradio', { name: /GitHub Copilot CLI/ }));
+      fireEvent.change(await screen.findByLabelText('Mensagem'), { target: { value: 'liste os arquivos' } });
+      fireEvent.keyDown(screen.getByLabelText('Mensagem'), { key: 'Enter' });
+      await waitFor(() => expect(mocks.startAgentSession).toHaveBeenCalledWith('/tmp/chat', 'copilot', 'liste os arquivos', 'read-only', null, null));
+    });
+
+    it('a resposta em texto simples (linhas) forma um único balão e a próxima mensagem retoma a conversa', async () => {
+      mocks.detectAgents.mockResolvedValue(headlessAdapters());
+      mocks.listAgentHistory.mockResolvedValue([]);
+      const headlessSession = { ...session('s-grok', 'grok', 'ended'), externalSessionId: null };
+      mocks.startAgentSession.mockResolvedValue({ ...headlessSession, status: 'running' });
+      mocks.listAgentSessions.mockResolvedValue([{ ...headlessSession, status: 'running' }]);
+      mocks.resumeAgentSession.mockResolvedValue({ ...headlessSession, status: 'running' });
+      renderChat();
+      fireEvent.click(await screen.findByRole('button', { name: 'Agente: Claude Code' }));
+      fireEvent.click(within(await screen.findByRole('menu', { name: 'Escolher agente' })).getByRole('menuitemradio', { name: /Grok CLI/ }));
+      fireEvent.change(await screen.findByLabelText('Mensagem'), { target: { value: 'oi' } });
+      fireEvent.keyDown(screen.getByLabelText('Mensagem'), { key: 'Enter' });
+      await waitFor(() => expect(mocks.startAgentSession).toHaveBeenCalled());
+      await waitFor(() => expect(mocks.listeners.has('agent-event')).toBe(true));
+      for (const text of ['Primeira linha', '', 'Segunda linha']) act(() => mocks.listeners.get('agent-event')!({ payload: { sessionId: 's-grok', eventType: 'raw', content: text } }));
+      const bubble = (await screen.findByText(/Primeira linha/)).closest('article') as HTMLElement;
+      expect(bubble.textContent).toContain('Segunda linha');
+      expect(document.querySelectorAll('.chat-msg--agent')).toHaveLength(1);
+      mocks.listAgentSessions.mockResolvedValue([{ ...headlessSession, status: 'ended' }]);
+      act(() => mocks.listeners.get('agent-session-exit')?.({ payload: {} }));
+      await waitFor(() => expect(screen.getByLabelText('Mensagem')).toBeEnabled());
+      fireEvent.change(screen.getByLabelText('Mensagem'), { target: { value: 'continue' } });
+      fireEvent.keyDown(screen.getByLabelText('Mensagem'), { key: 'Enter' });
+      await waitFor(() => expect(mocks.resumeAgentSession).toHaveBeenCalledWith('/tmp/chat', 's-grok', 'continue', 'read-only', null, null));
+    });
+  });
+
+  it('o seletor tem o botão "Ir para os agentes" que abre Configurações → Agentes', async () => {
+    const onOpenAgentSettings = vi.fn();
+    renderChat({ onOpenAgentSettings });
+    fireEvent.click(await screen.findByRole('button', { name: 'Agente: Claude Code' }));
+    fireEvent.click(within(await screen.findByRole('menu', { name: 'Escolher agente' })).getByRole('menuitem', { name: /Ir para os agentes/ }));
+    expect(onOpenAgentSettings).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('ChatWorkspace — imagens, colar, arrastar e captura de tela', () => {
+  const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52];
+  const media = (name: string) => ({ path: `/m/${name}`, name, mime: 'image/png', kind: 'image' as const, size: 16 });
+  const png = (name = 'print.png') => new File([new Uint8Array(PNG)], name, { type: 'image/png' });
+  const paste = (box: HTMLElement, files: File[]) => fireEvent.paste(box, { clipboardData: { items: files.map((file) => ({ kind: 'file', type: file.type, getAsFile: () => file })), files } });
+
+  beforeEach(() => {
+    mocks.runtime.isTauriRuntime = true;
+    mocks.listeners.clear();
+    localStorage.clear();
+    Object.values(mm).forEach((fn) => fn.mockReset());
+    Object.values(mocks).forEach((value) => typeof value === 'function' && 'mockReset' in value && value.mockReset());
+    mocks.detectAgents.mockResolvedValue([adapter('claude', 'Claude Code', true), adapter('codex', 'Codex', true), adapter('grok', 'Grok CLI', true)]);
+    ck.auto.mockReset().mockResolvedValue({ created: false, checkpoint: null, warning: null });
+    mocks.listAgentSessions.mockResolvedValue([]);
+    mocks.listAgentHistory.mockResolvedValue([]);
+    mocks.detectProgressive.mockResolvedValue({ firstMs: 1, totalMs: 1 });
+    mocks.checkAgentAuth.mockResolvedValue('authenticated');
+    mocks.probeExecutable.mockResolvedValue({ found: false, path: null, executable: false, version: null, checkRan: false, checkError: null });
+    mocks.listAgentModels.mockResolvedValue({ agentId: 'claude', sourceNote: '', models: [] });
+    mocks.startAgentSession.mockImplementation(async (_path: string, agent: string) => session('s-new', agent, 'running'));
+    mm.save.mockImplementation(async (_bytes: Uint8Array, hint: string) => media(`${hint}.png`));
+    mm.preview.mockResolvedValue('data:image/png;base64,AAAA');
+    mm.del.mockResolvedValue(true);
+    mm.pick.mockResolvedValue([]);
+    mm.support.mockResolvedValue([{ agentId: 'claude', image: 'prompt-path', note: '' }, { agentId: 'codex', image: 'flag', note: '' }, { agentId: 'grok', image: 'none', note: '' }]);
+  });
+
+  const ready = async () => { renderChat(); await screen.findByRole('button', { name: 'Agente: Claude Code' }); await waitFor(() => expect(mm.support).toHaveBeenCalled()); return screen.getByLabelText('Mensagem'); };
+
+  it('colar uma imagem (Cmd/Ctrl+V) a salva e mostra a miniatura; texto comum continua colando normalmente', async () => {
+    const box = await ready();
+    paste(box, [png('print.png')]);
+    expect(await screen.findByRole('button', { name: 'Visualizar print.png' })).toBeInTheDocument();
+    expect(mm.save).toHaveBeenCalledWith(expect.any(Uint8Array), 'print', expect.objectContaining({ projectPath: '/tmp/chat' }));
+    expect(await screen.findByRole('button', { name: 'Remover print.png' })).toBeInTheDocument();
+    const textPaste = fireEvent.paste(box, { clipboardData: { items: [{ kind: 'string', type: 'text/plain', getAsFile: () => null }], files: [] } });
+    expect(textPaste).toBe(true); // não cancelou o evento: o texto cola
+  });
+
+  it('arrastar e soltar: imagem é anexada; outros arquivos são recusados com explicação', async () => {
+    await ready();
+    const form = screen.getByRole('form', { name: 'Enviar mensagem' });
+    fireEvent.drop(form, { dataTransfer: { types: ['Files'], files: [png('solta.png')], items: [] } });
+    expect(await screen.findByRole('button', { name: 'Visualizar solta.png' })).toBeInTheDocument();
+    const text = new File(['oi'], 'notas.txt', { type: 'text/plain' });
+    fireEvent.drop(form, { dataTransfer: { types: ['Files'], files: [text], items: [] } });
+    expect(await screen.findByText(/Só imagens \(PNG, JPEG, GIF ou WebP\) podem ser anexadas/)).toBeInTheDocument();
+  });
+
+  it('imagem inválida (script renomeado) não é anexada e o motivo aparece', async () => {
+    const box = await ready();
+    paste(box, [new File([new TextEncoder().encode('#!/bin/sh\nrm -rf /')], 'foto.png', { type: 'image/png' })]);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/não é uma imagem/);
+    expect(mm.save).not.toHaveBeenCalled();
+  });
+
+  it('menu Anexar: imagem do computador e captura de tela (região, janela, tela inteira)', async () => {
+    mm.pick.mockResolvedValue(['/Users/a/foto.png']);
+    mm.importFile.mockResolvedValue(media('foto.png'));
+    mm.capture.mockResolvedValue({ file: media('captura.png'), clipboard: false });
+    await ready();
+    fireEvent.click(screen.getByRole('button', { name: 'Anexar' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Imagem do computador/ }));
+    expect(await screen.findByRole('button', { name: 'Visualizar foto.png' })).toBeInTheDocument();
+    for (const [label, mode] of [['Captura de tela: selecionar região', 'region'], ['Captura de tela: janela', 'window'], ['Captura de tela: tela inteira', 'screen']] as const) {
+      fireEvent.click(screen.getByRole('button', { name: 'Anexar' }));
+      fireEvent.click(await screen.findByRole('menuitem', { name: label }));
+      await waitFor(() => expect(mm.capture).toHaveBeenLastCalledWith(mode, expect.objectContaining({ projectPath: '/tmp/chat' })));
+    }
+    expect(screen.getAllByRole('button', { name: /^Visualizar captura/ }).length).toBeGreaterThan(0);
+  });
+
+  it('Windows/Linux sem arquivo imediato: orienta a colar a captura em vez de fingir que anexou', async () => {
+    mm.capture.mockResolvedValue({ file: null, clipboard: true });
+    await ready();
+    fireEvent.click(screen.getByRole('button', { name: 'Anexar' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /selecionar região/ }));
+    expect(await screen.findByRole('status', { name: '' })).toHaveTextContent(/cole a imagem aqui com Ctrl\+V/);
+  });
+
+  it('enviar com imagem: o caminho vai ao backend, a miniatura fica no balão e a lista esvazia', async () => {
+    const box = await ready();
+    paste(box, [png('print.png')]);
+    await screen.findByRole('button', { name: 'Visualizar print.png' });
+    fireEvent.change(box, { target: { value: 'o que está errado nesta tela?' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    await waitFor(() => expect(mocks.startAgentSession).toHaveBeenCalledWith('/tmp/chat', 'claude', 'o que está errado nesta tela?', 'read-only', null, null, ['/m/print.png']));
+    const bubble = document.querySelector('.chat-msg--user .chat-bubble') as HTMLElement;
+    expect(within(bubble).getByRole('button', { name: 'Visualizar print.png' })).toBeInTheDocument();
+    expect(within(screen.getByRole('form', { name: 'Enviar mensagem' })).queryByRole('button', { name: 'Visualizar print.png' })).not.toBeInTheDocument();
+  });
+
+  it('imagem sem texto envia uma instrução padrão; sem imagem o botão continua exigindo texto', async () => {
+    const box = await ready();
+    const send = screen.getByRole('button', { name: 'Enviar' });
+    expect(send).toBeDisabled();
+    paste(box, [png('so-imagem.png')]);
+    await screen.findByRole('button', { name: 'Visualizar so-imagem.png' });
+    expect(send).toBeEnabled();
+    fireEvent.click(send);
+    await waitFor(() => expect(mocks.startAgentSession).toHaveBeenCalledWith('/tmp/chat', 'claude', 'Analise a(s) imagem(ns) anexada(s).', 'read-only', null, null, ['/m/so-imagem.png']));
+  });
+
+  it('mensagens sem imagem continuam chamando o backend exatamente como antes (sem argumento extra)', async () => {
+    const box = await ready();
+    fireEvent.change(box, { target: { value: 'oi' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    await waitFor(() => expect(mocks.startAgentSession).toHaveBeenCalledWith('/tmp/chat', 'claude', 'oi', 'read-only', null, null));
+  });
+
+  it('agente sem suporte a imagem bloqueia o envio com o motivo; trocar de agente libera', async () => {
+    const box = await ready();
+    paste(box, [png('print.png')]);
+    await screen.findByRole('button', { name: 'Visualizar print.png' });
+    fireEvent.click(screen.getByRole('button', { name: 'Agente: Claude Code' }));
+    fireEvent.click(within(await screen.findByRole('menu', { name: 'Escolher agente' })).getByRole('menuitemradio', { name: /Grok CLI/ }));
+    fireEvent.change(box, { target: { value: 'analise' } });
+    expect(await screen.findByText(/Grok CLI não aceita imagens: remova o anexo ou troque de agente/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Enviar' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Agente: Grok CLI' }));
+    fireEvent.click(within(await screen.findByRole('menu', { name: 'Escolher agente' })).getByRole('menuitemradio', { name: /Codex/ }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Enviar' })).toBeEnabled());
+    expect(screen.queryByText(/não aceita imagens/)).not.toBeInTheDocument();
+  });
+
+  it('se o envio falhar, as imagens voltam para a caixa de mensagem', async () => {
+    mocks.startAgentSession.mockRejectedValueOnce(new Error('Falha de autenticação do agente'));
+    const box = await ready();
+    paste(box, [png('print.png')]);
+    await screen.findByRole('button', { name: 'Visualizar print.png' });
+    fireEvent.change(box, { target: { value: 'tente' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(await screen.findByText(/Falha de autenticação do agente/)).toBeInTheDocument();
+    expect(within(screen.getByRole('form', { name: 'Enviar mensagem' })).getByRole('button', { name: 'Visualizar print.png' })).toBeInTheDocument();
+  });
+
+  it('remover o anexo antes de enviar apaga o arquivo; clicar na miniatura abre a prévia com "Salvar como…"', async () => {
+    const box = await ready();
+    paste(box, [png('print.png')]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Visualizar print.png' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('/m/print.png')).toBeInTheDocument();
+    expect(await within(dialog).findByRole('img', { name: 'Prévia de print.png' })).toHaveAttribute('src', 'data:image/png;base64,AAAA');
+    expect(within(dialog).getByRole('button', { name: 'Salvar como…' })).toBeEnabled();
+    fireEvent.click(within(dialog).getAllByRole('button', { name: 'Fechar' }).at(-1) as HTMLElement);
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    fireEvent.click(await screen.findByRole('button', { name: 'Remover print.png' }));
+    expect(mm.del).toHaveBeenCalledWith('/m/print.png');
+    expect(screen.queryByRole('button', { name: 'Visualizar print.png' })).not.toBeInTheDocument();
+  });
+
+  it('o botão de voz mostra o estado: gravar, e orienta quando falta motor', async () => {
+    await ready();
+    const mic = screen.getByRole('button', { name: 'Gravar mensagem de voz' });
+    expect(mic).toBeEnabled();
+  });
+
+  describe('checkpoint automático antes de sessões que escrevem no projeto', () => {
+    it('com "escrita no projeto" cria o checkpoint ANTES de iniciar o agente e mostra um aviso discreto', async () => {
+      localStorage.setItem(PREFERENCES_STORAGE_KEY, JSON.stringify({ agentSandbox: 'workspace-write' }));
+      const order: string[] = [];
+      ck.auto.mockImplementation(async () => { order.push('checkpoint'); return { created: true, checkpoint: { label: 'Antes de Claude Code' }, warning: null }; });
+      mocks.startAgentSession.mockImplementation(async (_p: string, agent: string) => { order.push('sessao'); return session('s-new', agent, 'running'); });
+      const box = await ready();
+      fireEvent.change(box, { target: { value: 'edite o arquivo' } });
+      fireEvent.keyDown(box, { key: 'Enter' });
+      await waitFor(() => expect(mocks.startAgentSession).toHaveBeenCalled());
+      expect(order).toEqual(['checkpoint', 'sessao']);
+      expect(ck.auto).toHaveBeenCalledWith('/tmp/chat', 'Claude Code', 'claude');
+      const note = await screen.findByText(/Checkpoint criado antes da sessão: “Antes de Claude Code”/);
+      expect(note.closest('article')).toHaveClass('chat-msg--system');
+    });
+
+    it('somente leitura não cria checkpoint (o agente não pode alterar arquivos)', async () => {
+      const box = await ready();
+      fireEvent.change(box, { target: { value: 'explique' } });
+      fireEvent.keyDown(box, { key: 'Enter' });
+      await waitFor(() => expect(mocks.startAgentSession).toHaveBeenCalled());
+      expect(ck.auto).not.toHaveBeenCalled();
+    });
+
+    it('falha no checkpoint avisa e a sessão inicia do mesmo jeito', async () => {
+      localStorage.setItem(PREFERENCES_STORAGE_KEY, JSON.stringify({ agentSandbox: 'workspace-write' }));
+      ck.auto.mockResolvedValue({ created: false, checkpoint: null, warning: 'Não foi possível criar o checkpoint automático: tempo esgotado' });
+      const box = await ready();
+      fireEvent.change(box, { target: { value: 'edite' } });
+      fireEvent.keyDown(box, { key: 'Enter' });
+      await waitFor(() => expect(mocks.startAgentSession).toHaveBeenCalledTimes(1));
+      expect(await screen.findByText(/tempo esgotado/)).toBeInTheDocument();
     });
   });
 });

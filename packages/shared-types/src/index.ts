@@ -31,7 +31,11 @@ export type PanelKind =
   | 'external-task'
   | 'text'
   | 'drawing'
-  | 'attachment';
+  | 'attachment'
+  | 'checkpoints'
+  | 'orchestrator'
+  | 'orch-tasks'
+  | 'orch-memory';
 
 export type WorkspacePanel = {
   id: string;

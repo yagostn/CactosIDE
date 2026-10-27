@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { X, ChevronDown, ChevronRight, Copy, FolderOpen, GitBranchPlus, GripVertical, MoreHorizontal, Plus } from 'lucide-react';
 import type { AgentSessionRecord, Project, SshConnection, Workspace } from '@cactos-ide/shared-types';
 import { agentStatusKind, filterWorktrees, groupWorktrees, sortWorktrees, type WorkspaceOptions, type WorktreeItem } from '../../lib/workspace-options';
@@ -120,7 +120,7 @@ export function ProjectTree(props: ProjectTreeProps) {
       return next;
     });
 
-  const renderCard = (project: Project, item: WorktreeItem, withProjectName: boolean) => (
+  const renderCard = (project: Project, item: WorktreeItem, withProjectName: boolean, content?: ReactNode) => (
     <ProjectCard
       key={item.key}
       item={item}
@@ -137,7 +137,7 @@ export function ProjectTree(props: ProjectTreeProps) {
       onOpenAsProject={item.primary ? undefined : () => onOpenWorktreeAsProject(project, item)}
       onOpenAgents={onOpenAgents}
       onCopyPath={() => onCopyPath(item.path)}
-    />
+    >{content}</ProjectCard>
   );
 
   if (projects.length === 0)
@@ -174,6 +174,22 @@ export function ProjectTree(props: ProjectTreeProps) {
         const items = sortWorktrees(filterWorktrees(itemsByProject.get(project.id) ?? [], options), options.sortBy);
         const total = itemsByProject.get(project.id)?.length ?? 0;
         const canvases = workspacesByProject[project.id] ?? [];
+        const canvasHost = items.find((item) => item.primary)?.key ?? items[0]?.key;
+        const canvasContent = canvases.length > 0 ? (
+          <CanvasList
+            workspaces={canvases}
+            activeId={project.id === activeProject?.id ? (activeWorkspace?.id ?? null) : null}
+            onCreate={() => onCreateWorkspace(project)}
+            onOpen={(workspace) => onWorkspaceSelect(workspace, project)}
+            onRename={(workspace, name) => onRenameCanvas?.(workspace, name) ?? Promise.resolve()}
+            onDuplicate={(workspace) => onDuplicateCanvas?.(workspace, project)}
+            onDelete={(workspace) => onDeleteCanvas?.(workspace, project)}
+          />
+        ) : (
+          <button type="button" className="cx-inline-action" onClick={() => onCreateWorkspace(project)}>
+            <Plus size={12} aria-hidden /> Criar canvas
+          </button>
+        );
         return (
           <div
             key={project.id}
@@ -234,26 +250,11 @@ export function ProjectTree(props: ProjectTreeProps) {
                 {!info?.loading && info?.error && (
                   <div className="cx-muted cx-pad" title={info.error}>Git indisponível neste projeto</div>
                 )}
-                {items.map((item) => renderCard(project, item, false))}
+                {items.map((item) => renderCard(project, item, false, item.key === canvasHost ? canvasContent : undefined))}
                 {total > 0 && items.length === 0 && (
                   <div className="cx-muted cx-pad">{total} worktree{total === 1 ? '' : 's'} oculto{total === 1 ? '' : 's'} pelos filtros</div>
                 )}
-                {canvases.length > 0 && (
-                  <CanvasList
-                    workspaces={canvases}
-                    activeId={project.id === activeProject?.id ? (activeWorkspace?.id ?? null) : null}
-                    onCreate={() => onCreateWorkspace(project)}
-                    onOpen={(workspace) => onWorkspaceSelect(workspace, project)}
-                    onRename={(workspace, name) => onRenameCanvas?.(workspace, name) ?? Promise.resolve()}
-                    onDuplicate={(workspace) => onDuplicateCanvas?.(workspace, project)}
-                    onDelete={(workspace) => onDeleteCanvas?.(workspace, project)}
-                  />
-                )}
-                {canvases.length === 0 && (
-                  <button type="button" className="cx-inline-action" onClick={() => onCreateWorkspace(project)}>
-                    <Plus size={12} aria-hidden /> Criar canvas
-                  </button>
-                )}
+                {!canvasHost && canvasContent}
               </div>
             )}
           </div>

@@ -21,6 +21,8 @@ export type TerminalViewProps = {
   reuseRunning?: boolean;
   /** 'tab' = apenas o PTY e uma barra mínima; 'panel' = painel lateral com histórico. */
   variant?: 'tab' | 'panel';
+  /** Faixa informativa entre a barra e o terminal (ex.: MCPs disponibilizados ao agente). */
+  banner?: React.ReactNode;
   onSessionId?: (sessionId: string | null) => void;
   onShell?: (shell: string) => void;
   /** Entrega (e retira ao desmontar) um identificador para ler o texto da saída, ex.: "Copiar saída". */
@@ -41,7 +43,7 @@ function safeFit(fit: FitAddon) {
 type TerminalOutput = { sessionId: string; data: string };
 type TerminalExit = { sessionId: string; code: number | null };
 
-export function TerminalView({ project, workspaceId = null, sshConnectionId = null, preferredSessionId = null, reuseRunning = true, variant = 'panel', onSessionId, onShell, onTerminal, initialInput = null, onInitialInputSent }: TerminalViewProps) {
+export function TerminalView({ project, workspaceId = null, sshConnectionId = null, preferredSessionId = null, reuseRunning = true, variant = 'panel', onSessionId, onShell, onTerminal, initialInput = null, onInitialInputSent, banner }: TerminalViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<Terminal | null>(null);
   const sessionRef = useRef<string | null>(null);
@@ -245,6 +247,7 @@ export function TerminalView({ project, workspaceId = null, sshConnectionId = nu
         onTerminate={terminate}
         onClear={() => terminalRef.current?.clear()}
       />
+      {banner}
       <div className="terminal-frame cx-terminal-frame" ref={containerRef} />
     </section>
   );

@@ -405,13 +405,19 @@ export async function readProjectImage(
   return invoke<string | null>('read_project_image', { projectPath, relativePath });
 }
 
+/**
+ * Grava o arquivo. Com `expectedContent` (o que o editor viu por último), o backend recusa se o disco mudou desde então
+ * (erro "o arquivo mudou no disco…") em vez de sobrescrever em silêncio o trabalho de um agente ou de outro programa.
+ */
+export const FILE_CONFLICT_MESSAGE = 'o arquivo mudou no disco desde que foi aberto';
 export async function writeProjectFile(
   projectPath: string,
   relativePath: string,
   content: string,
+  expectedContent?: string,
 ): Promise<void> {
   if (!isTauriRuntime) return;
-  await invoke('write_file', { projectPath, relativePath, content });
+  await invoke('write_file', expectedContent === undefined ? { projectPath, relativePath, content } : { projectPath, relativePath, content, expectedContent });
 }
 
 export async function createProjectFile(projectPath: string, relativePath: string): Promise<void> {
@@ -1176,13 +1182,18 @@ export async function stopDebugAdapter(sessionId: string, projectPath: string): 
   await invoke('stop_debug_adapter', { sessionId, projectPath });
 }
 
+/** Agentes com execução de sessão no chat: 3 com eventos estruturados e os demais em modo headless (texto). */
+export type AgentProvider = 'codex' | 'claude' | 'gemini' | 'copilot' | 'cursor-agent' | 'kiro-cli' | 'antigravity' | 'grok';
+
 export async function startAgentSession(
   projectPath: string,
-  provider: 'codex' | 'claude' | 'gemini',
+  provider: AgentProvider,
   prompt: string,
   sandbox: 'read-only' | 'workspace-write' = 'read-only',
   approvalId?: string | null,
   model?: string | null,
+  /** Imagens da pasta de mídia da Cactos (validadas e entregues conforme a capacidade real da CLI). */
+  images?: string[] | null,
 ): Promise<AgentSessionRecord> {
   if (!isTauriRuntime) throw new Error('Sessões de agentes exigem a janela Tauri.');
   return agentSessionRecordSchema.parse(
@@ -1193,6 +1204,7 @@ export async function startAgentSession(
       sandbox,
       approvalId,
       model,
+      images: images?.length ? images : null,
     }),
   );
 }
@@ -1204,6 +1216,7 @@ export async function resumeAgentSession(
   sandbox: 'read-only' | 'workspace-write' = 'read-only',
   approvalId?: string | null,
   model?: string | null,
+  images?: string[] | null,
 ): Promise<AgentSessionRecord> {
   if (!isTauriRuntime) throw new Error('Sessões de agentes exigem a janela Tauri.');
   return agentSessionRecordSchema.parse(
@@ -1214,6 +1227,7 @@ export async function resumeAgentSession(
       sandbox,
       approvalId,
       model,
+      images: images?.length ? images : null,
     }),
   );
 }
@@ -1491,6 +1505,20 @@ export type SshConnectionInput = Omit<
 export async function listSshConnections(): Promise<SshConnection[]> {
   if (!isTauriRuntime) return [];
   return sshConnectionSchema.array().parse(await invoke<unknown[]>('list_ssh_connections'));
+}
+
+export type SshDirectoryListing = { path: string; directories: string[] };
+
+export async function listSshDirectories(connectionId: string, path = ''): Promise<SshDirectoryListing> {
+  if (!isTauriRuntime) throw new Error('Navegar pelas pastas SSH exige a janela Tauri.');
+  return invoke<SshDirectoryListing>('list_ssh_directories', { connectionId, path });
+}
+
+export type SshConfigHost = { alias: string; host: string; username: string | null; port: number | null };
+
+export async function listSshConfigHosts(): Promise<SshConfigHost[]> {
+  if (!isTauriRuntime) throw new Error('A importação de hosts SSH exige a janela Tauri.');
+  return invoke<SshConfigHost[]>('list_ssh_config_hosts');
 }
 
 export async function saveSshConnection(input: SshConnectionInput): Promise<SshConnection> {

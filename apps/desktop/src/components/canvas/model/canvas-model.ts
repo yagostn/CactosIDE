@@ -22,6 +22,10 @@ export const PANEL_META: Record<PanelKind, KindMeta> = {
   text: { label: 'Texto', minWidth: 80, minHeight: 32, width: 240, height: 56 },
   drawing: { label: 'Desenho', minWidth: 8, minHeight: 8, width: 8, height: 8 },
   attachment: { label: 'Anexo', minWidth: 200, minHeight: 120, width: 280, height: 200 },
+  checkpoints: { label: 'Checkpoints', minWidth: 340, minHeight: 260, width: 480, height: 460 },
+  orchestrator: { label: 'Supervisor', minWidth: 380, minHeight: 300, width: 560, height: 520 },
+  'orch-tasks': { label: 'Gerenciador de tarefas', minWidth: 420, minHeight: 320, width: 680, height: 560 },
+  'orch-memory': { label: 'Memória do projeto', minWidth: 340, minHeight: 260, width: 480, height: 460 },
 };
 
 export const MAX_PANEL_SIZE = 4000;

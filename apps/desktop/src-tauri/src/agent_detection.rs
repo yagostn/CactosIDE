@@ -263,8 +263,7 @@ pub(crate) fn probe_executable_blocking(
         .chain(
             String::from_utf8_lossy(&output.stderr)
                 .lines()
-                .collect::<Vec<_>>()
-                .into_iter(),
+                .collect::<Vec<_>>(),
         )
         .map(str::trim)
         .find(|line| !line.is_empty())

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { NodeProps } from '@xyflow/react';
 import { Play, Plug, SquareTerminal } from 'lucide-react';
+import { launchNotice, mcpLaunchArgs, releaseMcpLease } from '../../../lib/agent-mcp';
+import { autoCheckpoint, autoCheckpointNotice } from '../../../lib/checkpoints';
 import { desktopOs } from '../../../lib/platform';
 import { runtimeErrorMessage, terminateTerminal, writeTerminal } from '../../../lib/runtime';
 import { agentDisplayName } from '../../../lib/agent-meta';
@@ -35,6 +37,12 @@ export function PtyNode({ id, data, selected, agent }: NodeProps & { agent?: boo
   const reattach = useRef<string | null>(null);
   const handle = useRef<TerminalHandle | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
+  const [mcpNotice, setMcpNotice] = useState<string | null>(null);
+  const lease = useRef<string | null>(null);
+  const releaseLease = () => {
+    releaseMcpLease(lease.current);
+    lease.current = null;
+  };
 
   const provider = typeof data.provider === 'string' ? data.provider : null;
   const executable = typeof data.executable === 'string' ? data.executable : null;
@@ -44,7 +52,11 @@ export function PtyNode({ id, data, selected, agent }: NodeProps & { agent?: boo
   const live = runtime.phase === 'running' || runtime.phase === 'starting';
   const flavor = actions.isRemote ? 'posix' : desktopOs === 'windows' ? 'powershell' : 'posix';
 
-  useEffect(() => () => undefined, []);
+  // Remover o painel apaga os arquivos temporários de MCP da sessão.
+  useEffect(() => () => {
+    releaseMcpLease(lease.current);
+    lease.current = null;
+  }, []);
 
   const beginFresh = () => {
     reattach.current = null;
@@ -58,6 +70,7 @@ export function PtyNode({ id, data, selected, agent }: NodeProps & { agent?: boo
 
   const onSessionId = (sessionId: string | null) => {
     if (!sessionId) {
+      releaseLease(); // sessão encerrada: apaga os arquivos temporários de MCP
       if (runtime.phase !== 'idle') stop(id);
       return;
     }
@@ -65,17 +78,25 @@ export function PtyNode({ id, data, selected, agent }: NodeProps & { agent?: boo
     actions.updateNode(id, { data: { terminalSessionId: sessionId } }, { history: false });
     if (agent && executable && !launched.current.has(sessionId)) {
       launched.current.add(sessionId);
-      try {
-        // Mesmas configurações da central de agentes (host, modo de permissão, executável e argumentos).
-        const host = hostSettings(readAgentSettings(), actions.isRemote && actions.project ? projectHostId(actions.project.path) : 'local');
-        if (provider && !isEnabled(host, provider)) throw new Error(`${agentDisplayName(provider)} está desativado em Configurações → Agentes.`);
-        const command = provider ? buildAgentCommand(provider, host, executable, flavor) : null;
-        const line = command ? command.line : agentLaunchLine(executable, flavor);
-        // Espera o shell de login imprimir o prompt antes de digitar o comando da CLI.
-        window.setTimeout(() => void writeTerminal(sessionId, line).catch((caught) => patch(id, { phase: 'error', message: runtimeErrorMessage(caught, 'Não foi possível iniciar a CLI.') })), 450);
-      } catch (caught) {
-        patch(id, { phase: 'error', message: runtimeErrorMessage(caught, 'Não foi possível iniciar a CLI.') });
-      }
+      void (async () => {
+        try {
+          // Mesmas configurações da central de agentes (host, modo de permissão, executável e argumentos).
+          const host = hostSettings(readAgentSettings(), actions.isRemote && actions.project ? projectHostId(actions.project.path) : 'local');
+          if (provider && !isEnabled(host, provider)) throw new Error(`${agentDisplayName(provider)} está desativado em Configurações → Agentes.`);
+          // MCPs do Hub autorizados para este agente/projeto (só no host local; em SSH a entrega ainda não existe).
+          // Checkpoint do estado ANTES do agente (só no host local; falha nunca impede o agente de abrir).
+          const checkpoint = provider && !actions.isRemote ? await autoCheckpoint(actions.project?.path ?? null, agentDisplayName(provider), provider) : null;
+          const mcp = provider ? await mcpLaunchArgs(provider, actions.project?.path ?? null, actions.isRemote) : { args: [], plan: null, lease: null };
+          lease.current = mcp.lease;
+          setMcpNotice([checkpoint ? autoCheckpointNotice(checkpoint) : null, launchNotice(mcp.plan)].filter(Boolean).join(' ') || null);
+          const command = provider ? buildAgentCommand(provider, host, executable, flavor, mcp.args) : null;
+          const line = command ? command.line : agentLaunchLine(executable, flavor);
+          // Espera o shell de login imprimir o prompt antes de digitar o comando da CLI.
+          window.setTimeout(() => void writeTerminal(sessionId, line).catch((caught) => patch(id, { phase: 'error', message: runtimeErrorMessage(caught, 'Não foi possível iniciar a CLI.') })), 450);
+        } catch (caught) {
+          patch(id, { phase: 'error', message: runtimeErrorMessage(caught, 'Não foi possível iniciar a CLI.') });
+        }
+      })();
     }
   };
 
@@ -156,6 +177,7 @@ export function PtyNode({ id, data, selected, agent }: NodeProps & { agent?: boo
           variant="tab"
           onSessionId={onSessionId}
           onTerminal={(next) => { handle.current = next; }}
+          banner={mcpNotice ? <div className="cx-terminal-banner" role="status"><span>{mcpNotice}</span><button type="button" aria-label="Dispensar aviso" onClick={() => setMcpNotice(null)}>×</button></div> : null}
         />
       )}
       {runtime.phase === 'error' && runtime.message && <p role="alert" className="cv-pty-error">{runtime.message}</p>}

@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AgentSessionRecord, Project } from '@cactos-ide/shared-types';
+import type { AgentSessionRecord, Project, Workspace } from '@cactos-ide/shared-types';
 import { PROJECT_ORDER_KEY } from '../../lib/project-order';
 import { DEFAULT_WORKSPACE_OPTIONS } from '../../lib/workspace-options';
 import { useWorkspaceTabs } from '../../stores/workspace-tabs-store';
@@ -12,13 +12,13 @@ const projects = [project('p1', 'Alpha'), project('p2', 'Beta'), project('p3', '
 const gitInfo = Object.fromEntries(projects.map((p) => [p.id, { loading: false, error: null, remote: null, worktrees: [{ path: p.path, branch: 'refs/heads/main', bare: false }] }])) as never;
 const session = (id: string, status: string, extra: Partial<AgentSessionRecord> = {}): AgentSessionRecord => ({ id, agentId: 'claude', projectPath: '/work/Alpha', cwd: '/work/Alpha', externalSessionId: null, status, sandbox: 'read-only', createdAt: new Date().toISOString(), startedAt: new Date(Date.now() - 5 * 60_000).toISOString(), endedAt: null, preview: `Tarefa ${id}`, ...extra });
 
-function setup(agentSessions: AgentSessionRecord[] = []) {
+function setup(agentSessions: AgentSessionRecord[] = [], workspacesByProject: Record<string, Workspace[]> = {}) {
   return render(
     <TooltipProvider>
       <ProjectTree
         projects={projects}
         activeProject={projects[0]}
-        workspacesByProject={{}}
+        workspacesByProject={workspacesByProject}
         activeWorkspace={null}
         gitInfo={gitInfo}
         agentSessions={agentSessions}
@@ -123,5 +123,14 @@ describe('ProjectTree: reordenar, conexão e agentes', () => {
     view.unmount();
     setup([]);
     expect(screen.queryByRole('group', { name: 'Agentes' })).not.toBeInTheDocument();
+  });
+
+  it('exibe o Canvas dentro do cartão principal do seu projeto', () => {
+    const workspace: Workspace = { id: 'c1', projectId: 'p1', name: 'Canvas 1', layout: '{}', createdAt: '', updatedAt: '' };
+    setup([], { p1: [workspace] });
+    const alpha = screen.getByTitle('/work/Alpha').closest('.cx-project') as HTMLElement;
+    const canvas = within(alpha).getByRole('button', { name: 'Abrir Canvas 1' });
+    expect(canvas.closest('.cx-card')).toBe(within(alpha).getByTitle('main — /work/Alpha').closest('.cx-card'));
+    expect(within(screen.getByTitle('/work/Beta').closest('.cx-project') as HTMLElement).queryByRole('button', { name: 'Abrir Canvas 1' })).not.toBeInTheDocument();
   });
 });

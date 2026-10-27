@@ -11,11 +11,12 @@ const mocks = vi.hoisted(() => ({
   cloneProject: vi.fn(),
   createProject: vi.fn(),
   createRemoteProject: vi.fn(),
+  listSshDirectories: vi.fn(),
   listSshConnections: vi.fn(async () => [{ id: 'ssh-1', name: 'VPS', host: 'h.test', port: 22, username: 'u', identityFile: null, forwardAgent: 0, createdAt: '', updatedAt: '' }]),
 }));
 vi.mock('../../lib/runtime', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../lib/runtime')>()), ...mocks }));
 
-async function open(onProjectAdded = vi.fn(), initialMode: 'menu' | 'clone' = 'menu') {
+async function open(onProjectAdded = vi.fn(), initialMode: 'menu' | 'clone' | 'remote-folder' = 'menu') {
   const onOpenChange = vi.fn();
   render(<AddProjectDialog open onOpenChange={onOpenChange} initialMode={initialMode} onProjectAdded={onProjectAdded} />);
   await act(async () => {
@@ -29,6 +30,10 @@ describe('AddProjectDialog', () => {
     vi.clearAllMocks();
     mocks.addExistingProject.mockResolvedValue(project);
     mocks.cloneProject.mockResolvedValue(project);
+    mocks.createRemoteProject.mockResolvedValue({ ...project, path: 'ssh://ssh-1/home/u/projects' });
+    mocks.listSshDirectories.mockImplementation(async (_connectionId: string, path: string) => path === '/home/u/projects'
+      ? { path, directories: ['app'] }
+      : { path: '/home/u', directories: ['.config', 'projects'] });
   });
 
   it('oferece host, navegar pela pasta e as outras formas de adicionar', async () => {
@@ -99,5 +104,29 @@ describe('AddProjectDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Abrir projeto remoto' }));
     await waitFor(() => expect(onProjectAdded).toHaveBeenCalled());
     expect(mocks.createRemoteProject).toHaveBeenCalledWith('app', 'ssh-1', '/srv/app');
+  });
+
+  it('navega pelas pastas SSH, filtra e seleciona um diretório para abrir', async () => {
+    const { onProjectAdded } = await open(vi.fn(), 'remote-folder');
+    fireEvent.click(screen.getByRole('button', { name: 'Procurar' }));
+    expect(await screen.findByRole('button', { name: 'projects' })).toBeInTheDocument();
+    expect(mocks.listSshDirectories).toHaveBeenCalledWith('ssh-1', '');
+    fireEvent.change(screen.getByRole('textbox', { name: 'Filtrar pastas ou informar caminho absoluto' }), { target: { value: 'proj' } });
+    expect(screen.queryByRole('button', { name: '.config' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'projects' }));
+    await waitFor(() => expect(mocks.listSshDirectories).toHaveBeenCalledWith('ssh-1', '/home/u/projects'));
+    fireEvent.click(screen.getByRole('button', { name: 'Selecionar pasta' }));
+    expect(screen.getByLabelText('Caminho absoluto no host')).toHaveValue('/home/u/projects');
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir projeto remoto' }));
+    await waitFor(() => expect(onProjectAdded).toHaveBeenCalled());
+    expect(mocks.createRemoteProject).toHaveBeenCalledWith('projects', 'ssh-1', '/home/u/projects');
+  });
+
+  it('mostra erro de listagem SSH e não permite selecionar sem uma pasta carregada', async () => {
+    mocks.listSshDirectories.mockRejectedValue('Host SSH indisponível');
+    await open(vi.fn(), 'remote-folder');
+    fireEvent.click(screen.getByRole('button', { name: 'Procurar' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Host SSH indisponível');
+    expect(screen.getByRole('button', { name: 'Selecionar pasta' })).toBeDisabled();
   });
 });

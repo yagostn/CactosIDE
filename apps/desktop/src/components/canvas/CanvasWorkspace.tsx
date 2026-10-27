@@ -6,6 +6,7 @@ import { externalTaskSchema } from '@cactos-ide/shared-types';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { EXTERNAL_TASK_DRAG_TYPE, parseExternalTaskDrag } from '../../lib/taskhub-dnd';
 import { isTauriRuntime, runtimeErrorMessage, selectFile, terminateTerminal, writeTerminal } from '../../lib/runtime';
+import { imagesFromTransfer } from '../../lib/media';
 import { agentDisplayName } from '../../lib/agent-meta';
 import { formatShortcut, isMac } from '../../lib/platform';
 import { loadPreferences, STORAGE_KEY as PREFERENCES_KEY } from '../settings/preferences';
@@ -25,6 +26,7 @@ import { buildTemplate } from './model/templates';
 import { useCanvasCommands } from './canvas-commands-store';
 import { closeBrowserWindow, attachmentInfo } from './canvas-backend';
 import { useNodeRuntime } from './canvas-runtime-store';
+import { useCanvasMedia } from './use-canvas-media';
 import { useCanvasState } from './use-canvas-state';
 
 const nodeTypes = { canvas: CanvasNode };
@@ -169,7 +171,10 @@ export function CanvasWorkspace({ project, workspace, snapToGrid, minimap, onOpe
     [canvas.addPanel, onNotice, place],
   );
 
+  const { captureToBoard, pasteImages } = useCanvasMedia({ projectPath: project?.path ?? null, remote, addAttachment, onNotice, limit: MAX_DROPPED_FILES });
+
   const choose = (id: AddItemId) => {
+    if (id === 'screenshot') return void captureToBoard();
     if (id === 'agent') return setAgentPicker({ nodeId: null });
     if (id === 'browser') return setBrowserDialog(true);
     if (id === 'drawing') return setTool('draw');
@@ -188,10 +193,12 @@ export function CanvasWorkspace({ project, workspace, snapToGrid, minimap, onOpe
 
   const unavailable = useMemo(() => {
     const reasons: Partial<Record<AddItemId, string>> = {};
-    if (!project) { reasons.agent = reasons.terminal = reasons.git = 'Abra um projeto primeiro.'; }
+    if (!project) { reasons.agent = reasons.terminal = reasons.git = reasons.checkpoints = reasons.orchestrator = reasons['orch-tasks'] = reasons['orch-memory'] = 'Abra um projeto primeiro.'; }
+    if (remote) reasons.checkpoints = 'Checkpoints ainda não estão disponíveis em projetos SSH.';
+    if (remote) reasons.orchestrator = reasons['orch-tasks'] = reasons['orch-memory'] = 'A orquestração ainda não está disponível em projetos SSH.';
     if (!isTauriRuntime) { reasons.agent = reasons.terminal = reasons.browser = reasons.attachment = 'Disponível na janela desktop da Cactos IDE.'; }
     return reasons;
-  }, [project]);
+  }, [project, remote]);
 
   // ───────── modelos e tarefas externas (fila de comandos) ─────────
   const queue = useCanvasCommands((state) => state.queue);
@@ -342,6 +349,13 @@ export function CanvasWorkspace({ project, workspace, snapToGrid, minimap, onOpe
           tabIndex={0}
           aria-label={`Canvas ${workspace.name}`}
           onKeyDown={onKeyDown}
+          onPaste={(event) => {
+            if (isEditableTarget(event.target)) return;
+            const files = imagesFromTransfer(event.clipboardData);
+            if (files.length === 0) return;
+            event.preventDefault();
+            void pasteImages(files);
+          }}
           onDragOver={(event) => { if (event.dataTransfer.types.includes(EXTERNAL_TASK_DRAG_TYPE)) event.preventDefault(); }}
           onDrop={(event) => {
             const task = parseExternalTaskDrag(event.dataTransfer);
