@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { MeshGradient } from '@paper-design/shaders-react';
 import { ArrowDown, ArrowRight, Sparkles } from 'lucide-react';
 import { SiClaude, SiCursor } from 'react-icons/si';
+import { detectOS } from '@/lib/detect-os';
 
 const letterAnimation: Variants = {
   hidden: { opacity: 0, y: 18 },
@@ -102,15 +103,10 @@ export interface CactosShaderHeroProps {
 
 export const CactosShaderHero = ({ onDownload, onLearn }: CactosShaderHeroProps) => {
   const containerRef = useRef<HTMLDivElement>(null);
-  const [platform, setPlatform] = useState<'macOS' | 'Windows' | 'Linux'>('macOS');
+  const [platform, setPlatform] = useState<string>(() => detectOS());
 
   useEffect(() => {
-    if (typeof navigator !== 'undefined') {
-      const ua = navigator.userAgent.toLowerCase();
-      if (ua.includes('win')) setPlatform('Windows');
-      else if (ua.includes('linux')) setPlatform('Linux');
-      else setPlatform('macOS');
-    }
+    setPlatform(detectOS());
   }, []);
 
   const titleGreen = 'Mais espaço ';
