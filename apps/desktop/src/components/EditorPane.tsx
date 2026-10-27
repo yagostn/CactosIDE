@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Editor, { DiffEditor, loader, type Monaco, type OnMount } from '@monaco-editor/react';
 import * as monaco from 'monaco-editor';
+import { monacoThemeName, normalizeEditorTheme, registerEditorThemes, type EditorThemeChoice } from '../lib/editor-themes';
 import EditorWorker from 'monaco-editor/editor/editor.worker?worker';
 import JsonWorker from 'monaco-editor/language/json/json.worker?worker';
 import CssWorker from 'monaco-editor/language/css/css.worker?worker';
@@ -64,7 +65,15 @@ export function EditorPane({ project, filePath, openFiles, diffOriginal, revealL
   const [lspStatus, setLspStatus] = useState<'idle' | 'starting' | 'active' | 'unavailable'>('idle');
   const dirty = content !== savedContent;
   const preferences = readEditorPreferences();
-  const editorTheme = document.documentElement.dataset.theme === 'daylight' || document.documentElement.dataset.theme === 'paper' ? 'vs' : 'vs-dark';
+  const ideIsLight = document.documentElement.dataset.theme === 'daylight' || document.documentElement.dataset.theme === 'paper';
+  const editorTheme = monacoThemeName(preferences.theme, ideIsLight);
+  // Reage à troca de tema/fonte feita nas Configurações sem precisar reabrir o arquivo.
+  const [, setPreferenceTick] = useState(0);
+  useEffect(() => {
+    const refresh = () => setPreferenceTick((value) => value + 1);
+    window.addEventListener('cactos-ide:preferences', refresh);
+    return () => window.removeEventListener('cactos-ide:preferences', refresh);
+  }, []);
 
   useEffect(() => {
     onDirtyChange?.(dirty);
@@ -275,6 +284,7 @@ export function EditorPane({ project, filePath, openFiles, diffOriginal, revealL
       ) : diffOriginal !== null ? (
         <DiffEditor
           theme={editorTheme}
+          beforeMount={registerEditorThemes}
           language={language}
           original={diffOriginal}
           modified={content}
@@ -303,6 +313,7 @@ export function EditorPane({ project, filePath, openFiles, diffOriginal, revealL
         <Editor
           path={fileUri(project.path, filePath)}
           theme={editorTheme}
+          beforeMount={registerEditorThemes}
           language={language}
           value={content}
           onChange={(value) => {
@@ -449,7 +460,7 @@ function applyLspDiagnostics(params: Record<string, unknown> | undefined, editor
   }));
 }
 
-function readEditorPreferences(): { fontFamily: string; fontSize: number; tabSize: number; wordWrap: boolean; ligatures: boolean } {
+function readEditorPreferences(): { fontFamily: string; fontSize: number; tabSize: number; wordWrap: boolean; ligatures: boolean; theme: EditorThemeChoice } {
   try {
     const preferences = JSON.parse(readStoredPreferences() ?? '{}') as Record<string, unknown>;
     const font = typeof preferences.editorFont === 'string' ? preferences.editorFont : 'Geist Mono';
@@ -459,9 +470,10 @@ function readEditorPreferences(): { fontFamily: string; fontSize: number; tabSiz
       tabSize: typeof preferences.tabSize === 'number' ? preferences.tabSize : 2,
       wordWrap: typeof preferences.wordWrap === 'boolean' ? preferences.wordWrap : true,
       ligatures: typeof preferences.ligatures === 'boolean' ? preferences.ligatures : true,
+      theme: normalizeEditorTheme(preferences.editorTheme),
     };
   } catch {
-    return { fontFamily: 'Geist Mono, monospace', fontSize: 12, tabSize: 2, wordWrap: true, ligatures: true };
+    return { fontFamily: 'Geist Mono, monospace', fontSize: 12, tabSize: 2, wordWrap: true, ligatures: true, theme: 'auto' };
   }
 }
 

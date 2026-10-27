@@ -6,6 +6,7 @@ import { isTauriRuntime, addExistingProject, cloneProject, createProject, create
 import { joinPath, repoNameFromUrl, validateAbsolutePath, validateGitUrl, validateProjectName } from '../../lib/project-validation';
 import { desktopOs } from '../../lib/platform';
 import { Modal } from '../shared/Modal';
+import { Button } from '../ui/Button';
 
 type Mode = 'menu' | 'remote-folder' | 'clone' | 'create';
 
@@ -124,9 +125,9 @@ export function AddProjectDialog({ open, onOpenChange, initialMode = 'menu', onP
           ))}
         </select>
         {mode !== 'menu' && (
-          <button type="button" className="cx-button cx-button--ghost" disabled={busy} onClick={() => { setMode('menu'); setError(null); }}>
-            <ArrowLeft size={14} aria-hidden /> Voltar
-          </button>
+          <Button variant="ghost" disabled={busy} icon={<ArrowLeft size={14} aria-hidden />} onClick={() => { setMode('menu'); setError(null); }}>
+            Voltar
+          </Button>
         )}
       </div>
 
@@ -209,7 +210,7 @@ function FolderField({ label, value, onPick, disabled }: { label: string; value:
       <span className="cx-label">{label}</span>
       <div className="cx-input-group">
         <input className="cx-input cx-mono" value={value} readOnly placeholder="Nenhuma pasta escolhida" aria-label={label} />
-        <button type="button" className="cx-button" disabled={disabled} onClick={onPick}><FolderOpen size={14} aria-hidden /> Procurar</button>
+        <Button disabled={disabled} icon={<FolderOpen size={14} aria-hidden />} onClick={onPick}>Procurar</Button>
       </div>
     </div>
   );
@@ -218,10 +219,8 @@ function FolderField({ label, value, onPick, disabled }: { label: string; value:
 function FormFooter({ busy, disabled, submitLabel, onCancel }: { busy: boolean; disabled?: boolean; submitLabel: string; onCancel: () => void }) {
   return (
     <div className="cx-modal-footer">
-      <button type="button" className="cx-button" onClick={onCancel} disabled={busy}>Cancelar</button>
-      <button type="submit" className="cx-button cx-button--primary" disabled={busy || disabled}>
-        {busy && <Loader2 className="cx-spin" size={14} aria-hidden />} {busy ? 'Aguarde…' : submitLabel}
-      </button>
+      <Button onClick={onCancel} disabled={busy}>Cancelar</Button>
+      <Button type="submit" variant="primary" loading={busy} disabled={disabled}>{busy ? 'Aguarde…' : submitLabel}</Button>
     </div>
   );
 }

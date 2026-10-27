@@ -41,6 +41,7 @@ import { AppShell } from './components/layout/AppShell';
 import { CenterWorkspace } from './components/layout/CenterWorkspace';
 import { Sidebar, type SidebarNavKind } from './components/layout/Sidebar';
 import { WorkspaceTabBar } from './components/layout/WorkspaceTabBar';
+import { SearchHubDialog } from './components/layout/SearchHubDialog';
 import { AddProjectDialog } from './components/projects/AddProjectDialog';
 import { CreateWorktreeDialog, type WorktreeCreated } from './components/projects/CreateWorktreeDialog';
 import { RightPanelShell } from './components/right-panel/RightPanelShell';
@@ -58,7 +59,7 @@ import { useRestoreTerminals } from './components/terminal/use-restore-terminals
 import { TaskHubPane } from './components/TaskHubPane';
 import { WorkflowPanel } from './components/WorkflowPanel';
 import { CanvasIcon } from './components/shared/CanvasIcon';
-import type { SettingsCategoryId } from './components/settings/catalog';
+import { SETTINGS_CATEGORIES, type SettingsCategoryId } from './components/settings/catalog';
 import { ConfirmDialog } from './components/shared/ConfirmDialog';
 import { SettingsLoadBoundary } from './components/settings/SettingsLoadBoundary';
 import { IconButton } from './components/shared/IconButton';
@@ -108,6 +109,7 @@ import { useRightPanelStore, type RightTab } from './stores/right-panel-store';
 import { buildAgentTab } from './components/layout/agent-menu-model';
 import { hostSettings, isEnabled, readAgentSettings } from './lib/agent-settings';
 import { desktopOs } from './lib/platform';
+import { openAgentTabNow } from './lib/open-agent-tab';
 import { selectProjectTabs, useWorkspaceTabs, type ToolKind, type WorkspaceTab } from './stores/workspace-tabs-store';
 import { readStoredPreferences } from './lib/preferences-storage';
 
@@ -159,7 +161,6 @@ export function App() {
   const [settingsLoadAttempt, setSettingsLoadAttempt] = useState(0);
   const [canvasCounts, setCanvasCounts] = useState({ nodes: 0, edges: 0 });
   const [commandOpen, setCommandOpen] = useState(false);
-  const [commandQuery, setCommandQuery] = useState('');
   const [addProjectMode, setAddProjectMode] = useState<'menu' | 'clone' | 'create' | 'remote-folder' | null>(null);
   const [booted, setBooted] = useState(false);
   const [homeError, setHomeError] = useState<string | null>(null);
@@ -506,7 +507,7 @@ export function App() {
   );
 
   /** Aba de agente CLI: PTY próprio no projeto ativo, iniciado só por este clique explícito. */
-  const openAgentTab = useCallback((agent: { id: string; name: string; path: string }) => {
+  const openAgentTab = useCallback((agent: { id: string; name: string; path: string }, cwd?: string) => {
     const { activeProject: project, activeWorkspace: workspace } = useIdeStore.getState();
     const host = hostSettings(readAgentSettings(), 'local');
     if (!isEnabled(host, agent.id)) {
@@ -518,7 +519,7 @@ export function App() {
       setNotice('Abra um projeto local para iniciar um agente em uma nova aba.');
       return;
     }
-    useWorkspaceTabs.getState().open(input);
+    useWorkspaceTabs.getState().open(cwd ? { ...input, cwd } : input);
   }, []);
 
   const handleNewInstance = useCallback(
@@ -670,7 +671,7 @@ export function App() {
   );
 
   const openSettings = useCallback((section?: string) => {
-    setSettingsCategory(SETTINGS_SHORTCUT_CATEGORIES[section ?? ''] ?? 'general');
+    setSettingsCategory(SETTINGS_CATEGORIES.find((item) => item.id === section)?.id ?? SETTINGS_SHORTCUT_CATEGORIES[section ?? ''] ?? 'general');
     setView('settings');
   }, []);
 
@@ -705,13 +706,17 @@ export function App() {
   );
 
   const handleWorktreeCreated = useCallback(
-    async ({ project, worktree, openTerminal, agentProvider }: WorktreeCreated) => {
+    async ({ project, worktree, openTerminal, agent }: WorktreeCreated) => {
       setGitRefreshToken((token) => token + 1);
       if (useIdeStore.getState().activeProject?.id !== project.id) await activateProject(project);
       if (openTerminal) openTerminalTab({ cwd: worktree.path });
-      if (agentProvider) openChatTab({ cwd: worktree.path, intent: { provider: agentProvider, prompt: '' } });
+      if (agent) {
+        if (agent.id === 'codex' || agent.id === 'claude' || agent.id === 'gemini')
+          openChatTab({ cwd: worktree.path, intent: { provider: agent.id, prompt: '' } });
+        else openAgentTab(agent, worktree.path);
+      }
     },
-    [activateProject, openChatTab, openTerminalTab],
+    [activateProject, openAgentTab, openChatTab, openTerminalTab],
   );
 
   const openWorktreeAsProject = useCallback(
@@ -1102,10 +1107,6 @@ export function App() {
     { id: 'run', label: 'Executar processo no projeto…', icon: Play, run: () => setRunDialogOpen(true) },
     { id: 'settings', label: 'Abrir configurações', icon: SlidersHorizontal, run: () => openSettings() },
   ];
-  const filteredCommands = commands.filter((command) =>
-    command.label.toLocaleLowerCase().includes(commandQuery.trim().toLocaleLowerCase()),
-  );
-
   // Fechar projeto só o oculta: abas, terminais e arquivos continuam vivos e voltam ao reabrir (nada é destruído).
   function closeProject() {
     setActiveProject(null);
@@ -1293,6 +1294,10 @@ export function App() {
                 setView('workspace');
                 openTool('tasks');
               }}
+              onOpenAgent={(agent) => {
+                setView('workspace');
+                openAgentTab(agent);
+              }}
               onRunAgentLogin={(agent) => {
                 const { activeProject: project, activeWorkspace: workspace } = useIdeStore.getState();
                 if (!project || project.path.startsWith('ssh://')) {
@@ -1316,50 +1321,38 @@ export function App() {
         </SettingsLoadBoundary>
       )}
 
-      <Modal
+      <SearchHubDialog
         open={commandOpen}
-        onOpenChange={(open) => {
-          setCommandOpen(open);
-          if (!open) setCommandQuery('');
+        onOpenChange={setCommandOpen}
+        projects={projects}
+        tabs={tabs}
+        activeTabId={activeTabId}
+        actions={commands}
+        settings={SETTINGS_CATEGORIES}
+        onSelectChat={(project, sessionId) => {
+          void (async () => {
+            if (useIdeStore.getState().activeProject?.id !== project.id) await activateProject(project);
+            const existing = useWorkspaceTabs.getState().tabs.find((tab) => tab.kind === 'chat' && tab.projectId === project.id && tab.sessionId === sessionId);
+            if (existing) useWorkspaceTabs.getState().activate(existing.id);
+            else openChatTab({ sessionId });
+            setView('workspace');
+          })();
         }}
-        title="Buscar ou executar"
-        width={520}
-      >
-        <div className="cx-search-input">
-          <Search size={15} aria-hidden />
-          <input
-            autoFocus
-            value={commandQuery}
-            onChange={(event) => setCommandQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && filteredCommands[0]) {
-                setCommandOpen(false);
-                setCommandQuery('');
-                filteredCommands[0].run();
-              }
-            }}
-            placeholder="Digite um comando…"
-            aria-label="Comando"
-          />
-        </div>
-        <ul className="cx-command-list" aria-label="Comandos">
-          {filteredCommands.map(({ id, label, icon: Icon, run }) => (
-            <li key={id}>
-              <button
-                type="button"
-                onClick={() => {
-                  setCommandOpen(false);
-                  setCommandQuery('');
-                  run();
-                }}
-              >
-                <Icon size={14} aria-hidden /> {label}
-              </button>
-            </li>
-          ))}
-          {filteredCommands.length === 0 && <li className="cx-hint cx-pad">Nenhum comando encontrado.</li>}
-        </ul>
-      </Modal>
+        onSelectTerminal={(tab) => {
+          void (async () => {
+            const project = projects.find((item) => item.id === tab.projectId);
+            if (project && useIdeStore.getState().activeProject?.id !== project.id) await activateProject(project);
+            useWorkspaceTabs.getState().activate(tab.id);
+            setView('workspace');
+          })();
+        }}
+        onSelectProject={(project) => { void handleProjectAdded(project); setView('workspace'); }}
+        onSelectWorktree={(project, worktree) => {
+          void openWorktreeAsProject(project, { key: `${project.id}:${worktree.path}`, projectId: project.id, path: worktree.path, branch: worktree.branch?.replace(/^refs\/heads\//, '') ?? null, primary: false, detached: worktree.branch === null, hostId: 'local', status: 'none', recentAt: 0 });
+          setView('workspace');
+        }}
+        onOpenSettings={openSettings}
+      />
 
       <GlobalTerminalWindow />
       {!showEmptyHome && <GlobalTerminalLauncher />}
@@ -1487,6 +1480,7 @@ function ChatTab({
         return Boolean(existing);
       }}
       onOpenSessionInNewTab={(session) => openNewChat(tab, session.id)}
+      onOpenAgentTerminal={(agent) => openAgentTabNow(agent, tab.cwd)}
     />
   );
 }

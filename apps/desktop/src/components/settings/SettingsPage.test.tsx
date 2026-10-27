@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SettingsPage } from './SettingsPage';
 
@@ -28,6 +28,14 @@ describe('SettingsPage', () => {
       expect(screen.getByRole('button', { name })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Voltar ao app' }));
     expect(onBack).toHaveBeenCalled();
+  });
+
+  it('remove a escolha de cor de destaque e conserva o verde Cactos em preferências antigas', async () => {
+    localStorage.setItem('cactos-ide.preferences.v1', JSON.stringify({ accent: 'Rose' }));
+    await renderPage({ initialCategory: 'appearance' });
+    expect(screen.queryByText('Cor de destaque')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Destaque/ })).not.toBeInTheDocument();
+    await waitFor(() => expect(JSON.parse(localStorage.getItem('cactos-ide.preferences.v1')!).accent).toBe('Emerald'));
   });
 
   it('a busca encontra configurações por título e palavra-chave e navega até elas', async () => {

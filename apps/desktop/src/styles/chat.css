@@ -102,3 +102,4 @@
 .chat-model-custom input { flex: 1; min-width: 0; height: 28px; padding: 0 8px; border: 1px solid var(--ds-border); border-radius: var(--radius-md); background: transparent; color: var(--ds-text); font: inherit; font-size: var(--text-sm); }
 .chat-model-custom button { height: 28px; padding: 0 10px; border: 1px solid var(--ds-border); border-radius: var(--radius-md); background: transparent; color: var(--ds-text); font: inherit; font-size: var(--text-sm); }
 .chat-model-custom button:disabled { opacity: .5; }
+.chat-agent-section { margin: 8px 10px 2px; padding-top: 8px; border-top: 1px solid var(--ds-border); font-size: var(--text-xs); font-weight: 600; letter-spacing: .04em; color: var(--ds-text-secondary); }

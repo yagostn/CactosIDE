@@ -305,35 +305,6 @@ html[data-motion='reduced'] *::after {
   border-color: var(--primary);
   box-shadow: 0 0 0 2px color-mix(in oklab, var(--primary) 18%, transparent);
 }
-.settings-accent-list {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 9px;
-}
-.settings-accent {
-  display: grid;
-  width: 23px;
-  height: 23px;
-  flex: 0 0 23px;
-  place-items: center;
-  color: white;
-  border: 2px solid var(--card);
-  outline: 1px solid var(--border);
-  border-radius: 999px;
-  cursor: pointer;
-  transition:
-    transform 0.15s,
-    outline-color 0.15s;
-}
-.settings-accent:hover {
-  transform: scale(1.12);
-}
-.settings-accent.active {
-  outline: 2px solid var(--foreground);
-  outline-offset: 2px;
-}
 .settings-switch {
   position: relative;
   display: inline-flex;

@@ -1,12 +1,10 @@
-import { useContext, useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Bell } from 'lucide-react';
 import type { Project, SshConnection } from '@cactos-ide/shared-types';
-import { CactosAuthContext } from '../AuthGate';
 import { SshPanel } from '../SshPanel';
 import { EmptyState } from '../shared/EmptyState';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { SegmentedControl } from '../ui/Controls';
-import { cactosAuthConfigured } from '../../lib/auth-client';
 import { getAppUpdateInfo } from '../../lib/updater';
 import { getPlatformInfo, listDirectory, githubAuthStatus, runtimeErrorMessage, type GitHubAuthStatus } from '../../lib/runtime';
 import { DEFAULT_WORKSPACE_OPTIONS, saveWorkspaceOptions } from '../../lib/workspace-options';
@@ -16,7 +14,9 @@ import type { Preferences } from './preferences';
 import { KeyboardShortcuts } from './KeyboardShortcuts';
 import { useStartupStore } from '../../startup/startup-store';
 import { TerminalThemeSettings } from './TerminalThemeSettings';
+import { AccountsCenter } from './AccountsCenter';
 import { AgentsCenter } from './AgentsCenter';
+import { EditorSettings } from './EditorSettings';
 import type { SettingsCategoryId } from './catalog';
 
 export type CategoryContext = {
@@ -30,6 +30,7 @@ export type CategoryContext = {
   dirtyFileCount: number;
   onOpenTaskHub: () => void;
   onRunAgentLogin?: (agent: { id: string; name: string; path: string; args: readonly string[] }) => void;
+  onOpenAgent?: (agent: { id: string; name: string; path: string }) => void;
   onOpenSshTerminal?: (connectionId: string) => void;
   onSshProjectCreated?: (project: Project) => void;
 };
@@ -71,15 +72,7 @@ function GeneralCategory({ preferences, update, reset, dirtyFileCount }: Categor
 }
 
 function EditorCategory({ preferences, update }: CategoryContext) {
-  return (
-    <>
-      <Setting id="editor-font"><SelectRow title="Fonte" value={preferences.editorFont} options={FONTS} onChange={(value) => update('editorFont', value)} /></Setting>
-      <Setting id="editor-size"><SelectRow title="Tamanho da fonte" value={String(preferences.editorFontSize)} options={['11', '12', '13', '14', '15', '16']} onChange={(value) => update('editorFontSize', Number(value))} /></Setting>
-      <Setting id="tab-size"><SelectRow title="Tamanho da tabulação" value={String(preferences.tabSize)} options={['2', '4', '8']} onChange={(value) => update('tabSize', Number(value))} /></Setting>
-      <Setting id="word-wrap"><SwitchRow title="Quebra de linha" checked={preferences.wordWrap} onChange={(value) => update('wordWrap', value)} /></Setting>
-      <Setting id="ligatures"><SwitchRow title="Ligaduras" checked={preferences.ligatures} onChange={(value) => update('ligatures', value)} /></Setting>
-    </>
-  );
+  return <EditorSettings preferences={preferences} update={update} />;
 }
 
 /** Valida a pasta no backend antes de gravar, para o terminal global nunca abrir em um caminho inexistente. */
@@ -204,21 +197,7 @@ function GithubStatus(ctx: CategoryContext) {
 }
 
 function AccountsCategory(ctx: CategoryContext) {
-  const user = useContext(CactosAuthContext);
-  return (
-    <>
-      <Setting id="account">
-        <div className="settings-setting-row">
-          <div>
-            <div className="settings-setting-title">Conta Cactos</div>
-            <p className="settings-setting-description">{user ? `${user.name} · ${user.email}${user.emailVerified ? '' : ' (e-mail não verificado)'}` : cactosAuthConfigured ? 'Nenhuma sessão ativa.' : 'Modo local: a IDE roda sem login Cactos.'}</p>
-            <p className="settings-setting-description">A foto do perfil só é exibida quando a API da conta fornecer uma URL https; hoje ela não fornece, então o avatar usa iniciais.</p>
-          </div>
-        </div>
-      </Setting>
-      <GithubStatus {...ctx} />
-    </>
-  );
+  return <AccountsCenter projectPath={ctx.hostId === 'local' ? ctx.projectPath : `ssh://${ctx.hostId}/`} onRunAgentLogin={ctx.onRunAgentLogin} onOpenAgent={ctx.onOpenAgent} />;
 }
 
 function CanvasCategory({ preferences, update }: CategoryContext) {

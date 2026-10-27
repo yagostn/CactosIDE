@@ -39,6 +39,15 @@ async function setup(props: Partial<React.ComponentProps<typeof GitPanel>> = {},
   return handlers;
 }
 
+const openMore = async () => {
+  fireEvent.click(screen.getByRole('button', { name: 'Mais ações do repositório' }));
+  return screen.findByRole('menu', { name: 'Mais ações do repositório' });
+};
+const pickMore = async (name: RegExp | string) => {
+  const menu = await openMore();
+  fireEvent.click(within(menu).getByRole('menuitem', { name }));
+};
+
 describe('GitPanel', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -70,8 +79,9 @@ describe('GitPanel', () => {
     expect(screen.getByText('origin/feat/x', { exact: false })).toBeInTheDocument();
   });
 
-  it('filtra por seção e por caminho', async () => {
+  it('filtra por seção e por caminho (a busca abre pela lupa, como no Orca)', async () => {
     await setup();
+    fireEvent.click(screen.getByRole('button', { name: 'Filtrar alterações' }));
     fireEvent.click(screen.getByRole('radio', { name: /^Novos/ }));
     expect(screen.queryByText('c.ts')).not.toBeInTheDocument();
     expect(screen.getByText('novo.md')).toBeInTheDocument();
@@ -155,12 +165,12 @@ describe('GitPanel', () => {
 
   it('push, pull e fetch pedem confirmação e nunca rodam sozinhos', async () => {
     await setup();
-    fireEvent.click(screen.getByRole('button', { name: /Enviar commits/ }));
+    await pickMore(/Enviar commits/);
     expect(await screen.findByText(/Sem force push/)).toBeInTheDocument();
     expect(mocks.gitPush).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Enviar' }));
     await waitFor(() => expect(mocks.gitPush).toHaveBeenCalledWith(project.path));
-    fireEvent.click(screen.getByRole('button', { name: /Buscar do remoto/ }));
+    await pickMore(/Buscar do remoto/);
     expect(await screen.findByText(/contatar https:\/\/github\.com\/acme\/repo\.git/)).toBeInTheDocument();
     expect(mocks.gitFetch).not.toHaveBeenCalled();
   });
@@ -172,7 +182,8 @@ describe('GitPanel', () => {
     mocks.gitRemoteUrl.mockResolvedValue(null);
     await setup({}, false);
     expect(await screen.findByText(/Repositório sem commits/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Enviar commits/ })).toBeDisabled();
+    expect(within(await openMore()).getByRole('menuitem', { name: /Enviar commits/ })).toBeDisabled();
+    fireEvent.keyDown(document.body, { key: 'Escape' });
     expect(screen.getByRole('button', { name: /Criar PR/ })).toBeDisabled();
   });
 
@@ -214,7 +225,7 @@ describe('GitPanel', () => {
     mocks.gitCompare.mockResolvedValue({ base: 'main', mergeBase: 'b'.repeat(40), files: [{ path: 'src/a b.ts', status: 'M', additions: 3, deletions: 1 }] });
     mocks.gitShowFileAt.mockResolvedValue('versão base');
     const { onOpenDiff } = await setup();
-    fireEvent.click(screen.getByRole('button', { name: 'Comparar com uma branch base' }));
+    await pickMore('Comparar com uma branch base');
     fireEvent.change(screen.getByLabelText('Branch base da comparação'), { target: { value: 'main' } });
     fireEvent.click(screen.getByRole('button', { name: 'Comparar' }));
     fireEvent.click(await screen.findByTitle('src/a b.ts'));

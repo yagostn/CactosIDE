@@ -168,3 +168,22 @@
 .cx-git-totals { font-family: var(--font-mono); font-size: 11px; white-space: nowrap; }
 .cx-git-totals .is-add { color: var(--cactos-green); }
 .cx-git-totals .is-del { color: var(--danger); }
+/* Painel Git no estilo Orca: cabeçalho enxuto, mensagem + botão principal logo abaixo, lista de alterações. */
+.cx-git-header--orca { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px 8px; }
+.cx-git-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.cx-git-row--top { gap: 4px; }
+.cx-git-pr { background: var(--text-primary); color: var(--background, #111); border-color: transparent; font-weight: 600; border-radius: 999px; padding: 0 12px; height: 28px; }
+.cx-git-pr:hover:not(:disabled) { filter: brightness(.92); background: var(--text-primary); }
+.cx-git-pr:disabled { background: var(--surface-selected); color: var(--text-faint); }
+.cx-git-header--orca .cx-git-branch { background: transparent; border: 0; padding: 0; height: auto; font-family: var(--font-mono); font-size: 13px; }
+.cx-git-header--orca .cx-git-upstream { font-family: var(--font-mono); font-size: 12px; color: var(--text-muted); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--text-muted) 40%, transparent); text-underline-offset: 3px; flex: 0 1 auto; }
+.cx-git-compose { flex: 0 0 auto; padding: 10px 12px 6px; }
+.cx-git-compose .cx-composer { padding: 0; border: 0; }
+.cx-composer-split .cx-composer-commit:disabled, .cx-composer-split .cx-composer-more:disabled { background: transparent; color: var(--text-muted); border: 1px solid var(--border); opacity: 1; }
+.cx-composer-split .cx-composer-more { border-left-width: 1px; }
+.cx-git-changes-head { gap: 4px; padding: 12px 12px 4px; }
+/* Nome da branch sempre completo (quebra em várias linhas se for muito longo, nunca "m…"). */
+.cx-git-header--orca .cx-git-branch { flex: 1 1 auto; min-width: 0; max-width: 100%; justify-content: flex-start; text-align: left; height: auto; min-height: 22px; }
+.cx-git-header--orca .cx-git-branch strong { flex: 0 1 auto; min-width: 0; overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
+.cx-git-header--orca .cx-git-branch svg { flex: none; }
+.cx-git-header--orca .cx-git-totals { flex: none; margin-left: auto; }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, CloudDownload, ExternalLink, GitBranch, GitPullRequest, ListTree, Loader2, RefreshCw, Search, Upload, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, CloudDownload, ExternalLink, GitBranch, GitPullRequest, ListTree, Loader2, Minus, MoreHorizontal, Plus, RefreshCw, Search, Undo2, Upload, X } from 'lucide-react';
 import type { GitBranch as GitBranchInfo, GitCommit, GitHubAuthStatus, Project } from '@cactos-ide/shared-types';
 import { gitBranches, gitCheckout, gitCommit, gitFetch, gitHistory, gitPull, gitPush, gitRemoteUrl, gitShowFile, gitStage, gitUnstage, githubAuthStatus, isTauriRuntime, runtimeErrorMessage } from '../../lib/runtime';
 import { parseGitHubRemote } from '../../lib/git-remote';
@@ -10,7 +10,7 @@ import { selectRepo, useRepoStatus } from '../../stores/repo-status-store';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { EmptyState } from '../shared/EmptyState';
 import { IconButton } from '../shared/IconButton';
-import { Menu, MenuItem, MenuLabel } from '../shared/Menu';
+import { Menu, MenuItem, MenuLabel, MenuSeparator } from '../shared/Menu';
 import { baseName } from '../../lib/file-tree';
 import { CommitMessageAiDialog } from './CommitMessageAiDialog';
 import { DiffPreviewDialog } from './DiffPreviewDialog';
@@ -53,6 +53,7 @@ export function GitPanel({ project, active, onOpenDiff, onOpenFile }: GitPanelPr
   const [hunkItem, setHunkItem] = useState<ChangeItem | null>(null);
   const [prOpen, setPrOpen] = useState(false);
   const [commitsOpen, setCommitsOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [compareOpen, setCompareOpen] = useState(false);
   const [compareBase, setCompareBase] = useState('');
   const [comparison, setComparison] = useState<GitComparison | null>(null);
@@ -116,6 +117,7 @@ export function GitPanel({ project, active, onOpenDiff, onOpenFile }: GitPanelPr
   );
   const stagedItems = sections.find((section) => section.id === 'staged')?.items ?? [];
   const changedFiles = status?.changes.length ?? 0;
+  const pendingItems = sections.filter((section) => section.id === 'unstaged' || section.id === 'untracked').flatMap((section) => section.items);
   const hasRemote = Boolean(remoteUrl);
   const parsedRemote = parseGitHubRemote(remoteUrl);
   const notRepo = repo.error && !status;
@@ -233,8 +235,36 @@ export function GitPanel({ project, active, onOpenDiff, onOpenFile }: GitPanelPr
 
   return (
     <section className="cx-git" aria-label="Controle de versão">
-      <header className="cx-git-header">
-        <div className="cx-git-branchline">
+      <header className="cx-git-header cx-git-header--orca">
+        <div className="cx-git-row cx-git-row--top">
+          <button type="button" className="cx-button cx-button--sm cx-git-pr" disabled={!github?.authenticated || !hasRemote || branch.type !== 'normal'} title={!github?.authenticated ? 'Conecte o GitHub CLI (gh auth login)' : !hasRemote ? 'Sem remote origin' : undefined} onClick={() => setPrOpen(true)}>
+            <GitPullRequest size={13} aria-hidden /> Criar PR
+          </button>
+          <span className="cx-spacer" />
+          <IconButton label="Filtrar alterações" size="sm" active={searchOpen} aria-pressed={searchOpen} onClick={() => setSearchOpen((value) => !value)}><Search size={14} aria-hidden /></IconButton>
+          <Menu
+            label="Mais ações do repositório"
+            align="end"
+            width={270}
+            trigger={({ open, toggle, ref, menuId }) => (
+              <IconButton ref={ref} label="Mais ações do repositório" size="sm" aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined} onClick={toggle}><MoreHorizontal size={14} aria-hidden /></IconButton>
+            )}
+          >
+            {(close) => (
+              <>
+                <MenuItem icon={<RefreshCw size={13} />} onSelect={() => { close(); void reload(); }}>Atualizar status do Git</MenuItem>
+                <MenuSeparator />
+                <MenuItem icon={<CloudDownload size={13} />} disabled={busy || !hasRemote} onSelect={() => { close(); remoteOperation('fetch'); }}>Buscar do remoto (fetch)…</MenuItem>
+                <MenuItem icon={<ArrowDown size={13} />} disabled={busy || !hasRemote || !status?.upstream} onSelect={() => { close(); remoteOperation('pull'); }}>Atualizar com pull (ff-only)…</MenuItem>
+                <MenuItem icon={<Upload size={13} />} disabled={busy || !hasRemote || branch.type !== 'normal'} onSelect={() => { close(); remoteOperation('push'); }}>Enviar commits (push)…</MenuItem>
+                <MenuSeparator />
+                <MenuItem icon={<ListTree size={13} />} onSelect={() => { close(); setAsTree((value) => !value); }}>{asTree ? 'Ver como lista' : 'Ver como árvore'}</MenuItem>
+                <MenuItem icon={<GitBranch size={13} />} onSelect={() => { close(); setCompareOpen((value) => !value); }}>Comparar com uma branch base</MenuItem>
+              </>
+            )}
+          </Menu>
+        </div>
+        <div className="cx-git-row">
           <Menu
             label="Trocar de branch"
             width={260}
@@ -254,25 +284,15 @@ export function GitPanel({ project, active, onOpenDiff, onOpenFile }: GitPanelPr
               </>
             )}
           </Menu>
-          <span className="cx-git-upstream cx-truncate" title={upstreamLabel ?? 'Sem upstream configurado'}>{upstreamLabel ? `→ ${upstreamLabel}` : branch.type === 'normal' ? 'sem upstream' : ''}</span>
+          <span className="cx-spacer" />
           {totals.additions + totals.deletions > 0 && <span className="cx-git-totals" title="Linhas adicionadas e removidas nas alterações"><span className="is-add">+{totals.additions}</span> <span className="is-del">−{totals.deletions}</span></span>}
-          {webUrl && <IconButton label="Abrir o repositório no navegador" size="sm" onClick={() => void openAppLink(webUrl)}><ExternalLink size={13} aria-hidden /></IconButton>}
+        </div>
+        <div className="cx-git-row">
+          <span className="cx-git-upstream cx-truncate" title={upstreamLabel ?? 'Sem upstream configurado'}>{upstreamLabel ? `→ ${upstreamLabel}` : branch.type === 'normal' ? 'sem upstream' : ''}</span>
           {(status?.ahead ?? 0) > 0 && <span className="cx-chip" title="Commits à frente do upstream"><ArrowUp size={10} aria-hidden /> {status?.ahead}</span>}
           {(status?.behind ?? 0) > 0 && <span className="cx-chip" title="Commits atrás do upstream"><ArrowDown size={10} aria-hidden /> {status?.behind}</span>}
           <span className="cx-spacer" />
-          <IconButton label="Atualizar status do Git" size="sm" onClick={() => void reload()} loading={repo.loading}><RefreshCw size={14} aria-hidden /></IconButton>
-        </div>
-        <div className="cx-git-toolbar" role="toolbar" aria-label="Ações do Git">
-          <IconButton label="Buscar do remoto (fetch)…" size="sm" disabled={busy || !hasRemote} onClick={() => remoteOperation('fetch')}><CloudDownload size={14} aria-hidden /></IconButton>
-          <IconButton label="Atualizar com pull (ff-only)…" size="sm" disabled={busy || !hasRemote || !status?.upstream} onClick={() => remoteOperation('pull')}><ArrowDown size={14} aria-hidden /></IconButton>
-          <IconButton label="Enviar commits (push)…" size="sm" disabled={busy || !hasRemote || branch.type !== 'normal'} onClick={() => remoteOperation('push')}><Upload size={14} aria-hidden /></IconButton>
-          <span className="cx-toolbar-sep" aria-hidden />
-          <IconButton label={asTree ? 'Ver como lista' : 'Ver como árvore'} size="sm" active={asTree} aria-pressed={asTree} onClick={() => setAsTree((value) => !value)}><ListTree size={14} aria-hidden /></IconButton>
-          <IconButton label="Comparar com uma branch base" size="sm" active={compareOpen} aria-pressed={compareOpen} onClick={() => setCompareOpen((value) => !value)}><GitBranch size={14} aria-hidden /></IconButton>
-          <span className="cx-spacer" />
-          <button type="button" className="cx-button cx-button--sm cx-button--primary" disabled={!github?.authenticated || !hasRemote || branch.type !== 'normal'} title={!github?.authenticated ? 'Conecte o GitHub CLI (gh auth login)' : !hasRemote ? 'Sem remote origin' : undefined} onClick={() => setPrOpen(true)}>
-            <GitPullRequest size={13} aria-hidden /> Criar PR
-          </button>
+          {webUrl && <IconButton label="Abrir o repositório no navegador" size="sm" onClick={() => void openAppLink(webUrl)}><ExternalLink size={13} aria-hidden /></IconButton>}
         </div>
         {branch.type === 'no-commits' && <p className="cx-hint cx-pad" role="note">Repositório sem commits: o primeiro commit criará a branch <code>{branch.branch}</code>.</p>}
         {branch.type === 'detached' && <p className="cx-hint cx-pad" role="note">HEAD desanexado: commits feitos aqui não pertencem a nenhuma branch. Crie ou troque de branch antes.</p>}
@@ -283,29 +303,7 @@ export function GitPanel({ project, active, onOpenDiff, onOpenFile }: GitPanelPr
         {sections.some((section) => section.id === 'conflict') && <p role="alert" className="cx-git-conflict">Há arquivos em conflito. Abra cada um no editor, resolva os marcadores e adicione ao stage.</p>}
       </header>
 
-      <div className="cx-git-changes-head">
-        <span className="cx-section-title">ALTERAÇÕES</span><span className="cx-count">{changedFiles}</span>
-      </div>
-      <div className="cx-git-filters" role="radiogroup" aria-label="Filtrar alterações">
-        {filters.filter(([id]) => id === 'all' || (counts[id as SectionId] ?? 0) > 0 || filter === id).map(([id, label]) => (
-          <button key={id} type="button" role="radio" aria-checked={filter === id} data-active={filter === id || undefined} onClick={() => setFilter(id)}>{label}</button>
-        ))}
-      </div>
-      <div className="cx-search-input cx-search-input--compact">
-        <Search size={13} aria-hidden />
-        <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Filtrar alterações" aria-label="Filtrar alterações por caminho" />
-        {query && <button type="button" className="cx-clear" aria-label="Limpar filtro" onClick={() => setQuery('')}><X size={12} aria-hidden /></button>}
-      </div>
-
-      <div className="cx-git-changes">
-        {repo.loading && !status ? <p className="cx-hint cx-pad"><Loader2 size={12} className="cx-spin" aria-hidden /> Carregando…</p> : visibleSections.length === 0 ? (
-          <EmptyState title={changedFiles === 0 ? 'Working tree limpo' : 'Nenhuma alteração corresponde ao filtro'} description={changedFiles === 0 ? 'Não há alterações para commit.' : 'Ajuste o filtro ou a busca.'} />
-        ) : (
-          <GitChangesList sections={visibleSections} asTree={asTree} busy={busy} onOpen={(item) => void openItem(item)} onPreview={(item) => void preview_(item)} onHunks={setHunkItem} onStage={stage} onUnstage={unstage} onDiscard={discard} />
-        )}
-      </div>
-
-      <div className="cx-git-bottom">
+      <div className="cx-git-compose">
         <GitCommitComposer
           message={message}
           onMessage={setMessage}
@@ -325,12 +323,43 @@ export function GitPanel({ project, active, onOpenDiff, onOpenFile }: GitPanelPr
           amendReason={remote ? 'Indisponível em projetos SSH' : history.length === 0 ? 'Não há commit anterior' : !canAmend ? 'O último commit já foi enviado ao remoto' : null}
           onGenerate={() => setAiOpen(true)}
           onCommit={commit}
-          onStageAll={() => stage(sections.filter((section) => section.id === 'unstaged' || section.id === 'untracked').flatMap((section) => section.items))}
+          onStageAll={() => stage(pendingItems)}
           onUnstageAll={() => unstage(stagedItems)}
           onPush={() => remoteOperation('push')}
           onPull={() => remoteOperation('pull')}
           onFetch={() => remoteOperation('fetch')}
         />
+      </div>
+      <div className="cx-git-changes-head">
+        <span className="cx-section-title">ALTERAÇÕES</span><span className="cx-count">{changedFiles}</span>
+        <span className="cx-spacer" />
+        <IconButton label="Descartar todas as alterações não staged…" size="sm" disabled={busy || pendingItems.length === 0} onClick={() => discard(pendingItems)}><Undo2 size={13} aria-hidden /></IconButton>
+        <IconButton label="Remover tudo do stage" size="sm" disabled={busy || stagedItems.length === 0} onClick={() => unstage(stagedItems)}><Minus size={13} aria-hidden /></IconButton>
+        <IconButton label="Colocar tudo em stage" size="sm" disabled={busy || pendingItems.length === 0} onClick={() => stage(pendingItems)}><Plus size={13} aria-hidden /></IconButton>
+      </div>
+      {searchOpen && (
+        <>
+          <div className="cx-git-filters" role="radiogroup" aria-label="Filtrar alterações">
+            {filters.filter(([id]) => id === 'all' || (counts[id as SectionId] ?? 0) > 0 || filter === id).map(([id, label]) => (
+              <button key={id} type="button" role="radio" aria-checked={filter === id} data-active={filter === id || undefined} onClick={() => setFilter(id)}>{label}</button>
+            ))}
+          </div>
+          <div className="cx-search-input cx-search-input--compact">
+            <Search size={13} aria-hidden />
+            <input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Filtrar alterações" aria-label="Filtrar alterações por caminho" />
+            {query && <button type="button" className="cx-clear" aria-label="Limpar filtro" onClick={() => setQuery('')}><X size={12} aria-hidden /></button>}
+          </div>
+        </>
+      )}
+      <div className="cx-git-changes">
+        {repo.loading && !status ? <p className="cx-hint cx-pad"><Loader2 size={12} className="cx-spin" aria-hidden /> Carregando…</p> : visibleSections.length === 0 ? (
+          <EmptyState title={changedFiles === 0 ? 'Working tree limpo' : 'Nenhuma alteração corresponde ao filtro'} description={changedFiles === 0 ? 'Não há alterações para commit.' : 'Ajuste o filtro ou a busca.'} />
+        ) : (
+          <GitChangesList sections={visibleSections} asTree={asTree} busy={busy} onOpen={(item) => void openItem(item)} onPreview={(item) => void preview_(item)} onHunks={setHunkItem} onStage={stage} onUnstage={unstage} onDiscard={discard} />
+        )}
+      </div>
+
+      <div className="cx-git-bottom">
         {compareOpen && (
           <div className="cx-git-compare">
             <div className="cx-git-compare-controls">

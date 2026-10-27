@@ -22,8 +22,8 @@ export type SettingsCategory = {
 
 export const SETTINGS_CATEGORIES: SettingsCategory[] = [
   { id: 'general', label: 'Geral', title: 'Geral', description: 'Comportamento de abas, terminais e manutenção do aplicativo.', group: 'Aplicativo', icon: Settings2, scope: 'global' },
-  { id: 'appearance', label: 'Aparência', title: 'Aparência', description: 'Tema, cor de destaque, densidade e animações.', group: 'Aplicativo', icon: Palette, scope: 'global' },
-  { id: 'editor', label: 'Editor', title: 'Editor', description: 'Fonte, indentação e quebra de linha do Monaco.', group: 'Aplicativo', icon: Code2, scope: 'global' },
+  { id: 'appearance', label: 'Aparência', title: 'Aparência', description: 'Tema, densidade e animações.', group: 'Aplicativo', icon: Palette, scope: 'global' },
+  { id: 'editor', label: 'Editor', title: 'Editor', description: 'Tema do código, fonte, indentação e quebra de linha do editor.', group: 'Aplicativo', icon: Code2, scope: 'global' },
   { id: 'terminal', label: 'Terminal', title: 'Terminal', description: 'Tema, fonte e comportamento do terminal. Valem para todos os hosts.', group: 'Aplicativo', icon: SquareTerminal, scope: 'global' },
   { id: 'shortcuts', label: 'Atalhos', title: 'Atalhos de teclado', description: 'Atalhos atuais, agrupados e ajustados ao seu sistema operacional.', group: 'Aplicativo', icon: Keyboard, scope: 'global' },
   { id: 'projects', label: 'Projetos e worktrees', title: 'Projetos e worktrees', description: 'Como projetos e worktrees aparecem na sidebar.', group: 'Fluxos de trabalho', icon: FolderGit2, scope: 'global' },
@@ -50,10 +50,10 @@ export const SETTINGS_ENTRIES: SettingsEntry[] = [
   { id: 'review-onboarding', category: 'general', title: 'Rever introdução e personalização', keywords: 'onboarding boas-vindas assistente primeira execução personalizar' },
   { id: 'reset-preferences', category: 'general', title: 'Restaurar preferências padrão', keywords: 'resetar redefinir padrão' },
   { id: 'theme', category: 'appearance', title: 'Tema', keywords: 'cores escuro claro obsidian daylight' },
-  { id: 'accent', category: 'appearance', title: 'Cor de destaque', keywords: 'accent verde' },
   { id: 'language', category: 'appearance', title: 'Idioma', keywords: 'idioma língua português inglês' },
   { id: 'density', category: 'appearance', title: 'Densidade', keywords: 'compacta confortável espaçamento' },
   { id: 'motion', category: 'appearance', title: 'Animações', keywords: 'movimento reduzir motion' },
+  { id: 'editor-theme', category: 'editor', title: 'Tema do código', keywords: 'tema cores syntax código dracula one dark github tokyo nord monokai solarized catppuccin' },
   { id: 'editor-font', category: 'editor', title: 'Fonte do editor', keywords: 'fonte font monaco' },
   { id: 'editor-size', category: 'editor', title: 'Tamanho da fonte do editor', keywords: 'tamanho font size' },
   { id: 'tab-size', category: 'editor', title: 'Tamanho da tabulação', keywords: 'tab indentação espaços' },

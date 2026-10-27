@@ -2,7 +2,7 @@ import { useContext, useEffect, useMemo, useState } from 'react';
 import { CactosAuthContext } from '../../components/AuthGate';
 import { ClipboardList, FileDown, Palette, SquareTerminal, Code2 } from 'lucide-react';
 import { TerminalThemeSettings } from '../../components/settings/TerminalThemeSettings';
-import { ACCENTS, THEMES, usePreferences, type AccentName, type Preferences, type ThemeName } from '../../components/settings/preferences';
+import { ACCENTS, THEMES, usePreferences, type Preferences, type ThemeName } from '../../components/settings/preferences';
 import { detectInstalledMonospace } from '../../lib/installed-fonts';
 import { VscodeImportPanel } from '../../components/settings/VscodeImportPanel';
 import { CodePreview } from '../shared/CodePreview';
@@ -108,13 +108,12 @@ function AppearanceStep({ preferences, update }: { preferences: Preferences; upd
           <div className="theme-cards" role="radiogroup" aria-labelledby="fr-temas">
             {THEMES.map((theme) => (
               <button key={theme.name} type="button" role="radio" aria-checked={!preferences.followSystem && preferences.theme === theme.name} aria-label={`Tema ${theme.name}`} className="theme-card" onClick={() => { update('followSystem', false); update('theme', theme.name); }}>
-                <i style={{ background: theme.background }}><b style={{ background: theme.sidebar }} /><u style={{ background: theme.foreground }} /><s style={{ background: ACCENTS.find((item) => item.name === preferences.accent)?.color ?? 'var(--primary)' }} /></i>
+                <i style={{ background: theme.background }}><b style={{ background: theme.sidebar }} /><u style={{ background: theme.foreground }} /><s style={{ background: ACCENTS.find((item) => item.name === 'Emerald')?.color ?? 'var(--primary)' }} /></i>
                 <span>{theme.name}</span>
               </button>
             ))}
           </div>
         </div>
-        <Radio<AccentName> label="Cor de destaque" value={preferences.accent} options={ACCENTS.filter((accent) => ['Emerald', 'Blue', 'Violet', 'Amber', 'Monochrome'].includes(accent.name)).map((accent) => ({ id: accent.name, label: accent.name === 'Emerald' ? 'Verde Cactos' : accent.name, swatch: accent.color }))} onChange={(value) => update('accent', value)} />
         <Radio<Preferences['density']> label="Densidade" value={preferences.density === 'minimal' ? 'compact' : preferences.density} options={[{ id: 'compact', label: 'Compacta' }, { id: 'comfortable', label: 'Confortável' }]} onChange={(value) => update('density', value)} />
       </div>
       <ThemePreview preferences={preferences} />
@@ -124,7 +123,7 @@ function AppearanceStep({ preferences, update }: { preferences: Preferences; upd
 
 function ThemePreview({ preferences }: { preferences: Preferences }) {
   const theme = THEMES.find((item) => item.name === preferences.theme) ?? THEMES[0];
-  const accent = ACCENTS.find((item) => item.name === preferences.accent)?.color ?? 'var(--primary)';
+  const accent = ACCENTS.find((item) => item.name === 'Emerald')?.color ?? 'var(--primary)';
   const pad = preferences.density === 'comfortable' ? 12 : 7;
   return (
     <div className="fr-preview" aria-label="Pré-visualização do tema" role="img" style={{ background: theme.background, color: theme.foreground }}>

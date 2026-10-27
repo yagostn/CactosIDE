@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { normalizeEditorTheme } from '../../lib/editor-themes';
 import { PREFERENCES_STORAGE_KEY, readStoredPreferences } from '../../lib/preferences-storage';
 
 export type ThemeName =
@@ -20,6 +21,8 @@ export type Preferences = {
   snapToGrid: boolean;
   minimap: boolean;
   editorFont: string;
+  /** Tema do código (Monaco): "auto" segue a IDE ou o id de um tema de `lib/editor-themes`. */
+  editorTheme: string;
   editorFontSize: number;
   tabSize: number;
   wordWrap: boolean;
@@ -53,6 +56,7 @@ export const DEFAULTS: Preferences = {
   snapToGrid: true,
   minimap: true,
   editorFont: 'Geist Mono',
+  editorTheme: 'auto',
   editorFontSize: 12,
   tabSize: 2,
   wordWrap: true,
@@ -164,7 +168,10 @@ export const TEXT_TONES = {
 export function loadPreferences(): Preferences {
   try {
     const saved = readStoredPreferences();
-    return saved ? { ...DEFAULTS, ...(JSON.parse(saved) as Partial<Preferences>) } : DEFAULTS;
+    if (!saved) return DEFAULTS;
+    const parsed = JSON.parse(saved) as Partial<Preferences>;
+    // Mantém arquivos de preferências antigos compatíveis, mas fixa a identidade Cactos em verde.
+    return { ...DEFAULTS, ...parsed, accent: 'Emerald', editorTheme: normalizeEditorTheme(parsed.editorTheme) };
   } catch {
     return DEFAULTS;
   }
@@ -188,15 +195,9 @@ export function applySavedAppearance(): void {
   root.style.setProperty('--faint', light ? TEXT_TONES.light.faint : TEXT_TONES.dark.faint);
   root.style.setProperty('--hover', light ? 'oklch(90% .006 265)' : 'oklch(27% .009 255)');
   root.style.setProperty('--border', light ? 'oklch(86% .006 265)' : 'oklch(30% .01 260)');
-  const accent =
-    preferences.accent === 'Monochrome'
-      ? theme.foreground
-      : (ACCENTS.find((item) => item.name === preferences.accent)?.color ?? theme.foreground);
+  const accent = ACCENTS.find((item) => item.name === 'Emerald')!.color;
   root.style.setProperty('--primary', accent);
-  root.style.setProperty(
-    '--primary-foreground',
-    preferences.accent === 'Monochrome' ? theme.background : '#fff',
-  );
+  root.style.setProperty('--primary-foreground', '#fff');
   root.dataset.density = preferences.density;
   root.dataset.motion = preferences.motion ? 'enabled' : 'reduced';
   root.dataset.minimap = preferences.minimap ? 'true' : 'false';

@@ -15,11 +15,12 @@ type SettingsPageProps = {
   onBack: () => void;
   onOpenTaskHub: () => void;
   onRunAgentLogin?: (agent: { id: string; name: string; path: string; args: readonly string[] }) => void;
+  onOpenAgent?: (agent: { id: string; name: string; path: string }) => void;
   onOpenSshTerminal?: (connectionId: string) => void;
   onSshProjectCreated?: (project: Project) => void;
 };
 
-export function SettingsPage({ projectPath, dirtyFileCount, initialCategory = 'general', onBack, onOpenTaskHub, onRunAgentLogin, onOpenSshTerminal, onSshProjectCreated }: SettingsPageProps) {
+export function SettingsPage({ projectPath, dirtyFileCount, initialCategory = 'general', onBack, onOpenTaskHub, onRunAgentLogin, onOpenAgent, onOpenSshTerminal, onSshProjectCreated }: SettingsPageProps) {
   const [category, setCategory] = useState<SettingsCategoryId>(initialCategory);
   const [query, setQuery] = useState('');
   const [hostId, setHostId] = useState('local');
@@ -112,8 +113,8 @@ export function SettingsPage({ projectPath, dirtyFileCount, initialCategory = 'g
               <>
                 <h1 className="cx-settings-title">{meta.title}</h1>
                 <p className="cx-settings-subtitle">{meta.description} <span className="cx-chip cx-chip--muted">{SCOPE_LABEL[meta.scope]}</span></p>
-                <div className="cx-settings-card">
-                  {CATEGORY_RENDERERS[category]({ preferences, update, reset: () => setPreferences(DEFAULTS), hostId, sshConnections, projectPath, dirtyFileCount, onOpenTaskHub, onRunAgentLogin, onOpenSshTerminal, onSshProjectCreated })}
+                <div className="cx-settings-card" data-layout={category === 'agents' || category === 'editor' || category === 'accounts' ? 'sections' : 'rows'}>
+                  {CATEGORY_RENDERERS[category]({ preferences, update, reset: () => setPreferences(DEFAULTS), hostId, sshConnections, projectPath, dirtyFileCount, onOpenTaskHub, onRunAgentLogin, onOpenAgent, onOpenSshTerminal, onSshProjectCreated })}
                 </div>
               </>
             )}

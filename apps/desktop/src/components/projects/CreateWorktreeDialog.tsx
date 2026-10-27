@@ -1,14 +1,17 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { ChevronDown, GitBranch, GitPullRequest, Loader2, Search, Sparkles, Type } from 'lucide-react';
-import type { AgentAdapterInfo, GitBranch as GitBranchInfo, GitHubPullRequest, GitStatus, GitWorktree, Project } from '@cactos-ide/shared-types';
-import { agentDisplayName, projectHostId, samePath } from '../../lib/agent-meta';
-import { detectAgents, gitBranches, gitCreateWorktree, gitFetch, gitStatus, gitWorktrees, githubAuthStatus, githubPullRequests, runtimeErrorMessage, type GitHubAuthStatus } from '../../lib/runtime';
+import { Check, ChevronDown, GitBranch, GitPullRequest, Loader2, Search, Sparkles, Type } from 'lucide-react';
+import type { GitBranch as GitBranchInfo, GitHubPullRequest, GitStatus, GitWorktree, Project } from '@cactos-ide/shared-types';
+import { projectHostId, samePath } from '../../lib/agent-meta';
+import { gitBranches, gitCreateWorktree, gitFetch, gitStatus, gitWorktrees, githubAuthStatus, githubPullRequests, runtimeErrorMessage, type GitHubAuthStatus } from '../../lib/runtime';
 import { defaultWorktreeFolder, resolveSmartInput, resolveWorktreePath, slugifyBranch, validateBranchName } from '../../lib/worktree-naming';
 import { formatShortcut } from '../../lib/platform';
+import { ProviderIcon } from '../../startup/shared/ProviderIcon';
+import { useAgentMenu } from '../layout/use-agent-menu';
 import { Modal } from '../shared/Modal';
 
 type CreationMode = 'smart' | 'github' | 'branch' | 'name';
-export type WorktreeCreated = { project: Project; worktree: GitWorktree; openTerminal: boolean; agentProvider: 'codex' | 'claude' | 'gemini' | null };
+export type WorktreeAgent = { id: string; name: string; path: string };
+export type WorktreeCreated = { project: Project; worktree: GitWorktree; openTerminal: boolean; agent: WorktreeAgent | null };
 
 type Props = {
   open: boolean;
@@ -24,8 +27,6 @@ const MODES: Array<{ id: CreationMode; label: string; icon: typeof Sparkles }> =
   { id: 'branch', label: 'Branch', icon: GitBranch },
   { id: 'name', label: 'Nome', icon: Type },
 ];
-const PROVIDERS = ['codex', 'claude', 'gemini'] as const;
-
 export function CreateWorktreeDialog({ open, onOpenChange, projects, initialProjectId, onCreated }: Props) {
   const [projectId, setProjectId] = useState<string>(initialProjectId ?? projects[0]?.id ?? '');
   const project = projects.find((candidate) => candidate.id === projectId) ?? null;
@@ -36,7 +37,7 @@ export function CreateWorktreeDialog({ open, onOpenChange, projects, initialProj
   const [status, setStatus] = useState<GitStatus | null>(null);
   const [auth, setAuth] = useState<GitHubAuthStatus | null>(null);
   const [pullRequests, setPullRequests] = useState<GitHubPullRequest[] | null>(null);
-  const [agents, setAgents] = useState<AgentAdapterInfo[]>([]);
+  const agentMenu = useAgentMenu(open && !remote);
   const [loading, setLoading] = useState(false);
 
   const [mode, setMode] = useState<CreationMode>('smart');
@@ -44,7 +45,9 @@ export function CreateWorktreeDialog({ open, onOpenChange, projects, initialProj
   const [query, setQuery] = useState('');
   const [selectedBranch, setSelectedBranch] = useState('');
   const [selectedPr, setSelectedPr] = useState<number | null>(null);
-  const [agent, setAgent] = useState<'' | 'codex' | 'claude' | 'gemini'>('');
+  const [agent, setAgent] = useState<WorktreeAgent | null>(null);
+  const [agentPickerOpen, setAgentPickerOpen] = useState(false);
+  const [agentQuery, setAgentQuery] = useState('');
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [folder, setFolder] = useState('');
   const [openTerminal, setOpenTerminal] = useState(true);
@@ -59,7 +62,9 @@ export function CreateWorktreeDialog({ open, onOpenChange, projects, initialProj
     setQuery('');
     setSelectedBranch('');
     setSelectedPr(null);
-    setAgent('');
+    setAgent(null);
+    setAgentPickerOpen(false);
+    setAgentQuery('');
     setFolder('');
     setError(null);
     setAdvancedOpen(false);
@@ -71,8 +76,8 @@ export function CreateWorktreeDialog({ open, onOpenChange, projects, initialProj
     setLoading(true);
     setPullRequests(null);
     setAuth(null);
-    void Promise.allSettled([gitBranches(project.path), gitWorktrees(project.path), gitStatus(project.path), githubAuthStatus(project.path), detectAgents(project.path)]).then(
-      ([branchList, worktreeList, statusInfo, authInfo, agentList]) => {
+    void Promise.allSettled([gitBranches(project.path), gitWorktrees(project.path), gitStatus(project.path), githubAuthStatus(project.path)]).then(
+      ([branchList, worktreeList, statusInfo, authInfo]) => {
         if (cancelled) return;
         const list = branchList.status === 'fulfilled' ? branchList.value : [];
         setBranches(list);
@@ -80,7 +85,6 @@ export function CreateWorktreeDialog({ open, onOpenChange, projects, initialProj
         setWorktrees(worktreeList.status === 'fulfilled' ? worktreeList.value : []);
         setStatus(statusInfo.status === 'fulfilled' ? statusInfo.value : null);
         setAuth(authInfo.status === 'fulfilled' ? authInfo.value : null);
-        setAgents(agentList.status === 'fulfilled' ? agentList.value.filter((adapter) => adapter.installed) : []);
         setLoading(false);
         if (authInfo.status === 'fulfilled' && authInfo.value.authenticated)
           void githubPullRequests(project.path).then((prs) => !cancelled && setPullRequests(prs)).catch(() => !cancelled && setPullRequests(null));
@@ -124,6 +128,11 @@ export function CreateWorktreeDialog({ open, onOpenChange, projects, initialProj
 
   const ready = Boolean(project && target && !problem && !busy && !loading);
   const dirtyCount = status ? status.changes.length : 0;
+  const availableAgents = [...agentMenu.agents.filter((item) => item.availability === 'installed' && item.path), ...agentMenu.custom]
+    .map((item) => ({ id: item.id, name: item.name, path: item.path! }))
+    .filter((item, index, all) => all.findIndex((candidate) => candidate.id === item.id) === index)
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const filteredAgents = availableAgents.filter((item) => item.name.toLowerCase().includes(agentQuery.trim().toLowerCase()));
 
   const submit = async (event?: FormEvent) => {
     event?.preventDefault();
@@ -137,7 +146,7 @@ export function CreateWorktreeDialog({ open, onOpenChange, projects, initialProj
         base = `origin/${target.pr.headRefName}`;
       }
       const worktree = await gitCreateWorktree(project.path, folderName, target.branch, base);
-      await onCreated({ project, worktree, openTerminal, agentProvider: agent || null });
+      await onCreated({ project, worktree, openTerminal, agent });
       if (createMore) {
         setQuery('');
         setSelectedBranch('');
@@ -233,15 +242,32 @@ export function CreateWorktreeDialog({ open, onOpenChange, projects, initialProj
           </label>
         )}
 
-        <label className="cx-field">
+        <div className="cx-field">
           <span className="cx-label">Agente <small>(opcional)</small></span>
-          <select className="cx-select" value={agent} disabled={busy || agents.length === 0} onChange={(event) => setAgent(event.target.value as typeof agent)}>
-            <option value="">Nenhum</option>
-            {PROVIDERS.filter((provider) => agents.some((adapter) => adapter.provider === provider || adapter.id === provider)).map((provider) => <option key={provider} value={provider}>{agentDisplayName(provider)}</option>)}
-          </select>
-          {agents.length === 0 && !loading && <span className="cx-hint">Nenhum CLI de agente instalado foi detectado.</span>}
-          {agent && <span className="cx-hint">Abre um Chat com {agentDisplayName(agent)} dentro do novo worktree.</span>}
-        </label>
+          <div className="cx-worktree-agent-picker">
+            <button type="button" className="cx-select cx-worktree-agent-trigger" aria-haspopup="listbox" aria-expanded={agentPickerOpen} disabled={busy || remote} onClick={() => { setAgentPickerOpen((value) => !value); setAgentQuery(''); }}>
+              {agent ? <><ProviderIcon kind="agent" id={agent.id} size={22} /><span>{agent.name}</span></> : <span className="cx-worktree-agent-placeholder">Nenhum agente</span>}
+              <ChevronDown size={14} aria-hidden />
+            </button>
+            {agentPickerOpen && (
+              <div className="cx-worktree-agent-popover">
+                <div className="cx-search-input cx-worktree-agent-search"><Search size={15} aria-hidden /><input autoFocus value={agentQuery} onChange={(event) => setAgentQuery(event.target.value)} placeholder="Buscar agentes…" aria-label="Buscar agentes" onKeyDown={(event) => { if (event.key === 'Escape') setAgentPickerOpen(false); }} /></div>
+                <div className="cx-worktree-agent-list" role="listbox" aria-label="Agentes instalados">
+                  <button type="button" role="option" aria-selected={!agent} className="cx-worktree-agent-option" onClick={() => { setAgent(null); setAgentPickerOpen(false); }}>
+                    <span className="cx-worktree-agent-blank" aria-hidden>›_</span><span>Terminal em Branco</span>{!agent && <Check size={14} aria-hidden />}
+                  </button>
+                  {filteredAgents.map((item) => (
+                    <button key={item.id} type="button" role="option" aria-selected={agent?.id === item.id} className="cx-worktree-agent-option" onClick={() => { setAgent(item); setAgentPickerOpen(false); }}>
+                      <ProviderIcon kind="agent" id={item.id} size={22} /><span>{item.name}</span>{agent?.id === item.id && <Check size={14} aria-hidden />}
+                    </button>
+                  ))}
+                  {filteredAgents.length === 0 && <p className="cx-worktree-agent-empty">{availableAgents.length ? 'Nenhum agente corresponde à busca.' : 'Nenhum agente instalado e ativado foi detectado.'}</p>}
+                </div>
+              </div>
+            )}
+          </div>
+          {agent && <span className="cx-hint">O agente será aberto no terminal, já direcionado ao novo worktree.</span>}
+        </div>
 
         <button type="button" className="cx-disclosure" aria-expanded={advancedOpen} onClick={() => setAdvancedOpen((current) => !current)}>
           Avançado <ChevronDown size={14} aria-hidden data-open={advancedOpen || undefined} />

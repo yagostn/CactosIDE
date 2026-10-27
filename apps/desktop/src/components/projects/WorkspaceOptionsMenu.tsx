@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, ChevronRight, FilterX, GitBranch, GitCommitHorizontal, Moon, SlidersHorizontal, CalendarClock, SquareTerminal, MonitorSmartphone } from 'lucide-react';
+import { Check, ChevronRight, FilterX, GitBranch, GitCommitHorizontal, SlidersHorizontal } from 'lucide-react';
 import type { Project, SshConnection } from '@cactos-ide/shared-types';
 import {
   ALL_PROPERTIES,
@@ -44,14 +44,6 @@ type Props = {
   projects: Project[];
   sshConnections: SshConnection[];
 };
-
-function Unavailable({ icon, label, reason }: { icon: React.ReactNode; label: string; reason: string }) {
-  return (
-    <MenuItem icon={icon} disabled title={reason} trailing={<span className="cx-menu-badge">Indisponível</span>} onSelect={() => undefined}>
-      {label}
-    </MenuItem>
-  );
-}
 
 export function WorkspaceOptionsMenu({ options, onChange, projects, sshConnections }: Props) {
   const [panel, setPanel] = useState<Panel>(null);
@@ -142,9 +134,6 @@ export function WorkspaceOptionsMenu({ options, onChange, projects, sshConnectio
                 {label}
               </button>
             ))}
-            <button type="button" role="radio" aria-checked={false} disabled title="Indisponível: a Cactos ainda não associa Pull Requests a cada worktree." className="cx-segmented-disabled">
-              PR
-            </button>
           </div>
 
           <MenuSeparator />
@@ -192,10 +181,6 @@ export function WorkspaceOptionsMenu({ options, onChange, projects, sshConnectio
           <MenuItem role="menuitemcheckbox" checked={options.hideDetachedHead} icon={<GitCommitHorizontal size={14} />} trailing={<span className="cx-switch" data-on={options.hideDetachedHead || undefined} />} onSelect={() => onChange({ ...options, hideDetachedHead: !options.hideDetachedHead })}>
             Ocultar HEAD desanexado
           </MenuItem>
-          <Unavailable icon={<Moon size={14} />} label="Ocultar em suspensão" reason="A Cactos não suspende worktrees." />
-          <Unavailable icon={<CalendarClock size={14} />} label="Ocultar criados por automação" reason="A origem de criação do worktree não é registrada." />
-          <Unavailable icon={<SquareTerminal size={14} />} label="Ocultar criados por CLI" reason="A origem de criação do worktree não é registrada." />
-          <Unavailable icon={<MonitorSmartphone size={14} />} label="Ocultar de outros clientes" reason="Não há sincronização entre clientes." />
           <MenuSeparator />
           <MenuItem icon={<FilterX size={14} />} disabled={filters === 0} onSelect={() => onChange({ ...options, host: null, projectIds: null, hideDefaultBranch: false, hideDetachedHead: false })}>
             Limpar filtros

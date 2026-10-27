@@ -15,6 +15,8 @@ const mocks = vi.hoisted(() => ({
   resumeAgentSession: vi.fn(),
   stopAgentSession: vi.fn(),
   listAgentModels: vi.fn(),
+  detectProgressive: vi.fn(),
+  probeExecutable: vi.fn(),
   listeners: new Map<string, (event: { payload: unknown }) => void>(),
 }));
 
@@ -24,6 +26,7 @@ vi.mock('@tauri-apps/api/event', () => ({
     return () => mocks.listeners.delete(name);
   }),
 }));
+vi.mock('../startup/setup-service', async (importOriginal) => ({ ...(await importOriginal<typeof import('../startup/setup-service')>()), detectAgentsProgressively: mocks.detectProgressive }));
 vi.mock('../lib/runtime', () => ({
   get isTauriRuntime() { return mocks.runtime.isTauriRuntime; },
   detectAgents: (...args: unknown[]) => mocks.detectAgents(...args),
@@ -35,6 +38,7 @@ vi.mock('../lib/runtime', () => ({
   resumeAgentSession: (...args: unknown[]) => mocks.resumeAgentSession(...args),
   stopAgentSession: (...args: unknown[]) => mocks.stopAgentSession(...args),
   listAgentModels: (...args: unknown[]) => mocks.listAgentModels(...args),
+  probeExecutable: (...args: unknown[]) => mocks.probeExecutable(...args),
   readProjectFile: vi.fn(),
   selectFile: vi.fn(),
   runtimeErrorMessage: (error: unknown, fallback: string) => (error instanceof Error ? error.message : typeof error === 'string' ? error : fallback),
@@ -96,6 +100,8 @@ describe('ChatWorkspace (com backend simulado)', () => {
     mocks.detectAgents.mockResolvedValue([adapter('claude', 'Claude Code', true), adapter('codex', 'Codex', true), adapter('gemini', 'Gemini CLI', false)]);
     mocks.listAgentSessions.mockResolvedValue([]);
     mocks.listAgentHistory.mockResolvedValue([]);
+    mocks.detectProgressive.mockImplementation(async (ids: string[], onResult: (p: unknown) => void) => { const paths: Record<string, string> = { claude: '/bin/claude', codex: '/bin/codex', gemini: '/bin/gemini', copilot: '/bin/copilot', 'cursor-agent': '/bin/cursor-agent' }; for (const id of ids) onResult({ agent: { id, name: id, path: paths[id] ?? null, version: paths[id] ? '1.0' : null, detected: Boolean(paths[id]), status: 'detected', compatibility: 'x' }, elapsedMs: 1, cached: false }); return { firstMs: 1, totalMs: 1 }; });
+    mocks.probeExecutable.mockResolvedValue({ found: false, path: null, executable: false, version: null, checkRan: false, checkError: null });
     mocks.listAgentModels.mockImplementation(async (agent: string) => agent === 'codex'
       ? { agentId: 'codex', sourceNote: 'Lista lida do cache do próprio Codex CLI.', models: [{ id: 'gpt-6-sol', label: 'GPT-6-Sol', source: 'cli-cache', note: null }] }
       : { agentId: agent, sourceNote: 'lista do Cactos', models: [{ id: 'sonnet', label: 'Sonnet (mais recente)', source: 'catalog', note: null }, { id: 'claude-opus-5-5', label: 'Opus 5.5', source: 'catalog', note: null }] });
@@ -304,5 +310,46 @@ describe('ChatWorkspace (com backend simulado)', () => {
     renderChat();
     expect(await screen.findByRole('button', { name: 'Agente: Gemini CLI' })).toBeInTheDocument();
     localStorage.removeItem('cactos-ide.agent-settings.v1');
+  });
+
+  describe('todos os agentes instalados no seletor', () => {
+    it('lista Copilot e Cursor (sem adaptador de chat) numa seção própria e abre em terminal ao clicar', async () => {
+      const onOpenAgentTerminal = vi.fn(() => null);
+      renderChat({ onOpenAgentTerminal });
+      fireEvent.click(await screen.findByRole('button', { name: 'Agente: Claude Code' }));
+      const menu = await screen.findByRole('menu', { name: 'Escolher agente' });
+      expect(await within(menu).findByText(/Outros agentes · abrem em um terminal/)).toBeInTheDocument();
+      expect(within(menu).getByRole('menuitem', { name: /GitHub Copilot CLI/ })).toBeInTheDocument();
+      expect(within(menu).getByRole('menuitem', { name: /Cursor Agent CLI/ })).toBeInTheDocument();
+      expect(within(menu).queryByRole('menuitem', { name: /Kiro/ })).not.toBeInTheDocument(); // não instalado
+      fireEvent.click(within(menu).getByRole('menuitem', { name: /GitHub Copilot CLI/ }));
+      expect(onOpenAgentTerminal).toHaveBeenCalledWith({ id: 'copilot', name: 'GitHub Copilot CLI', path: '/bin/copilot' });
+      expect(screen.getByRole('button', { name: 'Agente: Claude Code' })).toBeInTheDocument(); // o chat continua no agente de chat
+    });
+
+    it('agentes personalizados instalados também aparecem; desativados não', async () => {
+      localStorage.setItem('cactos-ide.agent-settings.v1', JSON.stringify({ hosts: { local: { custom: [{ id: 'custom-aaaa1111', name: 'Minha IA', executable: 'minha-ia', args: '', icon: { kind: 'preset', value: 'bot' } }, { id: 'custom-bbbb2222', name: 'Desligada', executable: 'minha-ia', args: '', icon: { kind: 'preset', value: 'bot' } }], agents: { 'custom-bbbb2222': { enabled: false }, 'cursor-agent': { enabled: false } } } } }));
+      mocks.probeExecutable.mockResolvedValue({ found: true, path: '/opt/minha-ia', executable: true, version: null, checkRan: false, checkError: null });
+      renderChat({ onOpenAgentTerminal: vi.fn(() => null) });
+      fireEvent.click(await screen.findByRole('button', { name: 'Agente: Claude Code' }));
+      const menu = await screen.findByRole('menu', { name: 'Escolher agente' });
+      expect(await within(menu).findByRole('menuitem', { name: /Minha IA/ })).toBeInTheDocument();
+      expect(within(menu).queryByRole('menuitem', { name: /Desligada/ })).not.toBeInTheDocument();
+      expect(within(menu).queryByRole('menuitem', { name: /Cursor Agent CLI/ })).not.toBeInTheDocument();
+    });
+
+    it('erro ao abrir o terminal do agente aparece no chat', async () => {
+      renderChat({ onOpenAgentTerminal: vi.fn(() => 'Abra um projeto local para iniciar um agente em uma nova aba.') });
+      fireEvent.click(await screen.findByRole('button', { name: 'Agente: Claude Code' }));
+      fireEvent.click(await within(await screen.findByRole('menu', { name: 'Escolher agente' })).findByRole('menuitem', { name: /GitHub Copilot CLI/ }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(/Abra um projeto local/);
+    });
+
+    it('sem a prop (ex.: fora das abas) não oferece a seção de terminal', async () => {
+      renderChat();
+      fireEvent.click(await screen.findByRole('button', { name: 'Agente: Claude Code' }));
+      const menu = await screen.findByRole('menu', { name: 'Escolher agente' });
+      expect(within(menu).queryByText(/Outros agentes/)).not.toBeInTheDocument();
+    });
   });
 });

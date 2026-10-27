@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { FolderPlus, House, ListTodo, MessageSquare, Plus, Search, Settings, SquareTerminal, Bell, type LucideIcon } from 'lucide-react';
+import { FolderPlus, ListTodo, MessageSquare, Plus, Search, Settings, SquareTerminal, type LucideIcon } from 'lucide-react';
 import type { AgentSessionRecord, Project, SshConnection, Workspace } from '@cactos-ide/shared-types';
 import { formatShortcut } from '../../lib/platform';
 import { listSshConnections } from '../../lib/runtime';
@@ -48,7 +48,6 @@ type SidebarProps = {
 
 type NavItem = { kind: SidebarNavKind; label: string; icon: LucideIcon | typeof CanvasIcon; creatable: boolean };
 const NAV: NavItem[] = [
-  { kind: 'home', label: 'Início', icon: House, creatable: false },
   { kind: 'canvas', label: 'Canvas', icon: CanvasIcon, creatable: true },
   { kind: 'terminal', label: 'Terminal', icon: SquareTerminal, creatable: true },
   { kind: 'chat', label: 'Chat', icon: MessageSquare, creatable: true },
@@ -124,11 +123,6 @@ export function Sidebar(props: SidebarProps) {
           <span className="cx-section-title">Projetos</span>
           <span className="cx-count" aria-label={`${visibleCount} projetos`}>{visibleCount}</span>
           <span className="cx-spacer" />
-          <Tooltip label="Notificações">
-            <button type="button" className="cx-icon-button cx-icon-button--md" aria-label="Notificações" aria-disabled title="Sem notificações: nenhuma fonte de notificações está configurada.">
-              <Bell size={15} aria-hidden />
-            </button>
-          </Tooltip>
           <WorkspaceOptionsMenu options={options} onChange={setOptions} projects={projects} sshConnections={sshConnections} />
           <IconButton label="Adicionar projeto" onClick={onAddProject}>
             <FolderPlus size={15} aria-hidden />

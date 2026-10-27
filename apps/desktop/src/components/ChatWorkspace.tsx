@@ -28,6 +28,7 @@ import { ChatComposer, type ChatAttachment } from './chat/ChatComposer';
 import { MessageContent } from './chat/MessageContent';
 import { useVoiceCapture } from './chat/use-voice-capture';
 import { Menu } from './shared/Menu';
+import { useAgentMenu } from './layout/use-agent-menu';
 import { Badge } from './ui/Controls';
 
 type ChatWorkspaceProps = {
@@ -45,12 +46,15 @@ type ChatWorkspaceProps = {
   onFocusSession?: (sessionId: string) => boolean;
   /** Histórico: abre a conversa numa nova aba. */
   onOpenSessionInNewTab?: (session: AgentSessionRecord) => void;
+  /** Agentes sem adaptador de chat (Copilot, Cursor, Kiro…): abre numa aba de terminal. Devolve o erro, se houver. */
+  onOpenAgentTerminal?: (agent: { id: string; name: string; path: string }) => string | null;
 };
 type ChatLine = { id: string; role: 'user' | 'agent' | 'system'; text: string };
 
 const CHAT_AGENT_KEY = 'cactos-ide.chat-agent.v1';
 const SANDBOX_LABEL = { 'read-only': 'somente leitura', 'workspace-write': 'escrita no projeto' } as const;
 const STICK_THRESHOLD = 80;
+const CHAT_ADAPTER_IDS = ['codex', 'claude', 'gemini'];
 
 const agentStatusLabel = (status: string) =>
   status === 'running' ? 'Executando' : status === 'waiting' || status === 'pending' ? 'Aguardando' : status === 'error' || status === 'failed' ? 'Erro' : status === 'ended' || status === 'stopped' ? 'Encerrado' : 'Ocioso';
@@ -67,7 +71,7 @@ function explicitDefaultAgent(): string | null {
   return host.defaultAgent !== 'auto' && ['codex', 'claude', 'gemini'].includes(host.defaultAgent) && isEnabled(host, host.defaultAgent) ? host.defaultAgent : null;
 }
 
-export function ChatWorkspace({ project, workspace, initialProvider, initialPrompt, initialSessionId, onSessionChange, onNewChat, onFocusSession, onOpenSessionInNewTab }: ChatWorkspaceProps) {
+export function ChatWorkspace({ project, workspace, initialProvider, initialPrompt, initialSessionId, onSessionChange, onNewChat, onFocusSession, onOpenSessionInNewTab, onOpenAgentTerminal }: ChatWorkspaceProps) {
   const [sessions, setSessions] = useState<AgentSessionRecord[]>([]);
   const [adapters, setAdapters] = useState<AgentAdapterInfo[]>([]);
   const [adaptersLoaded, setAdaptersLoaded] = useState(false);
@@ -86,6 +90,14 @@ export function ChatWorkspace({ project, workspace, initialProvider, initialProm
   const scrollRef = useRef<HTMLDivElement>(null);
   const providerChosen = useRef(Boolean(initialProvider));
   const voice = useVoiceCapture(prompt, setPrompt, setError);
+  // Todos os agentes instalados e habilitados (catálogo + personalizados); os sem adaptador de chat abrem em terminal.
+  const agentMenu = useAgentMenu(isTauriRuntime && !project?.path.startsWith('ssh://'));
+  const terminalAgents = useMemo(
+    () => [...agentMenu.agents.filter((agent) => agent.availability === 'installed' && !CHAT_ADAPTER_IDS.includes(agent.id)), ...agentMenu.custom]
+      .filter((agent): agent is typeof agent & { path: string } => Boolean(agent.path))
+      .map((agent) => ({ id: agent.id, name: agent.name, path: agent.path, detail: agent.version ?? undefined })),
+    [agentMenu.agents, agentMenu.custom],
+  );
 
   const refresh = useCallback(async () => {
     if (!isTauriRuntime) {
@@ -417,7 +429,7 @@ export function ChatWorkspace({ project, workspace, initialProvider, initialProm
         enterSends={loadPreferences().chatEnterSends}
         attachments={attachments}
         onRemoveAttachment={(path) => setAttachments((current) => current.filter((item) => item.path !== path))}
-        agentPicker={<AgentPicker adapters={adapters} selected={provider} onSelect={chooseAgent} hostLabel={hostId === 'local' ? 'local' : 'SSH'} sandboxLabel={SANDBOX_LABEL[sandbox]} />}
+        agentPicker={<AgentPicker adapters={adapters} selected={provider} onSelect={chooseAgent} hostLabel={hostId === 'local' ? 'local' : 'SSH'} sandboxLabel={SANDBOX_LABEL[sandbox]} terminalAgents={onOpenAgentTerminal ? terminalAgents : []} onOpenTerminalAgent={onOpenAgentTerminal ? (agent) => { const message = onOpenAgentTerminal({ id: agent.id, name: agent.name, path: agent.path }); if (message) setError(message); } : undefined} />}
         modelPicker={<ModelPicker projectId={project?.id} provider={provider} value={model} onChange={(next) => {
           setModel(next);
           try { localStorage.setItem(`cactos-ide.chat-model.v1:${project?.id ?? 'none'}:${provider}`, next); } catch { /* preferência opcional */ }

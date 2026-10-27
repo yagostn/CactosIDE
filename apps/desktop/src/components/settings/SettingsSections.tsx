@@ -44,7 +44,7 @@ import {
   type LanguageSupport,
   type UpdateSafety,
 } from '../../lib/runtime';
-import { ACCENTS, THEMES, type Preferences } from './preferences';
+import { THEMES, type Preferences } from './preferences';
 
 export function EnvironmentSettings({ projectPath }: { projectPath: string | null }) {
   const [snapshot, setSnapshot] = useState<EnvironmentSnapshot | null>(null);
@@ -805,29 +805,6 @@ export function AppearanceSettings({
           ))}
         </div>
       </section>
-      <div className="settings-setting-row">
-        <div>
-          <div className="settings-setting-title">Cor de destaque</div>
-          <p className="settings-setting-description">
-            Use uma cor para ações e estados importantes.
-          </p>
-        </div>
-        <div className="settings-accent-list">
-          {ACCENTS.map((accent) => (
-            <button
-              key={accent.name}
-              type="button"
-              title={accent.name}
-              aria-label={`Destaque ${accent.name}`}
-              onClick={() => update('accent', accent.name)}
-              className={`settings-accent ${preferences.accent === accent.name ? 'active' : ''}`}
-              style={{ background: accent.color }}
-            >
-              {preferences.accent === accent.name && <Check className="size-3" />}
-            </button>
-          ))}
-        </div>
-      </div>
       <SelectRow
         title="Idioma"
         value={preferences.language}

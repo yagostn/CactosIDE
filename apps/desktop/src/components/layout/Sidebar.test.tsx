@@ -65,6 +65,7 @@ describe('Sidebar', () => {
 
   it('marca o item de navegação selecionado e abre o modo existente sem criar instância', async () => {
     const props = await renderSidebar({ activeKind: 'terminal' });
+    expect(screen.queryByRole('button', { name: 'Início' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Terminal' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('button', { name: 'Canvas' })).not.toHaveAttribute('aria-current');
     fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
@@ -142,7 +143,8 @@ describe('Sidebar', () => {
     await waitFor(() => expect(screen.queryByText('primária')).not.toBeInTheDocument());
     expect(JSON.parse(localStorage.getItem('cactos-ide.workspace-options.v1')!).hideDefaultBranch).toBe(true);
     const menu = screen.getByRole('menu', { name: 'Opções do espaço de trabalho' });
-    expect(within(menu).getByRole('menuitem', { name: /Ocultar em suspensão/ })).toBeDisabled();
+    expect(within(menu).queryByText('Indisponível')).not.toBeInTheDocument();
+    expect(within(menu).queryByRole('radio', { name: 'PR' })).not.toBeInTheDocument();
   });
 
   it('não repete o bloco de host acima da conta (o host fica na barra inferior)', async () => {

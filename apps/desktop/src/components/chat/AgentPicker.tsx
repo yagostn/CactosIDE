@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Check, ChevronDown } from 'lucide-react';
+import { Check, ChevronDown, SquareTerminal } from 'lucide-react';
 import type { AgentAdapterInfo } from '@cactos-ide/shared-types';
 import { agentDisplayName } from '../../lib/agent-meta';
 import { Menu } from '../shared/Menu';
@@ -19,10 +19,13 @@ type Props = {
   disabled?: boolean;
   hostLabel: string;
   sandboxLabel: string;
+  /** Outros agentes instalados (sem adaptador de chat): abrem em uma aba de terminal. */
+  terminalAgents?: Array<{ id: string; name: string; path: string; detail?: string }>;
+  onOpenTerminalAgent?: (agent: { id: string; name: string; path: string }) => void;
 };
 
 /** Seletor único de agente: lista todos os adapters reais, mas só permite escolher os instalados. */
-export function AgentPicker({ adapters, selected, onSelect, disabled, hostLabel, sandboxLabel }: Props) {
+export function AgentPicker({ adapters, selected, onSelect, disabled, hostLabel, sandboxLabel, terminalAgents = [], onOpenTerminalAgent }: Props) {
   const [query, setQuery] = useState('');
   const shown = useMemo(() => {
     const term = query.trim().toLowerCase();
@@ -54,8 +57,20 @@ export function AgentPicker({ adapters, selected, onSelect, disabled, hostLabel,
               {agent.id === selected && <Check size={14} aria-hidden />}
             </button>
           ))}
-          {shown.length === 0 && <p className="cx-menu-empty">{adapters.length === 0 ? 'Nenhum agente suportado foi detectado.' : 'Nada encontrado.'}</p>}
-          <p className="chat-agent-foot">Host: {hostLabel} · Permissão: {sandboxLabel}. Altere em Configurações › Agentes CLI.</p>
+          {onOpenTerminalAgent && terminalAgents.length > 0 && (
+            <>
+              <div className="chat-agent-section">Outros agentes · abrem em um terminal</div>
+              {terminalAgents.map((agent) => (
+                <button key={agent.id} type="button" role="menuitem" className="chat-agent-option" onClick={() => { onOpenTerminalAgent(agent); close(); }}>
+                  <AgentAvatar agentId={agent.id} size={24} />
+                  <span className="chat-agent-copy"><strong>{agent.name}</strong><small>{agent.detail ?? 'Instalado'} · abre numa nova aba de terminal</small></span>
+                  <SquareTerminal size={14} aria-hidden />
+                </button>
+              ))}
+            </>
+          )}
+          {shown.length === 0 && terminalAgents.length === 0 && <p className="cx-menu-empty">{adapters.length === 0 ? 'Nenhum agente suportado foi detectado.' : 'Nada encontrado.'}</p>}
+          <p className="chat-agent-foot">Host: {hostLabel} · Permissão: {sandboxLabel}. Altere em Configurações › Agentes.</p>
         </div>
       )}
     </Menu>

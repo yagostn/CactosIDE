@@ -12,10 +12,12 @@ const mocks = vi.hoisted(() => ({
   githubAuthStatus: vi.fn(),
   githubPullRequests: vi.fn(),
   detectAgents: vi.fn(),
+  useAgentMenu: vi.fn(),
   gitFetch: vi.fn(),
   gitCreateWorktree: vi.fn(),
 }));
 vi.mock('../../lib/runtime', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../lib/runtime')>()), ...mocks }));
+vi.mock('../layout/use-agent-menu', () => ({ useAgentMenu: mocks.useAgentMenu }));
 
 async function open(projects = [project], initialProjectId = 'p1') {
   const onCreated = vi.fn();
@@ -36,6 +38,17 @@ describe('CreateWorktreeDialog', () => {
     mocks.githubAuthStatus.mockResolvedValue({ installed: true, authenticated: false, user: null });
     mocks.githubPullRequests.mockResolvedValue([]);
     mocks.detectAgents.mockResolvedValue([{ id: 'codex', provider: 'codex', displayName: 'Codex', executable: 'codex', installed: true, version: '1', capabilities: [], protocol: 'x' }]);
+    mocks.useAgentMenu.mockReturnValue({
+      agents: [
+        { id: 'codex', name: 'OpenAI Codex CLI', availability: 'installed', version: '1', path: '/usr/local/bin/codex' },
+        { id: 'gemini', name: 'Gemini CLI', availability: 'installed', version: '2', path: '/usr/local/bin/gemini' },
+        { id: 'opencode', name: 'OpenCode', availability: 'installed', version: '3', path: '/usr/local/bin/opencode' },
+        { id: 'claude', name: 'Claude Code', availability: 'disabled', version: '4', path: '/usr/local/bin/claude' },
+      ],
+      custom: [{ id: 'custom-local', name: 'Meu Agente', availability: 'installed', version: null, path: '/usr/local/bin/meu-agente' }],
+      defaultAgentId: 'codex',
+      recheck: vi.fn(),
+    });
     mocks.gitCreateWorktree.mockImplementation(async (_project: string, path: string, branch: string) => ({ path: `/work/${path}`, branch, head: 'h', bare: false }));
   });
 
@@ -62,6 +75,30 @@ describe('CreateWorktreeDialog', () => {
   it('avisa sobre alterações não commitadas que não serão copiadas', async () => {
     await open();
     expect(await screen.findByText(/1 alteração não commitada/)).toBeInTheDocument();
+  });
+
+  it('lista agentes ativos e personalizados com logos e permite pesquisar', async () => {
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: /Nenhum agente/ }));
+    expect(screen.getByRole('option', { name: /OpenAI Codex CLI/ })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /Gemini CLI/ })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /OpenCode/ })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /Meu Agente/ })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /Claude Code/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /Gemini CLI/ }).querySelector('img')).toHaveAttribute('src', '/logos/gemini.svg');
+    fireEvent.change(screen.getByRole('textbox', { name: 'Buscar agentes' }), { target: { value: 'Meu' } });
+    expect(screen.getByRole('option', { name: /Meu Agente/ })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /OpenCode/ })).not.toBeInTheDocument();
+  });
+
+  it('encaminha o agente selecionado junto da criação do worktree', async () => {
+    const { onCreated } = await open();
+    fireEvent.click(screen.getByRole('button', { name: /Nenhum agente/ }));
+    fireEvent.click(screen.getByRole('option', { name: /OpenCode/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /Nome/ }));
+    fireEvent.change(screen.getByLabelText('Nome da nova branch'), { target: { value: 'feature-agent' } });
+    fireEvent.click(screen.getByRole('button', { name: /Criar worktree/ }));
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith(expect.objectContaining({ agent: { id: 'opencode', name: 'OpenCode', path: '/usr/local/bin/opencode' } })));
   });
 
   it('modo GitHub explica a falta de autenticação em vez de simular PRs', async () => {
