@@ -1,4 +1,10 @@
 import './styles.css';
+import React from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { CactosNavbar } from '@/components/ui/navbar';
+import { CactosShaderHero } from '@/components/ui/shader-hero';
+import { WorkflowShowcase } from '@/components/ui/workflow-showcase';
+import { CactosModesShowcase } from '@/components/ui/cactos-modes';
 
 type User = { id: string; name: string; email: string; role: string; emailVerified: boolean };
 type Artifact = {
@@ -111,21 +117,16 @@ function render() {
   const configuredApi = Boolean(apiBase);
   root.innerHTML = `
     <div class="site-shell">
-      <header class="topbar">
-        <a class="brand" href="#inicio" aria-label="Cactos IDE início"><img class="brand-mark-image" src="/brand/cactos-mark-green.png" alt="" aria-hidden="true" /><span>cactos</span></a>
-        <nav class="topnav" aria-label="Navegação principal"><a href="#produto">Produto</a><a href="#como-funciona">Como funciona</a><a href="/docs">Documentação</a><a href="#faq">FAQ</a></nav>
-        <div class="top-actions"><button class="link-button" data-action="login">Entrar</button><button class="button button-small" data-action="download">Baixar a IDE</button></div>
-      </header>
+      <div id="navbar-mount"></div>
 
       <main>
-        <section class="hero" id="inicio">
-          <div class="hero-copy"><span class="eyebrow">CACTOS IDE · DESKTOP LOCAL-FIRST</span><h1>Seu projeto.<br /><em>Mais espaço</em> para pensar.</h1><p>Canvas, Terminal e Chat no mesmo workspace, com agentes reais, permissões claras e o código permanecendo no ambiente que você escolheu.</p><div class="hero-actions"><button class="button" data-action="download">Baixar para ${platform === 'macos' ? 'macOS' : platform === 'windows' ? 'Windows' : 'Linux'}</button><button class="button button-quiet" data-action="learn">Conhecer o produto <span>→</span></button></div><small class="hero-note">Downloads exigem uma conta Cactos. A seleção de plataforma pode ser alterada.</small></div>
-          <div class="hero-orbit" aria-label="Visão ilustrativa dos modos da Cactos IDE"><div class="orbit-ring ring-one"></div><div class="orbit-ring ring-two"></div><div class="orbit-center"><span>cactos</span><small>IDE</small></div><div class="orbit-node node-canvas"><b>Canvas</b><small>orquestre ideias</small></div><div class="orbit-node node-terminal"><b>Terminal</b><small>execute de verdade</small></div><div class="orbit-node node-chat"><b>Chat</b><small>converse com contexto</small></div></div>
+        <section id="inicio">
+          <div id="hero-mount"></div>
         </section>
 
-        <section class="trust-row"><span>PARA QUEM CONSTRÓI SOFTWARE</span><span>LOCAL-FIRST</span><span>AGENTES COM PERMISSÃO</span><span>MAC · WINDOWS · LINUX</span></section>
+        <section class="section" id="workflow-mount"></section>
 
-        <section class="section" id="produto"><div class="section-heading"><span class="eyebrow">TRÊS MODOS · UM WORKSPACE</span><h2>Menos troca de contexto.<br /><em>Mais trabalho que chega ao fim.</em></h2></div><div class="feature-grid"><article class="feature-card feature-green"><span class="feature-number">01</span><h3>Canvas</h3><p>Distribua tarefas, dependências e resultados em um espaço visual. O fluxo encaminha contexto autorizado entre agentes — sem automação mágica.</p><span class="feature-link">Organize o trabalho <b>↗</b></span></article><article class="feature-card feature-dark"><span class="feature-number">02</span><h3>Terminal</h3><p>PTY nativo, processos longos, abas e resize. O shell roda no projeto e no host que você selecionou.</p><span class="feature-link">Execute no ambiente certo <b>↗</b></span></article><article class="feature-card feature-light"><span class="feature-number">03</span><h3>Chat</h3><p>Converse com agentes conectados, escolha modelo e permissões disponíveis e preserve o histórico ao mudar de modo.</p><span class="feature-link">Mantenha o contexto <b>↗</b></span></article></div></section>
+        <section class="section" id="produto"><div id="modes-mount"></div></section>
 
         <section class="section workflow-section" id="como-funciona"><div class="workflow-copy"><span class="eyebrow">FLUXO DE TRABALHO</span><h2>Da ideia ao diff.<br /><em>Com rastreabilidade.</em></h2><p>Você define o fluxo. A Cactos valida capacidades reais, protege arquivos concorrentes e pausa quando uma decisão precisa ser sua.</p><button class="button button-dark" data-action="download">Começar com a Cactos <span>→</span></button></div><div class="workflow-list"><div><span>01</span><b>Defina o objetivo</b><small>Projeto, workspace, contexto e critério de sucesso.</small></div><div><span>02</span><b>Escolha os agentes</b><small>Apenas CLIs detectados e habilitados por você.</small></div><div><span>03</span><b>Revise o resultado</b><small>Diffs, artefatos, aprovações e histórico local.</small></div></div></section>
 
@@ -141,6 +142,90 @@ function render() {
     <dialog id="auth-dialog"><form method="dialog" class="auth-card" id="auth-form"><button class="dialog-close" value="cancel" aria-label="Fechar">×</button><span class="eyebrow">CONTA CACTOS</span><h2>${state.user ? 'Sua conta' : 'Entre para continuar'}</h2>${state.user ? `<p>Você está conectado como <strong>${escapeHtml(state.user.email)}</strong>.</p><button class="button button-dark" data-action="logout">Sair</button>` : `<div class="auth-tabs"><button type="button" class="auth-tab active" data-auth-tab="login">Entrar</button><button type="button" class="auth-tab" data-auth-tab="register">Criar conta</button></div><label>Nome<input name="name" autocomplete="name" placeholder="Seu nome" hidden /></label><label>E-mail<input name="email" type="email" autocomplete="email" required /></label><label>Senha<input name="password" type="password" autocomplete="current-password" minlength="8" required /></label><label class="legal-consent" hidden><input name="termsAccepted" type="checkbox" /> <span>Aceito os <a href="/terms" target="_blank" rel="noreferrer">Termos de Uso</a>.</span></label><label class="legal-consent" hidden><input name="privacyAccepted" type="checkbox" /> <span>Aceito a <a href="/privacy" target="_blank" rel="noreferrer">Política de Privacidade</a>.</span></label><button class="recovery-link" type="button" data-action="forgot-password">Esqueci minha senha</button><button class="button button-dark" type="submit">Entrar <span>→</span></button><button class="oauth-button" type="button" data-oauth="google">Continuar com Google</button><button class="oauth-button" type="button" data-oauth="github">Continuar com GitHub</button><small class="form-note">${configuredApi ? 'Sessão segura via cookie HttpOnly.' : 'API não configurada: defina VITE_CACTOS_API_URL para ativar a conta.'}</small>`}</form></dialog>
   `;
   bindEvents();
+  mountReactSections();
+}
+
+let navbarRoot: Root | null = null;
+let heroRoot: Root | null = null;
+let workflowRoot: Root | null = null;
+let modesRoot: Root | null = null;
+
+function mountReactSections() {
+  const navbarEl = document.querySelector<HTMLDivElement>('#navbar-mount');
+  if (navbarEl) {
+    if (navbarRoot) {
+      try {
+        navbarRoot.unmount();
+      } catch {
+        // Ignora erro se já desmontado
+      }
+    }
+    navbarRoot = createRoot(navbarEl);
+    navbarRoot.render(
+      React.createElement(CactosNavbar, {
+        onLogin: () => showAuth(),
+        onDownload: () => {
+          if (state.user) {
+            document.querySelector('#downloads')?.scrollIntoView({ behavior: 'smooth' });
+          } else {
+            showAuth();
+          }
+        },
+      }),
+    );
+  }
+
+  const mountEl = document.querySelector<HTMLDivElement>('#hero-mount');
+  if (mountEl) {
+    if (heroRoot) {
+      try {
+        heroRoot.unmount();
+      } catch {
+        // Ignora erro se já desmontado
+      }
+    }
+    heroRoot = createRoot(mountEl);
+    heroRoot.render(
+      React.createElement(CactosShaderHero, {
+        onDownload: () => {
+          if (state.user) {
+            document.querySelector('#downloads')?.scrollIntoView({ behavior: 'smooth' });
+          } else {
+            showAuth();
+          }
+        },
+        onLearn: () => {
+          document.querySelector('#produto')?.scrollIntoView({ behavior: 'smooth' });
+        },
+      }),
+    );
+  }
+
+  const workflowEl = document.querySelector<HTMLDivElement>('#workflow-mount');
+  if (workflowEl) {
+    if (workflowRoot) {
+      try {
+        workflowRoot.unmount();
+      } catch {
+        // Ignora erro se já desmontado
+      }
+    }
+    workflowRoot = createRoot(workflowEl);
+    workflowRoot.render(React.createElement(WorkflowShowcase));
+  }
+
+  const modesEl = document.querySelector<HTMLDivElement>('#modes-mount');
+  if (modesEl) {
+    if (modesRoot) {
+      try {
+        modesRoot.unmount();
+      } catch {
+        // Ignora erro se já desmontado
+      }
+    }
+    modesRoot = createRoot(modesEl);
+    modesRoot.render(React.createElement(CactosModesShowcase));
+  }
 }
 
 function escapeHtml(value: string) {
