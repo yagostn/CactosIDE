@@ -1,4 +1,13 @@
 import './styles.css';
+import React from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { CactosNavbar } from '@/components/ui/navbar';
+import { CactosShaderHero } from '@/components/ui/shader-hero';
+import { WorkflowShowcase } from '@/components/ui/workflow-showcase';
+import { CactosModesShowcase } from '@/components/ui/cactos-modes';
+import FinalCtaBanner from '@/components/ui/final-cta-banner';
+import { Faq } from '@/components/ui/faq';
+import { detectOS } from '@/lib/detect-os';
 
 type User = { id: string; name: string; email: string; role: string; emailVerified: boolean };
 type Artifact = {
@@ -99,41 +108,98 @@ function startSessionHeartbeat() {
   sessionHeartbeatTimer = window.setInterval(() => void beat(), 15 * 60_000);
 }
 
-function detectedPlatform() {
-  const value = navigator.userAgent.toLowerCase();
-  if (value.includes('mac')) return 'macos';
-  if (value.includes('win')) return 'windows';
-  return 'linux';
+function detectedPlatform(): 'macos' | 'windows' | 'linux' {
+  const os = detectOS();
+  if (os === 'Windows') return 'windows';
+  if (os === 'Linux') return 'linux';
+  return 'macos';
 }
 
 function render() {
+  const userOS = detectOS();
   const platform = detectedPlatform();
   const configuredApi = Boolean(apiBase);
+
+  const platformsList = [
+    {
+      id: 'macos',
+      name: 'macOS',
+      title: 'Baixar para macOS',
+      desc: 'Apple Silicon e Intel · macOS 12+',
+      tag: '.dmg',
+      icon: `<svg class="w-5 h-5 fill-current" viewBox="0 0 24 24"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.97 4.22c.62-.75 1.04-1.8 1.01-2.85-.92.04-2.02.62-2.66 1.37-.56.65-1.06 1.71-1 2.76 1.04.08 2.07-.53 2.65-1.28z"/></svg>`,
+      isDetected: userOS === 'macOS',
+    },
+    {
+      id: 'windows',
+      name: 'Windows',
+      title: 'Baixar para Windows',
+      desc: 'Windows 10 e 11 (64-bit) · Instalador x64',
+      tag: '.exe',
+      icon: `<svg class="w-5 h-5 fill-current" viewBox="0 0 24 24"><path d="M0 3.449L9.75 2.1v9.451H0m10.949-9.602L24 0v11.4H10.949M0 12.6h9.75v9.451L0 20.699M10.949 12.6H24V24l-12.9-1.801"/></svg>`,
+      isDetected: userOS === 'Windows',
+    },
+    {
+      id: 'linux',
+      name: 'Linux',
+      title: 'Baixar para Linux',
+      desc: 'Ubuntu, Debian, Fedora e Arch · x86_64 e arm64',
+      tag: '.AppImage',
+      icon: `<svg class="w-5 h-5 fill-current" viewBox="0 0 24 24"><path d="M12.001 0c-3.153 0-5.461 2.493-5.461 5.82 0 1.905.783 3.812 1.441 5.437.288.711.539 1.353.643 1.836-1.258.428-2.571 1.201-3.418 2.378-1.07 1.488-1.256 3.398-.52 5.068.743 1.684 2.348 2.825 4.195 3.072 1.037.139 2.115.105 3.12-.047 1.005.152 2.083.186 3.12.047 1.847-.247 3.452-1.388 4.195-3.072.736-1.67.55-3.58-.52-5.068-.847-1.177-2.16-1.95-3.418-2.378.104-.483.355-1.125.643-1.836.658-1.625 1.441-3.532 1.441-5.437C17.462 2.493 15.154 0 12.001 0zm-.001 1.5c2.316 0 3.961 1.804 3.961 4.32 0 1.637-.732 3.414-1.365 4.979-.313.774-.613 1.543-.762 2.234a.75.75 0 0 1-.728.592.75.75 0 0 1-.728-.592c-.149-.691-.449-1.46-.762-2.234-.633-1.565-1.365-3.342-1.365-4.979C8.04 3.304 9.685 1.5 12 1.5z"/></svg>`,
+      isDetected: userOS === 'Linux',
+    },
+  ];
+
+  // O sistema detectado da pessoa vem em PRIMEIRO lugar no topo!
+  const sortedPlatforms = [...platformsList].sort((a, b) => (b.isDetected ? 1 : 0) - (a.isDetected ? 1 : 0));
+
   root.innerHTML = `
     <div class="site-shell">
-      <header class="topbar">
-        <a class="brand" href="#inicio" aria-label="Cactos IDE início"><img class="brand-mark-image" src="/brand/cactos-mark-green.png" alt="" aria-hidden="true" /><span>cactos</span></a>
-        <nav class="topnav" aria-label="Navegação principal"><a href="#produto">Produto</a><a href="#como-funciona">Como funciona</a><a href="/docs">Documentação</a><a href="#faq">FAQ</a></nav>
-        <div class="top-actions"><button class="link-button" data-action="login">Entrar</button><button class="button button-small" data-action="download">Baixar a IDE</button></div>
-      </header>
+      <div id="navbar-mount"></div>
 
       <main>
-        <section class="hero" id="inicio">
-          <div class="hero-copy"><span class="eyebrow">CACTOS IDE · DESKTOP LOCAL-FIRST</span><h1>Seu projeto.<br /><em>Mais espaço</em> para pensar.</h1><p>Canvas, Terminal e Chat no mesmo workspace, com agentes reais, permissões claras e o código permanecendo no ambiente que você escolheu.</p><div class="hero-actions"><button class="button" data-action="download">Baixar para ${platform === 'macos' ? 'macOS' : platform === 'windows' ? 'Windows' : 'Linux'}</button><button class="button button-quiet" data-action="learn">Conhecer o produto <span>→</span></button></div><small class="hero-note">Downloads exigem uma conta Cactos. A seleção de plataforma pode ser alterada.</small></div>
-          <div class="hero-orbit" aria-label="Visão ilustrativa dos modos da Cactos IDE"><div class="orbit-ring ring-one"></div><div class="orbit-ring ring-two"></div><div class="orbit-center"><span>cactos</span><small>IDE</small></div><div class="orbit-node node-canvas"><b>Canvas</b><small>orquestre ideias</small></div><div class="orbit-node node-terminal"><b>Terminal</b><small>execute de verdade</small></div><div class="orbit-node node-chat"><b>Chat</b><small>converse com contexto</small></div></div>
+        <section id="inicio">
+          <div id="hero-mount"></div>
         </section>
 
-        <section class="trust-row"><span>PARA QUEM CONSTRÓI SOFTWARE</span><span>LOCAL-FIRST</span><span>AGENTES COM PERMISSÃO</span><span>MAC · WINDOWS · LINUX</span></section>
+        <section class="section" id="workflow-mount"></section>
 
-        <section class="section" id="produto"><div class="section-heading"><span class="eyebrow">TRÊS MODOS · UM WORKSPACE</span><h2>Menos troca de contexto.<br /><em>Mais trabalho que chega ao fim.</em></h2></div><div class="feature-grid"><article class="feature-card feature-green"><span class="feature-number">01</span><h3>Canvas</h3><p>Distribua tarefas, dependências e resultados em um espaço visual. O fluxo encaminha contexto autorizado entre agentes — sem automação mágica.</p><span class="feature-link">Organize o trabalho <b>↗</b></span></article><article class="feature-card feature-dark"><span class="feature-number">02</span><h3>Terminal</h3><p>PTY nativo, processos longos, abas e resize. O shell roda no projeto e no host que você selecionou.</p><span class="feature-link">Execute no ambiente certo <b>↗</b></span></article><article class="feature-card feature-light"><span class="feature-number">03</span><h3>Chat</h3><p>Converse com agentes conectados, escolha modelo e permissões disponíveis e preserve o histórico ao mudar de modo.</p><span class="feature-link">Mantenha o contexto <b>↗</b></span></article></div></section>
+        <section class="section" id="produto"><div id="modes-mount"></div></section>
 
         <section class="section workflow-section" id="como-funciona"><div class="workflow-copy"><span class="eyebrow">FLUXO DE TRABALHO</span><h2>Da ideia ao diff.<br /><em>Com rastreabilidade.</em></h2><p>Você define o fluxo. A Cactos valida capacidades reais, protege arquivos concorrentes e pausa quando uma decisão precisa ser sua.</p><button class="button button-dark" data-action="download">Começar com a Cactos <span>→</span></button></div><div class="workflow-list"><div><span>01</span><b>Defina o objetivo</b><small>Projeto, workspace, contexto e critério de sucesso.</small></div><div><span>02</span><b>Escolha os agentes</b><small>Apenas CLIs detectados e habilitados por você.</small></div><div><span>03</span><b>Revise o resultado</b><small>Diffs, artefatos, aprovações e histórico local.</small></div></div></section>
 
-        <section class="section privacy-section"><div><span class="eyebrow">PRIVACIDADE POR PADRÃO</span><h2>Seu código não é<br /><em>métrica de produto.</em></h2></div><p>Telemetria mínima e consentida mede adoção e saúde técnica. Código-fonte, prompts, chats, comandos, saída de terminal, tokens e chaves SSH não entram em analytics.</p></section>
+        <section class="section privacy-section download-platforms-section" id="plataformas">
+          <div>
+            <span class="eyebrow">INSTALADORES AUTORIZADOS · DESKTOP</span>
+            <h2>Disponível para<br /><em>o seu sistema.</em></h2>
+            <p>Construída para alta performance nativa com acesso total ao hardware, PTY local sem emulação e zero latência. Baixe a versão para a sua máquina:</p>
+          </div>
+          <div class="platform-downloads-grid">
+            ${sortedPlatforms
+              .map(
+                (p) => `
+              <button class="platform-download-card ${p.isDetected ? 'is-detected' : ''}" data-action="download" data-platform="${p.id}" type="button">
+                <div class="platform-card-left">
+                  <div class="platform-card-icon">${p.icon}</div>
+                  <div class="platform-card-text">
+                    <b>${p.title}</b>
+                    <small>${p.desc}</small>
+                  </div>
+                </div>
+                <div class="platform-card-right">
+                  ${p.isDetected ? '<span class="platform-badge-active">Seu Sistema</span>' : `<span class="platform-badge-tag">${p.tag}</span>`}
+                  <span class="platform-card-arrow">↓</span>
+                </div>
+              </button>
+            `,
+              )
+              .join('')}
+          </div>
+        </section>
 
-        <section class="section faq-section" id="faq"><div class="section-heading"><span class="eyebrow">PERGUNTAS FREQUENTES</span><h2>Clareza antes<br /><em>de instalar.</em></h2></div><div class="faq-list"><details><summary>A Cactos é open-source?</summary><p>Não. O produto pode ser gratuito em condições autorizadas, mas o código-fonte é privado e proprietário.</p></details><details><summary>Quais agentes são compatíveis?</summary><p>A IDE mostra apenas CLIs detectados e capacidades verificadas. Presença do executável não significa autenticação ativa.</p></details><details><summary>Preciso enviar meu código para usar?</summary><p>Não para o núcleo local. Integrações externas só recebem contexto quando uma funcionalidade específica e seu consentimento permitirem.</p></details></div></section>
+        <div id="faq-mount"></div>
 
-        <section class="download-panel" id="downloads"><div><span class="eyebrow">DOWNLOADS AUTENTICADOS</span><h2>Pronto para abrir<br /><em>um novo workspace?</em></h2><p>${state.user ? `Olá, ${escapeHtml(state.user.name)}. Escolha um instalador abaixo.` : 'Entre ou crie sua conta para acessar os instaladores.'}</p></div><div class="download-options">${state.user && state.artifacts.length ? state.artifacts.map((artifact) => `<button class="download-option" data-platform="${artifact.platform}" data-arch="${artifact.arch}"><b>${artifact.platform} · ${artifact.arch}</b><small>${artifact.kind ?? 'Instalador'} · SHA-256 ${artifact.sha256.slice(0, 12)}…</small></button>`).join('') : `<button class="button ${state.user ? 'button-dark' : ''}" data-action="${state.user ? 'load-downloads' : 'login'}">${state.user ? 'Carregar instaladores' : 'Entrar para baixar'} <span>→</span></button>`}</div></section>
+        <div id="cta-mount"></div>
       </main>
       <footer class="footer"><span class="brand"><img class="brand-mark-image" src="/brand/cactos-mark-green.png" alt="" aria-hidden="true" /><span>cactos</span></span><span>© 2026 Cactos IDE · Software proprietário</span><span><a href="/privacy">Privacidade</a> · <a href="/terms">Termos</a> · ${configuredWhatsAppUrl ? `<a href="${escapeHtml(configuredWhatsAppUrl)}" target="_blank" rel="noreferrer">WhatsApp</a>` : '<span title="Configure VITE_CACTOS_WHATSAPP_URL no deploy da landing">WhatsApp não configurado</span>'}</span></footer>
     </div>
@@ -141,6 +207,161 @@ function render() {
     <dialog id="auth-dialog"><form method="dialog" class="auth-card" id="auth-form"><button class="dialog-close" value="cancel" aria-label="Fechar">×</button><span class="eyebrow">CONTA CACTOS</span><h2>${state.user ? 'Sua conta' : 'Entre para continuar'}</h2>${state.user ? `<p>Você está conectado como <strong>${escapeHtml(state.user.email)}</strong>.</p><button class="button button-dark" data-action="logout">Sair</button>` : `<div class="auth-tabs"><button type="button" class="auth-tab active" data-auth-tab="login">Entrar</button><button type="button" class="auth-tab" data-auth-tab="register">Criar conta</button></div><label>Nome<input name="name" autocomplete="name" placeholder="Seu nome" hidden /></label><label>E-mail<input name="email" type="email" autocomplete="email" required /></label><label>Senha<input name="password" type="password" autocomplete="current-password" minlength="8" required /></label><label class="legal-consent" hidden><input name="termsAccepted" type="checkbox" /> <span>Aceito os <a href="/terms" target="_blank" rel="noreferrer">Termos de Uso</a>.</span></label><label class="legal-consent" hidden><input name="privacyAccepted" type="checkbox" /> <span>Aceito a <a href="/privacy" target="_blank" rel="noreferrer">Política de Privacidade</a>.</span></label><button class="recovery-link" type="button" data-action="forgot-password">Esqueci minha senha</button><button class="button button-dark" type="submit">Entrar <span>→</span></button><button class="oauth-button" type="button" data-oauth="google">Continuar com Google</button><button class="oauth-button" type="button" data-oauth="github">Continuar com GitHub</button><small class="form-note">${configuredApi ? 'Sessão segura via cookie HttpOnly.' : 'API não configurada: defina VITE_CACTOS_API_URL para ativar a conta.'}</small>`}</form></dialog>
   `;
   bindEvents();
+  mountReactSections();
+}
+
+let navbarRoot: Root | null = null;
+let heroRoot: Root | null = null;
+let workflowRoot: Root | null = null;
+let modesRoot: Root | null = null;
+let faqRoot: Root | null = null;
+let ctaRoot: Root | null = null;
+
+function mountReactSections() {
+  const navbarEl = document.querySelector<HTMLDivElement>('#navbar-mount');
+  if (navbarEl) {
+    if (navbarRoot) {
+      try {
+        navbarRoot.unmount();
+      } catch {
+        // Ignora erro se já desmontado
+      }
+    }
+    navbarRoot = createRoot(navbarEl);
+    navbarRoot.render(
+      React.createElement(CactosNavbar, {
+        onLogin: () => showAuth(),
+        onDownload: () => {
+          if (state.user) {
+            document.querySelector('#downloads')?.scrollIntoView({ behavior: 'smooth' });
+          } else {
+            showAuth();
+          }
+        },
+      }),
+    );
+  }
+
+  const mountEl = document.querySelector<HTMLDivElement>('#hero-mount');
+  if (mountEl) {
+    if (heroRoot) {
+      try {
+        heroRoot.unmount();
+      } catch {
+        // Ignora erro se já desmontado
+      }
+    }
+    heroRoot = createRoot(mountEl);
+    heroRoot.render(
+      React.createElement(CactosShaderHero, {
+        onDownload: () => {
+          if (state.user) {
+            document.querySelector('#downloads')?.scrollIntoView({ behavior: 'smooth' });
+          } else {
+            showAuth();
+          }
+        },
+        onLearn: () => {
+          document.querySelector('#produto')?.scrollIntoView({ behavior: 'smooth' });
+        },
+      }),
+    );
+  }
+
+  const workflowEl = document.querySelector<HTMLDivElement>('#workflow-mount');
+  if (workflowEl) {
+    if (workflowRoot) {
+      try {
+        workflowRoot.unmount();
+      } catch {
+        // Ignora erro se já desmontado
+      }
+    }
+    workflowRoot = createRoot(workflowEl);
+    workflowRoot.render(React.createElement(WorkflowShowcase));
+  }
+
+  const modesEl = document.querySelector<HTMLDivElement>('#modes-mount');
+  if (modesEl) {
+    if (modesRoot) {
+      try {
+        modesRoot.unmount();
+      } catch {
+        // Ignora erro se já desmontado
+      }
+    }
+    modesRoot = createRoot(modesEl);
+    modesRoot.render(React.createElement(CactosModesShowcase));
+  }
+
+  const faqEl = document.querySelector<HTMLDivElement>('#faq-mount');
+  if (faqEl) {
+    if (faqRoot) {
+      try {
+        faqRoot.unmount();
+      } catch {
+        // Ignora erro se já desmontado
+      }
+    }
+    faqRoot = createRoot(faqEl);
+    faqRoot.render(
+      React.createElement(Faq, {
+        id: 'faq',
+      }),
+    );
+  }
+
+  const ctaEl = document.querySelector<HTMLDivElement>('#cta-mount');
+  if (ctaEl) {
+    if (ctaRoot) {
+      try {
+        ctaRoot.unmount();
+      } catch {
+        // Ignora erro se já desmontado
+      }
+    }
+    ctaRoot = createRoot(ctaEl);
+    ctaRoot.render(
+      React.createElement(FinalCtaBanner, {
+        eyebrow: state.user
+          ? `SESSÃO ATIVA · ${state.user.name.toUpperCase()}`
+          : 'DOWNLOADS AUTENTICADOS · VERSÃO DESKTOP',
+        heading: 'Pronto para abrir um novo workspace?',
+        headingEmphasis: 'Com clareza visual.',
+        body: state.user
+          ? (state.artifacts.length
+            ? 'Escolha o instalador para o seu sistema operacional abaixo:'
+            : 'Carregue os instaladores autorizados para sua conta.')
+          : 'Orquestre seus agentes locais com canvas espacial infinito, terminal PTY sem emulação e zero latência. Entre ou crie sua conta para baixar os instaladores autorizados.',
+        primaryLabel: state.user
+          ? (state.artifacts.length ? 'Instaladores Prontos' : 'Carregar Instaladores')
+          : 'Entrar para baixar',
+        onPrimaryClick: () => {
+          if (!state.user) {
+            showAuth();
+          } else if (!state.artifacts.length) {
+            void loadDownloads();
+          }
+        },
+        secondaryLabel: 'Conhecer a documentação',
+        secondaryHref: '/docs',
+        artifacts: state.artifacts.map((a) => ({
+          platform: a.platform,
+          arch: a.arch,
+          kind: a.kind ?? 'Instalador',
+          sha256: a.sha256,
+        })),
+        onArtifactDownload: (artifact) => {
+          void request<{ downloadUrl: string }>('/api/downloads/grant', {
+            method: 'POST',
+            body: JSON.stringify({ platform: artifact.platform, arch: artifact.arch }),
+          }).then((result) => {
+            window.location.href = apiUrl(result.downloadUrl);
+          });
+        },
+      }),
+    );
+  }
 }
 
 function escapeHtml(value: string) {
@@ -587,9 +808,26 @@ function bindEvents() {
     .querySelectorAll<HTMLElement>('[data-action="login"], [data-action="download"]')
     .forEach((element) =>
       element.addEventListener('click', () => {
-        if (state.user && element.dataset.action === 'download')
+        if (state.user && element.dataset.action === 'download') {
+          const targetPlatform = element.dataset.platform;
+          if (targetPlatform && state.artifacts.length) {
+            const artifact = state.artifacts.find((a) =>
+              a.platform.toLowerCase().includes(targetPlatform.toLowerCase()),
+            );
+            if (artifact) {
+              void request<{ downloadUrl: string }>('/api/downloads/grant', {
+                method: 'POST',
+                body: JSON.stringify({ platform: artifact.platform, arch: artifact.arch }),
+              }).then((result) => {
+                window.location.href = apiUrl(result.downloadUrl);
+              });
+              return;
+            }
+          }
           document.querySelector('#downloads')?.scrollIntoView({ behavior: 'smooth' });
-        else showAuth();
+        } else {
+          showAuth();
+        }
       }),
     );
   document
