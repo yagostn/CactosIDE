@@ -1,507 +1,652 @@
-# Cactos IDE
+<div align="center">
 
-IDE desktop **local-first** para desenvolvimento de software com múltiplos agentes de IA. Reúne num só lugar um canvas espacial, editor Monaco, terminais reais (PTY), Git, GitHub, SSH remoto, orquestração de agentes (Codex, Claude Code, Gemini CLI e outros) e integrações com gerenciadores de tarefas, sem enviar código, prompts ou saída de terminal para servidores da Cactos.
+<img src="apps/desktop/public/brand/cactos-wordmark-green.png" alt="Cactos IDE" width="420" />
 
-> **Estado:** pré-lançamento. A versão atual do app desktop é a `0.1.2`, gerada como build de **QA** apontada para a API de staging. Ainda não existe release pública assinada. Veja [Estado do projeto e limitações](#estado-do-projeto-e-limitações).
+<h3>A IDE desktop local-first para programar com vários agentes de IA ao mesmo tempo.</h3>
+
+<p>
+Canvas espacial, editor, terminais reais, Git e GitHub, SSH remoto e orquestração de<br/>
+Codex, Claude Code e Gemini CLI, com o seu código sempre na sua máquina.
+</p>
+
+<p>
+<img alt="Versão" src="https://img.shields.io/badge/vers%C3%A3o-0.1.2--qa-2fbf7a?style=flat-square" />
+<img alt="Status" src="https://img.shields.io/badge/status-pr%C3%A9--lan%C3%A7amento-orange?style=flat-square" />
+<img alt="Plataformas" src="https://img.shields.io/badge/plataformas-macOS%20%7C%20Windows%20%7C%20Linux-555?style=flat-square" />
+<img alt="Licença" src="https://img.shields.io/badge/licen%C3%A7a-propriet%C3%A1ria-red?style=flat-square" />
+</p>
+<p>
+<img alt="Tauri" src="https://img.shields.io/badge/Tauri-2-24C8DB?style=flat-square&logo=tauri&logoColor=white" />
+<img alt="React" src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=black" />
+<img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5.9-3178C6?style=flat-square&logo=typescript&logoColor=white" />
+<img alt="Rust" src="https://img.shields.io/badge/Rust-1.85%2B-000?style=flat-square&logo=rust&logoColor=white" />
+<img alt="SQLite" src="https://img.shields.io/badge/SQLite-WAL-003B57?style=flat-square&logo=sqlite&logoColor=white" />
+<img alt="Node.js" src="https://img.shields.io/badge/Node.js-24-5FA04E?style=flat-square&logo=nodedotjs&logoColor=white" />
+</p>
+
+<p>
+<a href="#-funcionalidades"><b>Funcionalidades</b></a> ·
+<a href="#-instalação"><b>Instalação</b></a> ·
+<a href="#-desenvolvimento"><b>Desenvolvimento</b></a> ·
+<a href="#-arquitetura"><b>Arquitetura</b></a> ·
+<a href="#-roadmap"><b>Roadmap</b></a> ·
+<a href="#-documentação"><b>Documentação</b></a>
+</p>
+
+<br/>
+
+<img src="docs/assets/readme/canvas.png" alt="Canvas da Cactos IDE com notas, sessão do Claude Code, terminal, painel Git e navegador" width="100%" />
+
+</div>
+
+<br/>
+
+## 📖 Sumário
+
+- [Sobre](#-sobre)
+- [Destaques](#-destaques)
+- [Screenshots](#-screenshots)
+- [Funcionalidades](#-funcionalidades)
+- [Agentes suportados](#-agentes-suportados)
+- [Instalação](#-instalação)
+- [Desenvolvimento](#-desenvolvimento)
+- [Configuração](#-configuração)
+- [Arquitetura](#-arquitetura)
+- [Stack](#-stack)
+- [Estrutura do projeto](#-estrutura-do-projeto)
+- [Testes](#-testes)
+- [CI e releases](#-ci-e-releases)
+- [Segurança e privacidade](#-segurança-e-privacidade)
+- [Roadmap](#-roadmap)
+- [FAQ](#-faq)
+- [Documentação](#-documentação)
+- [Contribuindo](#-contribuindo)
+- [Licença](#-licença)
 
 ---
 
-## Sumário
+## 🌵 Sobre
 
-- [Visão geral](#visão-geral)
-- [Funcionalidades](#funcionalidades)
-- [Arquitetura](#arquitetura)
-- [Stack](#stack)
-- [Estrutura do repositório](#estrutura-do-repositório)
-- [Pré-requisitos](#pré-requisitos)
-- [Primeiros passos](#primeiros-passos)
-- [Scripts disponíveis](#scripts-disponíveis)
-- [Variáveis de ambiente](#variáveis-de-ambiente)
-- [Testes e qualidade](#testes-e-qualidade)
-- [Build, CI e releases](#build-ci-e-releases)
-- [Segurança e privacidade](#segurança-e-privacidade)
-- [Estado do projeto e limitações](#estado-do-projeto-e-limitações)
-- [Documentação](#documentação)
-- [Contribuindo](#contribuindo)
-- [Licença](#licença)
+A **Cactos IDE** é um ambiente de desenvolvimento desktop pensado para quem trabalha com agentes de IA de linha de comando. Em vez de alternar entre terminal, editor, navegador e várias janelas de chat, você organiza tudo num **canvas espacial**: sessões de agentes, terminais, notas, tarefas, diffs e páginas web ficam lado a lado, conectados ao mesmo projeto.
+
+A IDE é **local-first**. Ela trabalha direto nos seus diretórios (locais ou em servidores via SSH), guarda o estado num SQLite na sua máquina e executa os CLIs oficiais que você já tem instalados. Código, prompts, conversas e saída de terminal **nunca** vão para os servidores da Cactos.
+
+Os agentes rodam **sob uma política de permissões**: começam somente leitura, cada escrita passa por aprovação ou escopo explícito e nenhum agente recebe flags que desligam o sandbox.
 
 ---
 
-## Visão geral
+## ✨ Destaques
 
-A Cactos IDE é um monorepo pnpm com três peças:
-
-| Peça                | Pasta                   | O que é                                                                                                  |
-| ------------------- | ----------------------- | -------------------------------------------------------------------------------------------------------- |
-| **Desktop**         | `apps/desktop`          | A IDE. Shell Tauri 2 com frontend React/TypeScript e runtime Rust (arquivos, PTY, Git, agentes, SQLite). |
-| **Landing + admin** | `apps/web`              | Landing page pública, cadastro/login, downloads autorizados e o console administrativo (rota `/admin`).  |
-| **API**             | `services/api`          | Serviço Node.js de identidade, sessões, OAuth, downloads, telemetria mínima, administração e Task Hub.   |
-| **Contratos**       | `packages/shared-types` | Tipos TypeScript e schemas Zod compartilhados entre o frontend desktop e o runtime.                      |
-
-O desktop funciona sobre os diretórios reais do usuário (locais ou em hosts SSH) e guarda seu estado num SQLite local. A API existe para a conta Cactos, downloads e integrações OAuth; ela **nunca** recebe código-fonte, prompts, chats, comandos, saída de terminal, tokens ou chaves SSH.
-
-Três conceitos são mantidos separados em todo o código:
-
-- **Workspace**: um ambiente visual (canvas, painéis, abas abertas).
-- **Workflow**: um plano executável (grafo de etapas com dependências).
-- **Session**: uma execução viva (terminal, processo ou agente).
+|     |                                                                                                                                    |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| 🧭  | **Canvas espacial** com terminais, agentes, notas, tarefas, Git, navegador e desenhos no mesmo quadro, com layout persistido.      |
+| 🤖  | **Vários agentes em paralelo**: Codex, Claude Code e Gemini CLI com sessões, retomada, fila de mensagens e contexto compartilhado. |
+| 🧩  | **Orquestração** com supervisor, tarefas com dependências, worktrees isolados e conclusão só com evidência verificada.             |
+| 🛡️  | **Permission Engine**: perfis por projeto, aprovações persistidas e trilha de auditoria. Escrita sempre explícita.                 |
+| 🖥️  | **Terminais reais** (PTY), Process Manager com logs, portas e health check.                                                        |
+| 🌿  | **Git completo**: stage por hunk, branches, worktrees, sync, PRs via `gh` e **checkpoints** que não tocam no seu histórico.        |
+| 🔌  | **MCP Hub** para registrar servidores MCP uma vez e entregá-los às sessões sem mexer na configuração global dos agentes.           |
+| 🌐  | **Remote SSH**: arquivos, terminais, Git, agentes, LSP e DAP executados no servidor remoto.                                        |
+| 📋  | **Task Hub** com GitHub Issues/Projects, Trello, Notion, Linear e Jira em Lista e Kanban.                                          |
+| 🔒  | **Privacidade**: telemetria opt-in, segredos no cofre do sistema e nenhum conteúdo de trabalho enviado para a nuvem.               |
 
 ---
 
-## Funcionalidades
+## 📸 Screenshots
 
-### Projetos, workspaces e canvas
+<table>
+  <tr>
+    <td width="50%"><img src="docs/assets/readme/home.png" alt="Tela inicial" /></td>
+    <td width="50%"><img src="docs/assets/readme/chat.png" alt="Chat com o Codex" /></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Tela inicial</b><br/><sub>Abrir pasta, clonar, criar projeto ou conectar via SSH</sub></td>
+    <td align="center"><b>Chat com agentes</b><br/><sub>Sessão do Codex com histórico, anexos e voz</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/assets/readme/git.png" alt="Painel Git" /></td>
+    <td width="50%"><img src="docs/assets/readme/task-hub.png" alt="Task Hub" /></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Git</b><br/><sub>Conflitos, staged/não staged, commit e PR</sub></td>
+    <td align="center"><b>Task Hub</b><br/><sub>Issues, Projects v2 e conectores externos</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/assets/readme/agentes.png" alt="Configurações de agentes CLI" /></td>
+    <td width="50%"><img src="docs/assets/readme/canvas.png" alt="Canvas" /></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Agentes CLI</b><br/><sub>Detecção por host e permissão padrão das conversas</sub></td>
+    <td align="center"><b>Canvas</b><br/><sub>Nós de notas, agente, terminal, Git e navegador</sub></td>
+  </tr>
+</table>
 
-- Projetos a partir de diretórios locais, de clone (local ou remoto via SSH) ou de pastas em hosts SSH.
-- Vários workspaces por projeto, com projetos recentes ordenados e troca sem reiniciar o runtime.
-- Canvas espacial com `@xyflow/react`: nós de terminal (PTY), notas, tarefas, texto, desenho, anexos, navegador, Git, checkpoints, tarefas externas e orquestração, com conexões, minimap e posições persistidas.
-- Command palette, busca global, sidebar de projetos, painel direito contextual e barra de status.
-- Onboarding em cinco etapas, retomável, com aceite de Termos/Privacidade, importação opcional das preferências do VS Code (fonte, tamanho, tab, word wrap, ligaduras e minimap, com prévia e confirmação) e tour pelo Canvas, Terminal e Chat.
+---
 
-### Editor e arquivos
+## 🚀 Funcionalidades
 
-- Explorer real, operações de arquivo e busca por nome e por conteúdo (ignora `.git`, `node_modules`, `target`, symlinks e arquivos acima de 2 MiB).
-- Monaco Editor com abas persistidas por workspace e syntax highlighting para JS/TS/JSX, HTML/CSS/JSON/YAML/Markdown, Python, Java, C/C++, C#, Go, Rust, PHP, Ruby, Kotlin, Swift, Dart, SQL, shells, Vue, Svelte, GraphQL e Dockerfile.
-- File watcher nativo (`notify`) com proteção contra sobrescrita silenciosa: se o arquivo mudar fora da IDE enquanto há edição local, o usuário escolhe recarregar ou manter a sua versão.
+<details open>
+<summary><b>🧭 Projetos, workspaces e canvas</b></summary>
+<br/>
+
+- Projetos a partir de uma pasta local, de um clone (local ou via SSH), de uma pasta nova ou de um diretório num host remoto.
+- Vários workspaces e canvases por projeto, com troca sem reiniciar o runtime.
+- Canvas com `@xyflow/react`: nós de **terminal**, **agente**, **notas**, **tarefas**, **texto**, **desenho**, **anexo**, **navegador**, **Git**, **checkpoints**, **tarefa externa** e **orquestração**, com conexões, minimap, zoom, modo desenho e comentários.
+- Sidebar de projetos e worktrees, abas de workspace, command palette (`⌘K`), painel direito contextual e barra de status com host, branch, agentes e conflitos.
+- Onboarding retomável em cinco etapas com aceite de Termos/Privacidade, importação opcional das preferências do VS Code e tour guiado.
+
+</details>
+
+<details>
+<summary><b>📝 Editor, arquivos e linguagens</b></summary>
+<br/>
+
+- Explorer real e busca por **nome** ou **conteúdo** (ignora `.git`, `node_modules`, `target`, symlinks e arquivos acima de 2 MiB).
+- **Monaco Editor** com abas persistidas por workspace e highlighting para JS/TS/JSX, HTML/CSS/JSON/YAML/Markdown, Python, Java, C/C++, C#, Go, Rust, PHP, Ruby, Kotlin, Swift, Dart, SQL, shells, Vue, Svelte, GraphQL e Dockerfile.
+- File watcher nativo com proteção contra sobrescrita: se o arquivo mudar fora da IDE enquanto você edita, você escolhe qual versão manter.
 - Diff visual contra o `HEAD`.
-- **LSP** (local e via SSH) para servidores allowlisted detectados: diagnósticos, completion, hover, definição e renomeação.
-- **DAP** (local e via SSH) para `debugpy` e `netcoredbg`: breakpoints, threads, stack frames, scopes, variáveis e controles de execução.
+- **LSP** local e via SSH: diagnósticos, completion, hover, ir para definição e renomear.
+- **Debug (DAP)** com `debugpy` e `netcoredbg`: breakpoints, threads, stack, scopes e variáveis.
 
-### Terminais e processos
+</details>
 
-- Terminais reais com `portable-pty` + xterm.js, vários por workspace, que continuam vivos ao trocar de modo (Canvas/Chat/Git/SSH).
-- Metadados de terminal persistidos em SQLite, incluindo código de saída; sessões que estavam `running` quando a IDE fechou são marcadas como `interrupted`, sem fingir restauração.
-- Process Manager sem shell intermediário: logs em streaming, PID, estado, reinício, encerramento do grupo de subprocessos (Unix e Windows), detecção de portas anunciadas e health check TCP no loopback.
-- Descoberta de portas TCP em escuta no host e encerramento seguro, que exige PID e assinatura do processo e protege processos do sistema, de outros usuários e da própria IDE.
+<details>
+<summary><b>🖥️ Terminais e processos</b></summary>
+<br/>
 
-### Git, GitHub e checkpoints
+- Terminais reais com `portable-pty` + xterm.js. Eles continuam vivos ao trocar entre Canvas, Chat, Git e SSH.
+- Vários terminais independentes por workspace, com histórico e código de saída persistidos.
+- **Process Manager** sem shell intermediário: logs em streaming, PID, reinício, encerramento da árvore de processos, detecção de portas e health check TCP.
+- Lista de portas em escuta no host com encerramento seguro, que protege processos do sistema, de outros usuários e da própria IDE.
 
-- Status, diff staged/não staged, stage/unstage (inclusive por hunk), commit, histórico recente, branches (`git switch`) e indicação de conflitos com abertura direta no editor.
-- Sincronização remota explícita: `fetch --all --prune`, `pull --ff-only` e `push` para o `origin`, com indicadores de upstream/ahead/behind.
-- **Git Worktrees** reais, com branch própria.
-- **Checkpoints**: snapshots do diretório de trabalho gravados como árvores Git em `refs/cactos/checkpoints/<id>`, sem criar commit, sem mexer no índice nem no histórico do usuário. Restaurar sempre cria antes um checkpoint "antes de restaurar". Conflitos entre branches/worktrees são simulados com `git merge-tree --write-tree` sem alterar nada.
-- GitHub via `gh` oficial: estado de autenticação, repositórios, pull requests e criação confirmada de PR. A IDE não extrai tokens do `gh`.
-- Operações destrutivas como `reset --hard` e `clean` não fazem parte do contrato.
+</details>
 
-### Agentes de IA
+<details>
+<summary><b>🌿 Git, GitHub e checkpoints</b></summary>
+<br/>
 
-- **Adaptadores de execução** headless para três CLIs, seguindo as interfaces oficiais de cada fornecedor:
+- Status, diff staged/não staged, **stage por hunk**, commit (com amend), histórico, branches e resolução de conflitos no editor.
+- Sincronização explícita: `fetch --all --prune`, `pull --ff-only` e `push`, com indicadores ahead/behind.
+- **Worktrees** reais, cada um com sua branch.
+- **Checkpoints**: snapshots do diretório de trabalho guardados em `refs/cactos/checkpoints/*`. Não criam commit nem alteram índice ou histórico. Restaurar sempre cria antes um checkpoint de segurança.
+- Simulação de conflitos entre branches com `git merge-tree`, sem alterar nada.
+- GitHub via CLI oficial `gh`: autenticação, repositórios, pull requests e criação de PR com confirmação.
+- Comandos destrutivos como `reset --hard` e `clean` não existem na IDE.
 
-  | Agente      | Protocolo                               | Observações                                                                                                            |
-  | ----------- | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-  | Codex CLI   | `codex exec --json` (JSONL)             | Sessões, retomada por `external_session_id` e despacho automático de mensagens enfileiradas.                           |
-  | Claude Code | `claude -p --output-format stream-json` | `read-only` com `Read,Glob,Grep`; escrita mediada pelo host via canal `stdio`, com aprovação por chamada e sem `Bash`. |
-  | Gemini CLI  | `gemini -p --output-format stream-json` | Adaptador integrado; validação com prompt real depende de autenticação configurada.                                    |
+</details>
 
-- **Outros agentes** do catálogo (GitHub Copilot CLI, Cursor Agent CLI, Kiro CLI, Antigravity, OpenCode, Grok CLI, Qwen Code, Trae Agent) são detectados e podem ser abertos em terminal; não são orquestrados automaticamente enquanto não houver adaptador testado.
-- Detecção executa apenas `<cli> --version`, sem login automático. Presença do executável não é tratada como autenticação.
-- **Permission Engine** por projeto, com perfis `supervised`, `balanced` e `controlled`: `read-only` é permitido, `workspace-write` exige escopo controlado ou aprovação persistida e `danger-full-access` é rejeitado. A autorização é repetida no Rust antes de iniciar ou retomar qualquer processo; alterar a interface não contorna a política.
-- **Message Bus** e **Context Manager** persistentes: mensagens tipadas com deduplicação e retry limitado, e contexto compartilhado com escopo (`project`, `team`, `task`, `agent`) e proveniência.
-- **Orquestração**: supervisor que propõe um plano (sempre um rascunho validado; comandos sugeridos por IA nunca rodam sozinhos), tarefas com dependências sem ciclos, execução simultânea em worktrees isolados, critérios de conclusão verificados por **evidência** (nunca porque o agente "disse que acabou"), revisão e integração.
-- Workflows locais (DAG) com etapas, papéis, contexto autorizado, permissões, critérios de sucesso, limite de tentativas, pausa manual e cancelamento.
-- Chat com histórico persistido por sessão, seletor de agente e de modelo, anexos de imagem e mensagens de voz.
-- Uso/cota na barra de status: Codex lido dos eventos `token_count` que a própria CLI grava em disco; Claude somente com consentimento explícito.
+<details>
+<summary><b>🤖 Agentes, permissões e orquestração</b></summary>
+<br/>
 
-### MCP Hub
+- Sessões headless de **Codex**, **Claude Code** e **Gemini CLI**, com streaming de eventos, cancelamento e retomada.
+- **Permission Engine** com perfis `supervised`, `balanced` e `controlled`:
+  - `read-only` é permitido;
+  - `workspace-write` exige escopo controlado ou aprovação persistida;
+  - `danger-full-access` é sempre rejeitado.
+- No Claude Code com escrita, cada `Edit`/`Write` fica suspenso até você aprovar; `Bash` nunca é liberado nesse modo.
+- **Message Bus** para enviar mensagens e delegar tarefas entre sessões, e **Context Manager** para contexto compartilhado com proveniência.
+- **Orquestração**: um supervisor propõe um plano (que é só rascunho até você validar), as tarefas rodam em paralelo em worktrees isolados e só são concluídas com evidência verificada. Há etapa de revisão e integração.
+- **Workflows** locais em grafo, com etapas, papéis, critérios de sucesso, limite de tentativas, pausa e cancelamento.
+- Chat com seletor de agente e modelo, anexos de imagem e mensagens de voz.
+- Uso e cota dos agentes na barra de status (Codex lido dos arquivos da própria CLI; Claude só com consentimento).
+
+</details>
+
+<details>
+<summary><b>🔌 MCP Hub</b></summary>
+<br/>
 
 - Registro central de servidores MCP com teste de handshake real (stdio e Streamable HTTP).
-- Importação das configurações do Claude Code (`~/.claude.json`) e do Codex (`~/.codex/config.toml`) com segredos mascarados na prévia, e sincronização de volta somente após confirmação, com backup e restauração.
-- Valores secretos (env/headers) ficam no cofre do sistema operacional; o registro (`mcp-hub.json`) guarda só dados não secretos.
-- Entrega dos MCPs às sessões **sem alterar a configuração global** dos agentes: Claude Code recebe `--mcp-config` (arquivo `0600`) e Codex recebe overrides `-c mcp_servers.*`.
+- Importa configurações do Claude Code e do Codex com segredos mascarados e sincroniza de volta só com confirmação, backup e restauração.
+- Segredos (env e headers) ficam no cofre do sistema operacional.
+- Os servidores são entregues **por sessão**: Claude Code recebe `--mcp-config` e Codex recebe overrides `-c mcp_servers.*`, sem alterar a configuração global de nenhum dos dois.
 
-### Task Hub
+</details>
 
-- Tarefas externas normalizadas em Lista, Kanban e "Minhas tarefas", com ponte explícita para o workflow ativo.
-- GitHub Issues e Projects v2 (via `gh` local/remoto ou OAuth), Trello e Notion via broker OAuth na API; Linear e Jira Cloud como conectores condicionais.
-- Escritas limitadas a comentário e mudança de status, sempre com confirmação. Tokens de provedores são cifrados na API (AES-256-GCM) e nunca chegam ao desktop.
+<details>
+<summary><b>📋 Task Hub</b></summary>
+<br/>
 
-### Remote SSH
+- Tarefas externas em **Lista**, **Kanban** e **Minhas tarefas**, com sincronização opcional a cada 15 minutos.
+- Conectores: **GitHub Issues e Projects v2** (via `gh` ou OAuth), **Trello**, **Notion**, **Linear** e **Jira Cloud** (leitura).
+- Escritas limitadas a comentário e mudança de status, sempre com confirmação.
+- Tokens dos provedores ficam cifrados na API e nunca chegam ao desktop.
 
-- Conexões SSH persistidas apenas como metadados e referência a uma chave/agent existente; senha e chave privada não entram no SQLite.
-- Projetos `ssh://<connection_id>/<caminho>`: arquivos, PTY, Git, `gh`, processos, agentes, LSP e DAP executam no host remoto com `StrictHostKeyChecking`, `BatchMode`, timeouts e argumentos com quoting.
-- Watcher remoto por polling de snapshot e reconexão explícita do terminal.
+</details>
 
-### Ambiente & Ferramentas
+<details>
+<summary><b>🌐 Remote SSH</b></summary>
+<br/>
 
-- Catálogo extensível no Rust que detecta Git, `gh`, containers, Node/npm/pnpm/Yarn/Bun/Deno, Python/pip/uv/Poetry, Java/Maven/Gradle, .NET, C/C++, Go, Rust/Cargo, PHP/Composer, Ruby/Bundler, Dart/Flutter, Kotlin, Swift, shells e CLIs de agentes, localmente ou via SSH.
-- Leitura limitada de manifestos para identificar stacks (React, Next.js, Vue, Angular, Svelte, Astro, NestJS, Tauri, Vite e outros) e sugerir tarefas de build/test/dev como prévias copiáveis. **Nada é instalado ou executado automaticamente.**
+- Conexões salvas apenas como metadados, usando sua chave ou ssh-agent. Senhas e chaves privadas não são armazenadas.
+- Arquivos, terminais, Git, `gh`, processos, agentes, LSP e DAP executam **no servidor remoto**.
+- Verificação estrita de host, timeouts e reconexão explícita do terminal.
 
-### Navegador, voz e mídia
+</details>
 
-- Navegador no canvas com janelas WebView reais e perfis de armazenamento `isolated`, `workspace` ou `global`. Páginas externas nunca recebem acesso ao IPC do app; só `http(s)` é aceito, e `http` apenas para loopback/`.local`.
-- Anexos de imagem e áudio cujo tipo é decidido pela assinatura do arquivo (magic bytes), captura de tela e transcrição apenas com motor local. Os arquivos ficam em disco com permissão `0600` e nada sai da máquina.
+<details>
+<summary><b>🧰 Ambiente, navegador, voz e mídia</b></summary>
+<br/>
 
-### Conta Cactos e atualizações
+- Detecção de runtimes, SDKs e CLIs (Node, Python, Java, .NET, Go, Rust, PHP, Ruby, Flutter, containers e outros), local ou via SSH.
+- Identificação da stack pelos manifestos (React, Next.js, Vue, Angular, Svelte, Astro, NestJS, Tauri, Vite...) com sugestões de comandos que **você** escolhe rodar.
+- **Navegador** no canvas com WebView real e perfis de armazenamento isolado, por workspace ou global. Páginas externas não acessam a ponte interna do app.
+- Anexos de imagem e áudio, captura de tela e transcrição com motor local. Nada é enviado para fora da máquina.
 
-- Login por e-mail/senha ou OAuth Google/GitHub (Authorization Code + PKCE) pelo navegador do sistema, com retorno via callback loopback temporário.
-- Sessão do desktop no cofre nativo (Keychain/Credential Manager/Secret Service) quando disponível; caso contrário, apenas em memória.
-- Updater Tauri oficial, ativo somente em builds assinados. A instalação é bloqueada enquanto houver arquivos não salvos, terminais, processos, agentes, workflows ou sessões SSH ativos.
+</details>
 
----
+<details>
+<summary><b>👤 Conta e atualizações</b></summary>
+<br/>
 
-## Arquitetura
+- Login com e-mail e senha ou Google/GitHub pelo navegador do sistema.
+- Sessão guardada no Keychain, Credential Manager ou Secret Service quando disponível.
+- Atualizações pelo updater oficial do Tauri, com assinatura verificada, canais **Alpha** e **Stable** e bloqueio enquanto houver trabalho em andamento (arquivos não salvos, terminais, agentes ou SSH ativos).
 
-```text
-Landing web / console administrativo
-  ├── apps/web: Vite + React, sessão Cactos e downloads autorizados
-  └── services/api: node:http, SQLite ou PostgreSQL, cookies de sessão, rate limit e métricas sanitizadas
-
-Desktop React UI (apps/desktop/src)
-  ├── Zustand: estado efêmero de navegação e seleção
-  ├── TanStack Query: sincronização de dados do backend
-  ├── @xyflow/react: canvas espacial e conexões
-  └── Tauri invoke: fronteira tipada com o Rust (respostas validadas com Zod)
-
-Contratos compartilhados
-  └── @cactos-ide/shared-types: modelos TypeScript e schemas Zod
-
-Runtime Rust/Tauri (apps/desktop/src-tauri)
-  ├── commands: API mínima exposta ao frontend
-  ├── storage: SQLite via SQLx, migrations, WAL e transações
-  ├── projects/workspaces, permissions, audit
-  ├── terminals, processes, git, github, ssh, lsp, dap
-  ├── agents, messaging, context, workflows, orquestração (orch_*)
-  ├── mcp_hub / mcp_inject, checkpoints, browser, media
-  └── updater: plugin oficial condicional + `update_safety`
-
-Integrações externas
-  ├── GitHub: via `gh`, sem captura de tokens
-  ├── Task Hub: GitHub local; Trello/Notion/Linear/Jira via broker OAuth da API
-  └── Agentes: adaptadores somente onde o protocolo headless foi comprovado
-```
-
-### Fronteiras principais
-
-- **O frontend não executa comandos do sistema operacional.** Arquivos, banco, processos e credenciais passam por comandos e eventos Tauri implementados em Rust (ADR-002).
-- **Caminhos são validados no backend.** A API de arquivos recebe `project_path` e `relative_path`, canonicaliza os dois e recusa qualquer coisa fora da raiz do projeto.
-- **Processos sem shell.** Git, `gh`, processos de projeto e agentes usam `std::process::Command` com argumentos estruturados e timeouts; nada passa por `sh -c` ou `cmd /C`.
-- **Contratos verificados.** Respostas do runtime são validadas com schemas Zod; falhas de formato viram erro de contrato e não entram no estado da UI.
-- **Persistência honesta.** IDs estáveis, timestamps UTC, foreign keys. Na inicialização, terminais, processos, sessões e runs que estavam `running` viram `interrupted`.
-
-O banco local fica no diretório de dados da aplicação Tauri (identificador `dev.workflowide.desktop`). As migrations estão em [`apps/desktop/src-tauri/migrations`](apps/desktop/src-tauri/migrations) e são aplicadas na inicialização.
-
-Detalhes em [`docs/architecture/ARCHITECTURE.md`](docs/architecture/ARCHITECTURE.md) e decisões em [`docs/architecture/DECISIONS.md`](docs/architecture/DECISIONS.md).
+</details>
 
 ---
 
-## Stack
+## 🤖 Agentes suportados
 
-| Camada            | Tecnologias                                                                                                                                         |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Desktop (UI)      | React 19, TypeScript 5.9 (strict), Vite 7, Tailwind CSS 4, Zustand, TanStack Query, `@xyflow/react`, Monaco Editor, xterm.js, Radix UI, Zod         |
-| Desktop (runtime) | Rust (edição 2021, MSRV 1.85), Tauri 2, Tokio, SQLx + SQLite (WAL), `portable-pty`, `notify`, `keyring`, plugins Tauri dialog/process/shell/updater |
-| Landing + admin   | React 19, Vite 7, Tailwind CSS 4, Framer Motion, GSAP, Radix UI                                                                                     |
-| API               | Node.js ≥ 24 com `node:http` puro, SQLite (padrão) ou PostgreSQL (`pg`), testes com `node --test` e PGlite                                          |
-| Ferramentas       | pnpm 10.28, Prettier, ESLint 9, Vitest 3 + Testing Library, `cargo fmt`/`clippy`, GitHub Actions                                                    |
+| Agente                                                  | Detecção | Sessões no Chat/Canvas | Orquestração | Protocolo                               |
+| ------------------------------------------------------- | :------: | :--------------------: | :----------: | --------------------------------------- |
+| **Codex CLI**                                           |    ✅    |           ✅           |      ✅      | `codex exec --json`                     |
+| **Claude Code**                                         |    ✅    |           ✅           |      ✅      | `claude -p --output-format stream-json` |
+| **Gemini CLI**                                          |    ✅    |           ✅           |      ✅      | `gemini -p --output-format stream-json` |
+| GitHub Copilot CLI, Cursor Agent, Kiro CLI, Antigravity |    ✅    |  Terminal interativo   |      —       | —                                       |
+| OpenCode, Grok CLI, Qwen Code, Trae Agent               |    ✅    |  Terminal interativo   |      —       | —                                       |
 
----
-
-## Estrutura do repositório
-
-```text
-.
-├── apps/
-│   ├── desktop/                 # A IDE
-│   │   ├── src/                 # Frontend React
-│   │   │   ├── components/      # canvas, chat, terminal, right-panel, settings, orchestrator, layout...
-│   │   │   ├── lib/             # clientes do runtime, utilitários e lógica testável
-│   │   │   ├── startup/         # splash, onboarding, personalização e home
-│   │   │   ├── stores/          # stores Zustand
-│   │   │   └── styles/
-│   │   ├── src-tauri/           # Runtime Rust
-│   │   │   ├── src/             # lib.rs (comandos principais) + módulos (orch_*, mcp_*, checkpoints, media...)
-│   │   │   ├── migrations/      # migrations SQLite (0001_initial ... 0022_orchestration)
-│   │   │   ├── capabilities/    # permissões Tauri por janela
-│   │   │   └── tauri.conf.json
-│   │   └── .env.example
-│   └── web/                     # Landing page e console administrativo (/admin)
-├── services/
-│   └── api/                     # API Node.js (src/, migrations/, scripts/, Procfile, app.json)
-├── packages/
-│   └── shared-types/            # Tipos e schemas Zod compartilhados
-├── scripts/                     # dev, ambiente e release (Node, multiplataforma)
-├── docs/                        # arquitetura, desenvolvimento, funcionalidades, integrações, deploy, segurança
-├── reports/                     # auditorias e evidências de QA
-├── .github/workflows/           # ci.yml e release.yml
-├── rust-toolchain.toml
-└── pnpm-workspace.yaml
-```
-
-Mapa completo de responsabilidades em [`docs/architecture/MONOREPO_STRUCTURE.md`](docs/architecture/MONOREPO_STRUCTURE.md).
+A Cactos usa os CLIs oficiais que você já tem instalados e autenticados. Ela não faz login por você, não lê tokens de outros aplicativos e não trata "executável encontrado" como "conta autenticada".
 
 ---
 
-## Pré-requisitos
+## 📦 Instalação
 
-**Todos os sistemas**
+> [!IMPORTANT]
+> A Cactos IDE está em **pré-lançamento**. Ainda não há release pública assinada.
 
-- Node.js **24** ou superior (exigido pela API e usado no CI).
-- pnpm **10.28** (`corepack enable` usa a versão fixada em `packageManager`).
-- Rust stable via `rustup`, com `rustfmt` e `clippy` (o `rust-toolchain.toml` cuida disso). MSRV: 1.85.
+Quando publicadas, as versões ficarão disponíveis em dois canais:
+
+| Canal      | Versões         | Para quem                        |
+| ---------- | --------------- | -------------------------------- |
+| **Alpha**  | `x.y.z-alpha.N` | Quem quer testar novidades antes |
+| **Stable** | `x.y.z`         | Uso no dia a dia                 |
+
+Cada release terá instaladores para:
+
+| Sistema | Arquitetura                   | Formato           |
+| ------- | ----------------------------- | ----------------- |
+| macOS   | Apple Silicon (arm64) e Intel | `.dmg`            |
+| Windows | x64                           | Instalador NSIS   |
+| Linux   | x64                           | AppImage e `.deb` |
+
+Os downloads serão feitos pela landing page, com login na conta Cactos. Os binários serão publicados num repositório público separado, que guarda só os instaladores; o código-fonte continua privado. Enquanto isso, rode a partir do código seguindo a seção abaixo.
+
+---
+
+## 💻 Desenvolvimento
+
+### Pré-requisitos
+
+| Ferramenta | Versão                                        |
+| ---------- | --------------------------------------------- |
+| Node.js    | 24 ou superior                                |
+| pnpm       | 10.28 (`corepack enable`)                     |
+| Rust       | stable, mínimo 1.85, com `rustfmt` e `clippy` |
+
+<details>
+<summary><b>Dependências nativas por sistema</b></summary>
+<br/>
 
 **macOS**
 
-- Xcode ou Xcode Command Line Tools (`xcode-select --install`).
+```bash
+xcode-select --install
+```
 
-**Linux** (Debian/Ubuntu)
+**Linux (Debian/Ubuntu)**
 
 ```bash
 sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libdbus-1-dev patchelf
 ```
 
-**Windows**
+**Windows**: Microsoft C++ Build Tools e WebView2, conforme os [pré-requisitos do Tauri 2](https://v2.tauri.app/start/prerequisites/).
 
-- Pré-requisitos do Tauri 2 para Windows (Microsoft C++ Build Tools e WebView2).
+</details>
 
-**Opcionais** (a IDE detecta o que estiver instalado): `git`, GitHub CLI (`gh`), Codex CLI, Claude Code, Gemini CLI, servidores LSP, `debugpy`/`netcoredbg` e PostgreSQL local.
+Opcionais, detectados automaticamente: `git`, GitHub CLI (`gh`), Codex CLI, Claude Code, Gemini CLI, servidores LSP, `debugpy`/`netcoredbg` e PostgreSQL.
 
----
-
-## Primeiros passos
-
-### 1. Instalar e preparar o ambiente
+### Início rápido
 
 ```bash
+# 1. Dependências e arquivos de ambiente
 pnpm install
-pnpm env:init    # cria apps/desktop/.env.local, apps/web/.env.local e services/api/.env (só o que falta)
-pnpm env:check   # valida a configuração offline, sem imprimir segredos
+pnpm env:init     # cria os .env que faltam, sem sobrescrever nada
+pnpm env:check    # valida a configuração sem imprimir segredos
+
+# 2. API local (terminal 1)
+pnpm dev:api:sqlite
+
+# 3. IDE desktop (terminal 2)
+pnpm dev:desktop:local
 ```
 
-O `env:init` nunca sobrescreve arquivos existentes e gera chaves de criptografia locais aleatórias.
-
-### 2. Subir a API local
-
-```bash
-pnpm dev:api:sqlite      # API em http://127.0.0.1:8787, banco em services/api/data/
-# ou
-pnpm dev:api:postgres    # exige DATABASE_URL apontando para um Postgres LOCAL
-```
-
-Para ter um usuário sem configurar e-mail, defina em `services/api/.env`:
+Para entrar sem configurar e-mail, crie um admin local em `services/api/.env` e reinicie a API:
 
 ```dotenv
 CACTOS_BOOTSTRAP_ADMIN_EMAIL=admin@exemplo.local
 CACTOS_BOOTSTRAP_ADMIN_PASSWORD=uma-senha-com-8-ou-mais
 ```
 
-e reinicie a API. O admin nasce verificado e a senha nunca é redefinida em reinícios.
+### Modos de execução
 
-### 3. Abrir a IDE ou a landing
+| Comando                                         | O que abre                                                              |
+| ----------------------------------------------- | ----------------------------------------------------------------------- |
+| `pnpm dev:desktop:local`                        | Janela Tauri ligada à API local                                         |
+| `pnpm dev:desktop:staging`                      | Janela Tauri ligada à API de staging                                    |
+| `pnpm dev:web:local`                            | Landing em `localhost:5173` e console admin em `/admin`                 |
+| `pnpm dev:web:staging`                          | Landing/admin ligados ao staging                                        |
+| `pnpm dev:api:sqlite` / `dev:api:postgres`      | API com SQLite ou PostgreSQL local                                      |
+| `pnpm dev`                                      | Só o frontend no navegador, para trabalho visual (sem comandos nativos) |
+| `pnpm --filter @cactos-ide/desktop tauri build` | Bundle nativo local (sem assinatura e sem publicação)                   |
 
-Em outro terminal:
+| Serviço        | Porta                     |
+| -------------- | ------------------------- |
+| Desktop (Vite) | `1420`                    |
+| Landing/admin  | `5173` (ou `5174`/`5175`) |
+| API            | `8787`                    |
 
-```bash
-pnpm dev:desktop:local   # janela Tauri apontando para a API local
-pnpm dev:web:local       # landing em http://localhost:5173 e admin em /admin
+<details>
+<summary><b>Todos os scripts da raiz</b></summary>
+<br/>
+
+| Script                                             | Descrição                                           |
+| -------------------------------------------------- | --------------------------------------------------- |
+| `dev`                                              | Frontend desktop no navegador                       |
+| `dev:desktop:local` · `dev:desktop:staging`        | Desktop Tauri com API local ou staging              |
+| `dev:web:local` · `dev:web:staging`                | Landing/admin com API local ou staging              |
+| `dev:api:sqlite` · `dev:api:postgres`              | API com SQLite ou PostgreSQL local                  |
+| `env:init` · `env:check` · `env:test`              | Criar, validar e testar a configuração de ambiente  |
+| `build`                                            | Build do frontend desktop                           |
+| `web:build`                                        | Build da landing/admin                              |
+| `test` · `lint`                                    | Testes Vitest e ESLint do desktop                   |
+| `api:check` · `api:test`                           | Checagem e testes da API                            |
+| `format`                                           | Prettier em todo o repositório                      |
+| `release:check`                                    | `api:check` + `api:test`                            |
+| `release:version:check`                            | Confere se a versão é a mesma em npm, Cargo e Tauri |
+| `release:config:test` · `release:stage:test`       | Testes da configuração e do stage de release        |
+| `release:tauri-config`                             | Gera a configuração Tauri de release                |
+| `release:metadata` · `release:metadata:merge`      | Checksums e metadados dos artefatos                 |
+| `release:manifest:check` · `release:updater:check` | Validação dos manifestos de download e updater      |
+
+</details>
+
+---
+
+## 🔧 Configuração
+
+> [!WARNING]
+> Variáveis `VITE_*` são **públicas** e vão dentro do app entregue. Nunca coloque nelas secrets, senhas, chaves ou `DATABASE_URL`. O `pnpm env:check` falha se encontrar algo assim.
+
+| Variável                                                                 | Onde                       | Para quê                                                  |
+| ------------------------------------------------------------------------ | -------------------------- | --------------------------------------------------------- |
+| `VITE_CACTOS_API_URL`                                                    | `apps/desktop`, `apps/web` | Endereço da API. Sem ela o login fica desativado          |
+| `VITE_REQUIRE_CACTOS_AUTH`                                               | `apps/desktop`             | Exige login no modo dev. Bundles compilados sempre exigem |
+| `CACTOS_API_PORT`                                                        | `services/api`             | Porta da API (padrão `8787`)                              |
+| `DATABASE_URL`                                                           | `services/api`             | Usa PostgreSQL no lugar do SQLite (**secreta**)           |
+| `CACTOS_BOOTSTRAP_ADMIN_EMAIL` / `_PASSWORD`                             | `services/api`             | Administrador inicial                                     |
+| `CACTOS_TASKHUB_TOKEN_KEY`                                               | `services/api`             | Cifra os tokens do Task Hub (**secreta**)                 |
+| `CACTOS_{GOOGLE,GITHUB,TRELLO,NOTION,...}_CLIENT_ID/SECRET/REDIRECT_URI` | `services/api`             | OAuth. Sem elas a API responde `oauth_not_configured`     |
+| `CACTOS_PUBLIC_RELEASE_REPO`                                             | `services/api`             | Repositório público de binários para downloads e updater  |
+
+Inventário completo, callbacks OAuth, e-mail e solução de problemas: [`docs/development/ENVIRONMENT_SETUP.md`](docs/development/ENVIRONMENT_SETUP.md).
+
+---
+
+## 🧱 Arquitetura
+
+```mermaid
+flowchart LR
+    subgraph Desktop["apps/desktop · Tauri 2"]
+        UI["Frontend React<br/>Zustand · TanStack Query<br/>xyflow · Monaco · xterm.js"]
+        RT["Runtime Rust<br/>comandos Tauri · SQLx<br/>PTY · Git · agentes · SSH"]
+        UI -- "invoke tipado<br/>validado com Zod" --> RT
+    end
+
+    RT --> DB[("SQLite local<br/>WAL")]
+    RT --> FS["Projeto<br/>local ou ssh://"]
+    RT --> CLI["CLIs de agentes<br/>Codex · Claude · Gemini"]
+    RT --> GIT["git · gh"]
+
+    subgraph Nuvem["Serviços Cactos"]
+        WEB["apps/web<br/>landing + /admin"]
+        API["services/api<br/>Node.js"]
+        API --> APIDB[("SQLite ou<br/>PostgreSQL")]
+        WEB --> API
+    end
+
+    UI -- "conta · Task Hub<br/>(sem código nem prompts)" --> API
+    API --> OAUTH["Google · GitHub · Trello<br/>Notion · Linear · Jira"]
 ```
 
-As variantes `dev:desktop:staging` e `dev:web:staging` apontam para a API de staging. O valor injetado por esses scripts tem prioridade sobre o `.env.local`, então não é preciso editar arquivos para alternar.
+**Princípios de projeto**
 
-### Outros modos
+- 🔐 **O frontend não executa nada no sistema.** Arquivos, processos, banco e credenciais passam por comandos Rust ([ADR-002](docs/architecture/DECISIONS.md)).
+- 📁 **Caminhos validados no backend**: tudo é canonicalizado e recusado se sair da raiz do projeto.
+- 🚫 **Sem shell**: Git, `gh`, processos e agentes rodam com argumentos estruturados e timeout, nunca via `sh -c`.
+- 📐 **Contratos verificados**: respostas do runtime passam por schemas Zod antes de entrar na UI.
+- 🧾 **Estado honesto**: o que estava rodando quando a IDE fechou aparece como `interrupted`, sem fingir restauração.
+- 🧩 **Workspace ≠ Workflow ≠ Session**: ambiente visual, plano executável e execução viva são entidades separadas.
 
-| Comando                                       | O que faz                                                                                               |
-| --------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `pnpm dev`                                    | Só o frontend desktop no navegador (porta 1420). Útil para trabalho visual; não executa comandos Tauri. |
-| `pnpm --filter @cactos-ide/desktop tauri dev` | Janela Tauri usando as variáveis do `.env.local`.                                                       |
-| `pnpm --filter @cactos-ide/web dev`           | Landing/admin isolada.                                                                                  |
-
-### Portas de desenvolvimento
-
-| Serviço              | Porta                       |
-| -------------------- | --------------------------- |
-| Desktop (Vite/Tauri) | 1420                        |
-| Landing/admin (Vite) | 5173 (5174/5175 se ocupada) |
-| API                  | 8787 (`CACTOS_API_PORT`)    |
+Mais detalhes em [`docs/architecture/ARCHITECTURE.md`](docs/architecture/ARCHITECTURE.md).
 
 ---
 
-## Scripts disponíveis
+## 🧪 Stack
 
-Executados na raiz do monorepo:
+| Camada                | Tecnologias                                                                                                    |
+| --------------------- | -------------------------------------------------------------------------------------------------------------- |
+| **Desktop · UI**      | React 19, TypeScript 5.9, Vite 7, Tailwind CSS 4, Zustand, TanStack Query, React Flow, Monaco, xterm.js, Radix |
+| **Desktop · runtime** | Rust, Tauri 2, Tokio, SQLx + SQLite, portable-pty, notify, keyring                                             |
+| **Landing · admin**   | React 19, Vite 7, Tailwind CSS 4, Framer Motion, GSAP                                                          |
+| **API**               | Node.js 24 (`node:http`), SQLite ou PostgreSQL                                                                 |
+| **Qualidade**         | Vitest, Testing Library, ESLint, Prettier, `node --test`, PGlite, `cargo test`, Clippy                         |
+| **CI/CD**             | GitHub Actions, bundles Tauri por plataforma, updater assinado                                                 |
 
-| Script                        | Descrição                                                                      |
-| ----------------------------- | ------------------------------------------------------------------------------ |
-| `pnpm dev`                    | Frontend desktop no navegador (Vite).                                          |
-| `pnpm dev:desktop:local`      | Desktop Tauri + API local.                                                     |
-| `pnpm dev:desktop:staging`    | Desktop Tauri + API de staging.                                                |
-| `pnpm dev:web:local`          | Landing/admin + API local.                                                     |
-| `pnpm dev:web:staging`        | Landing/admin + API de staging.                                                |
-| `pnpm dev:api:sqlite`         | API com SQLite.                                                                |
-| `pnpm dev:api:postgres`       | API com PostgreSQL local (recusa bancos remotos).                              |
-| `pnpm env:init`               | Cria os arquivos de ambiente que faltam.                                       |
-| `pnpm env:check`              | Valida a configuração (`--target desktop\|web\|api`, `--mode local\|staging`). |
-| `pnpm env:test`               | Testes dos scripts de ambiente.                                                |
-| `pnpm build`                  | Build do frontend desktop (`tsc -b && vite build`).                            |
-| `pnpm web:build`              | Build da landing/admin.                                                        |
-| `pnpm test`                   | Testes Vitest do desktop.                                                      |
-| `pnpm lint`                   | ESLint do desktop (zero warnings).                                             |
-| `pnpm api:check`              | Checagem de sintaxe dos módulos da API.                                        |
-| `pnpm api:test`               | Testes da API (SQLite + PostgreSQL via PGlite).                                |
-| `pnpm format`                 | Prettier em todo o repositório.                                                |
-| `pnpm release:check`          | `api:check` + `api:test`.                                                      |
-| `pnpm release:config:test`    | Testes do gerador de configuração Tauri de release.                            |
-| `pnpm release:tauri-config`   | Gera a configuração Tauri de release.                                          |
-| `pnpm release:metadata`       | Gera checksums e metadados de artefatos.                                       |
-| `pnpm release:metadata:merge` | Junta metadados de várias plataformas.                                         |
-| `pnpm release:manifest:check` | Valida o manifesto de releases.                                                |
-| `pnpm release:updater:check`  | Valida o manifesto do updater.                                                 |
+---
 
-Build nativo local (não assina nem publica):
+## 📁 Estrutura do projeto
 
-```bash
-pnpm --filter @cactos-ide/desktop tauri build
+```text
+cactos-ide/
+├── apps/
+│   ├── desktop/                 # 🖥️ A IDE
+│   │   ├── src/                 #    Frontend React
+│   │   │   ├── components/      #    canvas, chat, terminal, git, settings, orchestrator...
+│   │   │   ├── lib/             #    clientes do runtime e lógica testável
+│   │   │   ├── startup/         #    splash, onboarding e tela inicial
+│   │   │   └── stores/          #    estado global (Zustand)
+│   │   └── src-tauri/           #    Runtime Rust
+│   │       ├── src/             #    comandos, agentes, orquestração, MCP, checkpoints, mídia
+│   │       ├── migrations/      #    migrations do SQLite local
+│   │       └── tauri.conf.json
+│   └── web/                     # 🌐 Landing page e console administrativo
+├── services/
+│   └── api/                     # ☁️ API de identidade, downloads, admin e Task Hub
+├── packages/
+│   └── shared-types/            # 📐 Tipos e schemas Zod compartilhados
+├── scripts/                     # 🔧 Ambiente, dev e release
+├── docs/                        # 📚 Documentação técnica
+├── reports/                     # 🧾 Auditorias e evidências de QA
+└── .github/workflows/           # ⚙️ CI e release
 ```
 
 ---
 
-## Variáveis de ambiente
-
-> **Variáveis `VITE_*` são públicas**: entram no código entregue ao usuário. Nunca coloque nelas client secrets, `DATABASE_URL`, senhas ou chaves. O `pnpm env:check` falha se encontrar algo assim.
-
-As essenciais:
-
-| Variável                                                            | Onde                       | Para quê                                                               |
-| ------------------------------------------------------------------- | -------------------------- | ---------------------------------------------------------------------- |
-| `VITE_CACTOS_API_URL`                                               | `apps/desktop`, `apps/web` | Origem da API. Sem ela, o login fica desativado.                       |
-| `VITE_REQUIRE_CACTOS_AUTH`                                          | `apps/desktop`             | `true` exige login no servidor Vite. Bundles compilados sempre exigem. |
-| `CACTOS_API_PORT`                                                   | `services/api`             | Porta da API (padrão 8787).                                            |
-| `DATABASE_URL`                                                      | `services/api`             | Usa PostgreSQL em vez de SQLite. **Secreta.**                          |
-| `CACTOS_BOOTSTRAP_ADMIN_EMAIL` / `CACTOS_BOOTSTRAP_ADMIN_PASSWORD`  | `services/api`             | Cria o administrador inicial.                                          |
-| `CACTOS_TASKHUB_TOKEN_KEY`                                          | `services/api`             | Chave (32 bytes) que cifra tokens do Task Hub. **Secreta.**            |
-| `CACTOS_{GOOGLE,GITHUB,...}_{CLIENT_ID,CLIENT_SECRET,REDIRECT_URI}` | `services/api`             | Credenciais OAuth. Sem elas a API responde `oauth_not_configured`.     |
-
-O inventário completo, os callbacks OAuth, a configuração de e-mail (Resend ou webhook) e uma tabela de solução de problemas estão em [`docs/development/ENVIRONMENT_SETUP.md`](docs/development/ENVIRONMENT_SETUP.md). Os modelos ficam em `apps/desktop/.env.example`, `apps/web/.env.example` e `services/api/.env.example`.
-
----
-
-## Testes e qualidade
+## ✅ Testes
 
 ```bash
-# Frontend desktop
-pnpm test
-pnpm lint
-pnpm build
+pnpm test && pnpm lint          # desktop: Vitest + ESLint
+pnpm web:build                  # landing/admin
+pnpm api:check && pnpm api:test # API: SQLite e PostgreSQL (PGlite)
+pnpm env:test                   # scripts de ambiente
+pnpm release:config:test        # configuração de release
+pnpm release:stage:test         # stage de GitHub Releases
+```
 
-# Landing e API
-pnpm web:build
-pnpm api:check
-pnpm api:test
+Runtime Rust (rode `pnpm build` antes, porque o Tauri embute os assets):
 
-# Scripts de ambiente e release
-pnpm env:test
-pnpm release:config:test
-
-# Runtime Rust (em apps/desktop/src-tauri; requer o build do frontend antes)
+```bash
 cd apps/desktop/src-tauri
 cargo fmt --check
-cargo check
-cargo test
 cargo clippy --all-targets --all-features -- -D warnings
+cargo test
 ```
 
-A suíte Vitest do desktop roda em jsdom e consome bastante memória. Em máquinas com pouca RAM, prefira rodar só os arquivos relacionados à mudança (`pnpm --filter @cactos-ide/desktop exec vitest run <arquivo>`) e limitar workers.
+> [!TIP]
+> A suíte Vitest do desktop usa jsdom e consome bastante memória. No dia a dia, rode só os arquivos ligados à sua mudança: `pnpm --filter @cactos-ide/desktop exec vitest run <arquivo>`.
 
 ---
 
-## Build, CI e releases
+## 🔄 CI e releases
 
-### CI (`.github/workflows/ci.yml`)
+**CI** (`.github/workflows/ci.yml`), em todo push para `main` e em pull requests:
 
-Roda em push para `main` e em pull requests:
+| Job             | O que valida                                                        |
+| --------------- | ------------------------------------------------------------------- |
+| `frontend`      | Lint, testes e build do desktop                                     |
+| `web-api`       | Build da landing, checagem e testes da API, testes de release       |
+| `rust`          | `fmt`, `check`, `test` e `clippy` do runtime                        |
+| `tauri-bundles` | Testes Rust e bundles de QA para macOS (arm64/x64), Windows e Linux |
 
-| Job             | O que faz                                                                                        |
-| --------------- | ------------------------------------------------------------------------------------------------ |
-| `frontend`      | Lint, testes e build do desktop.                                                                 |
-| `web-api`       | Build da landing, `api:check`, `api:test` e `release:config:test`.                               |
-| `rust`          | `cargo fmt --check`, `check`, `test` e `clippy -D warnings` no Linux.                            |
-| `tauri-bundles` | Testes Rust e bundles por plataforma, com checksums e metadados publicados como artefatos de CI. |
+**Release** (`.github/workflows/release.yml`) é um workflow **manual** que recebe a tag SemVer exata, confere a versão em todos os manifestos, compila e assina nos quatro runners e monta um pacote `release-stage` com instaladores, pacotes do updater, `latest.json` e checksums. Ele **não publica nada**: a publicação no repositório de binários é um passo separado e exige aprovação do mantenedor.
 
-Matriz de bundles:
-
-| Plataforma | Arquitetura | Formatos         |
-| ---------- | ----------- | ---------------- |
-| macOS      | arm64, x64  | `.app`, `.dmg`   |
-| Windows    | x64         | NSIS             |
-| Linux      | x64         | AppImage, `.deb` |
-
-Os artefatos de CI são builds de QA ligados à API de staging.
-
-### Release assinada (`.github/workflows/release.yml`)
-
-Workflow **manual** (`workflow_dispatch`) que compila artefatos assinados por plataforma. Ele **não** cria release pública, não faz deploy e não atualiza o endpoint do updater. Exige os secrets Apple (Developer ID e notarização) para macOS e valida `codesign`, Gatekeeper e stapling; a assinatura Authenticode no Windows é opcional até um certificado ser provisionado. A chave privada do updater fica apenas nos secrets do CI.
-
-Detalhes em [`docs/deployment/RELEASES.md`](docs/deployment/RELEASES.md). O deploy da API de staging no Heroku é manual e está descrito em [`docs/deployment/HEROKU.md`](docs/deployment/HEROKU.md).
+Guia completo: [`docs/release/GITHUB_RELEASES_SETUP.md`](docs/release/GITHUB_RELEASES_SETUP.md).
 
 ---
 
-## Segurança e privacidade
+## 🔒 Segurança e privacidade
 
-- **Nada de conteúdo de trabalho sai da máquina.** A API nunca recebe código, prompts, chats, comandos, saída de terminal, tokens ou chaves SSH.
-- **Telemetria opt-in.** No desktop, eventos de adoção (`app.first_open`, `usage.active`, `onboarding.completed`) só são enviados após consentimento explícito. Na API, eventos passam por allowlist e metadados sanitizados.
-- **Segredos fora do frontend.** Tokens de provedores ficam cifrados na API; segredos do MCP Hub e a sessão do desktop vão para o cofre do sistema operacional; chaves SSH nunca entram no SQLite.
-- **Agentes sob política.** Nenhum agente recebe flags de bypass de sandbox ou de aprovação. Escritas passam pelo Permission Engine e geram registros em `approvals` e `audit_events`.
-- **Ações explícitas.** Pull, push, troca de branch, PRs, sincronização de tarefas externas e restauração de checkpoints só acontecem por ação do usuário. Operações da UI que alteram estado são auditadas sem registrar conteúdo sensível.
-- **API endurecida.** Senhas com `scrypt`, cookies `HttpOnly`, verificação de e-mail, tokens de uso único armazenados como hash, rate limit global e de login, OAuth com PKCE e estado anti-CSRF, MFA (TOTP) obrigatório para administradores em produção.
-- **Navegador isolado.** Janelas do navegador do canvas não têm acesso ao IPC do app.
+| O que                  | Como                                                                                                   |
+| ---------------------- | ------------------------------------------------------------------------------------------------------ |
+| **Seu código**         | Fica na sua máquina. A API nunca recebe código, prompts, chats, comandos, saída de terminal ou chaves. |
+| **Telemetria**         | Desligada por padrão. Só eventos agregados e de uma lista fechada, após consentimento.                 |
+| **Segredos**           | Cofre do sistema operacional no desktop; tokens de provedores cifrados (AES-256-GCM) na API.           |
+| **Agentes**            | Nunca recebem flags de bypass. Escritas passam pelo Permission Engine e ficam auditadas.               |
+| **Ações sensíveis**    | Push, pull, troca de branch, PR, restauração e sync externo só por ação explícita.                     |
+| **Conta**              | `scrypt`, cookies `HttpOnly`, verificação de e-mail, OAuth com PKCE, rate limit e MFA para admins.     |
+| **Navegador embutido** | Páginas externas não acessam a ponte interna do app.                                                   |
 
-Política de divulgação de vulnerabilidades em [`SECURITY.md`](SECURITY.md). Detalhes da API em [`docs/security/WEB_BACKEND.md`](docs/security/WEB_BACKEND.md).
-
----
-
-## Estado do projeto e limitações
-
-O projeto só considera uma capacidade concluída quando há implementação no código **e** validação reproduzível. O que depende de credenciais, serviços externos ou ambientes que ainda não foram exercitados fica registrado como pendente.
-
-Pendências importantes hoje:
-
-- Release pública, assinatura/notarização macOS, Authenticode Windows e o updater assinado ainda não foram validados ponta a ponta.
-- A validação ponta a ponta em Windows e Linux ainda depende dos runners e ambientes do mantenedor.
-- OAuth externo (Google, GitHub, Trello, Notion, Linear, Jira) depende de clientes e redirects reais configurados.
-- LSP e DAP precisam de validação com servidores reais instalados; Delve (TCP) e CodeLLDB ainda não são iniciados.
-- Gemini CLI depende de autenticação configurada para validação com prompt real.
-- Processos e PTYs não são restaurados após reiniciar a IDE; ficam como `interrupted`.
-- O canal beta e o download automático de atualizações estão desativados por decisão explícita.
-- Transcrição de voz depende da API de reconhecimento do WebView/sistema ou de um motor local configurado.
-
-Onde acompanhar:
-
-- [`docs/features/PROGRESS.md`](docs/features/PROGRESS.md): o que está implementado, o que falta validar e o registro recente.
-- [`docs/features/KNOWN_ISSUES.md`](docs/features/KNOWN_ISSUES.md): problemas conhecidos.
-- [`docs/development/NEXT_STEPS.md`](docs/development/NEXT_STEPS.md): próximos passos.
-- [`docs/features/MASTER_PLAN.md`](docs/features/MASTER_PLAN.md): sequência de entrega.
-- [`reports/audits/AUDIT_2026-10-24.md`](reports/audits/AUDIT_2026-10-24.md): auditoria de escopo.
-- [`CHANGELOG.md`](CHANGELOG.md): histórico de mudanças.
+Encontrou uma vulnerabilidade? Siga a [política de segurança](SECURITY.md) e reporte em privado.
 
 ---
 
-## Documentação
+## 📍 Roadmap
 
-| Área            | Documentos                                                                                                                                                                                                                                         |
-| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Arquitetura     | [`ARCHITECTURE.md`](docs/architecture/ARCHITECTURE.md), [`DECISIONS.md`](docs/architecture/DECISIONS.md), [`MONOREPO_STRUCTURE.md`](docs/architecture/MONOREPO_STRUCTURE.md)                                                                       |
-| Desenvolvimento | [`SETUP.md`](docs/development/SETUP.md), [`ENVIRONMENT_SETUP.md`](docs/development/ENVIRONMENT_SETUP.md), [`ENVIRONMENT.md`](docs/development/ENVIRONMENT.md) (Ambiente & Ferramentas, LSP/DAP), [`NEXT_STEPS.md`](docs/development/NEXT_STEPS.md) |
-| Funcionalidades | [`PROGRESS.md`](docs/features/PROGRESS.md), [`MASTER_PLAN.md`](docs/features/MASTER_PLAN.md), [`KNOWN_ISSUES.md`](docs/features/KNOWN_ISSUES.md)                                                                                                   |
-| Integrações     | [`TASK_HUB.md`](docs/integrations/TASK_HUB.md)                                                                                                                                                                                                     |
-| Deploy          | [`RELEASES.md`](docs/deployment/RELEASES.md), [`HEROKU.md`](docs/deployment/HEROKU.md)                                                                                                                                                             |
-| Segurança       | [`WEB_BACKEND.md`](docs/security/WEB_BACKEND.md), [`SECURITY.md`](SECURITY.md)                                                                                                                                                                     |
-| Relatórios      | [`reports/`](reports) (auditorias, QA, staging e OAuth)                                                                                                                                                                                            |
+**Pronto no código**
+
+- [x] Shell Tauri 2, persistência SQLite e restauração de workspaces
+- [x] Canvas espacial com nós, conexões e layout persistido
+- [x] Explorer, Monaco, busca, diff e proteção contra sobrescrita
+- [x] Terminais PTY e Process Manager
+- [x] Git, worktrees, checkpoints e GitHub via `gh`
+- [x] Adaptadores Codex, Claude Code e Gemini CLI
+- [x] Permission Engine, Message Bus e Context Manager
+- [x] Orquestração com supervisor, worktrees e critérios por evidência
+- [x] MCP Hub, Task Hub e Remote SSH
+- [x] LSP e DAP (local e SSH)
+- [x] Conta Cactos, landing, console admin e MFA
+- [x] Pipeline de release com canais Alpha/Stable
+
+**Falta validar ou publicar**
+
+- [ ] Primeira release pública assinada (Alpha)
+- [ ] Assinatura e notarização macOS e Authenticode Windows em execução real
+- [ ] Atualização ponta a ponta em macOS, Windows e Linux
+- [ ] OAuth com clientes reais (Google, GitHub, Trello, Notion, Linear, Jira)
+- [ ] LSP/DAP com servidores reais instalados; transporte para Delve e CodeLLDB
+- [ ] Adaptadores para mais agentes além dos três atuais
+- [ ] Restauração de processos após reiniciar a IDE
+
+Acompanhe em [`PROGRESS.md`](docs/features/PROGRESS.md), [`KNOWN_ISSUES.md`](docs/features/KNOWN_ISSUES.md) e [`NEXT_STEPS.md`](docs/development/NEXT_STEPS.md).
 
 ---
 
-## Contribuindo
+## ❓ FAQ
 
-1. Crie uma branch para a mudança.
-2. Respeite os limites entre frontend, comandos Tauri e módulos Rust: operações de sistema ficam no Rust.
-3. Atualize a documentação de continuidade (`docs/`) quando mudar a arquitetura ou o estado de uma funcionalidade.
-4. Rode o build e os testes relevantes antes de abrir uma contribuição.
-5. Não inclua credenciais, tokens, arquivos `.env`, bancos locais ou diretórios do usuário.
+<details>
+<summary><b>A Cactos IDE é open-source?</b></summary>
+<br/>
+Não. O app é gratuito para os usos autorizados, mas o código é proprietário. Veja a <a href="#-licença">licença</a>.
+</details>
 
-Mais em [`CONTRIBUTING.md`](CONTRIBUTING.md).
+<details>
+<summary><b>Meu código vai para a nuvem?</b></summary>
+<br/>
+Não. Arquivos, prompts, conversas e saída de terminal ficam na sua máquina (ou no seu servidor SSH). Os agentes conversam diretamente com seus próprios fornecedores, usando as CLIs e as contas que você já configurou.
+</details>
+
+<details>
+<summary><b>Preciso pagar pelos agentes?</b></summary>
+<br/>
+A Cactos não vende acesso a modelos. Ela usa os CLIs que você já tem, então custos e limites são os da sua conta em cada fornecedor.
+</details>
+
+<details>
+<summary><b>Por que preciso de uma conta Cactos?</b></summary>
+<br/>
+A conta controla o acesso aos downloads e às integrações OAuth do Task Hub. Ela é separada do GitHub e dos agentes, e não recebe nada do seu trabalho.
+</details>
+
+<details>
+<summary><b>Os agentes podem apagar meus arquivos?</b></summary>
+<br/>
+Por padrão as sessões são somente leitura. A escrita depende de um escopo que você liberou ou de uma aprovação explícita, e é registrada em auditoria. O acesso total sem sandbox é bloqueado. Para desfazer mudanças, use os checkpoints.
+</details>
 
 ---
 
-## Licença
+## 📚 Documentação
 
-Software **proprietário**. O uso é gratuito nas formas autorizadas, mas o código-fonte é privado e **não é open-source**. Nenhum direito de uso, cópia, modificação, distribuição ou engenharia reversa é concedido sem autorização escrita. Consulte [`LICENSE`](LICENSE).
+| Área                | Documentos                                                                                                                                                                                              |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Arquitetura**     | [Arquitetura](docs/architecture/ARCHITECTURE.md) · [Decisões (ADRs)](docs/architecture/DECISIONS.md) · [Estrutura do monorepo](docs/architecture/MONOREPO_STRUCTURE.md)                                 |
+| **Desenvolvimento** | [Setup](docs/development/SETUP.md) · [Ambientes](docs/development/ENVIRONMENT_SETUP.md) · [Ambiente & Ferramentas](docs/development/ENVIRONMENT.md) · [Próximos passos](docs/development/NEXT_STEPS.md) |
+| **Produto**         | [Progresso](docs/features/PROGRESS.md) · [Plano mestre](docs/features/MASTER_PLAN.md) · [Problemas conhecidos](docs/features/KNOWN_ISSUES.md) · [Changelog](CHANGELOG.md)                               |
+| **Integrações**     | [Task Hub](docs/integrations/TASK_HUB.md)                                                                                                                                                               |
+| **Deploy**          | [GitHub Releases](docs/release/GITHUB_RELEASES_SETUP.md) · [Releases e assinatura](docs/deployment/RELEASES.md) · [Heroku (staging)](docs/deployment/HEROKU.md)                                         |
+| **Segurança**       | [Backend web](docs/security/WEB_BACKEND.md) · [Política de segurança](SECURITY.md)                                                                                                                      |
+| **Auditorias**      | [Auditoria de escopo](reports/audits/AUDIT_2026-10-24.md) · [Resultados de testes](reports/audits/TEST_RESULTS.md) · [Relatórios](reports)                                                              |
 
-Cactos Mobile/PWA mobile não faz parte deste repositório.
+---
+
+## 🤝 Contribuindo
+
+Contribuições são feitas por membros autorizados do time.
+
+1. Crie uma branch a partir de `develop`.
+2. Mantenha os limites entre frontend, comandos Tauri e módulos Rust: operações de sistema ficam no Rust.
+3. Atualize a documentação em `docs/` quando mudar arquitetura ou o estado de uma funcionalidade.
+4. Rode o build e os testes relacionados à mudança.
+5. Abra o pull request para `develop`.
+6. Nunca inclua credenciais, tokens, `.env`, bancos locais ou dados de usuários.
+
+Detalhes em [`CONTRIBUTING.md`](CONTRIBUTING.md).
+
+---
+
+## 📄 Licença
+
+Copyright © 2026 Cactos IDE. **Todos os direitos reservados.**
+
+Software proprietário e confidencial. O uso é gratuito nas formas autorizadas, mas o código-fonte **não é open-source** e nenhum direito de cópia, modificação, distribuição ou engenharia reversa é concedido sem autorização escrita. Veja [`LICENSE`](LICENSE).
+
+<br/>
+
+<div align="center">
+  <img src="apps/desktop/public/brand/cactos-mark-green.png" alt="Cactos" width="48" />
+  <br/>
+  <sub>Feito com 🌵 pelo time Cactos</sub>
+</div>
