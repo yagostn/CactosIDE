@@ -1,10 +1,12 @@
 # Distribuição e releases
 
+O procedimento atualizado para GitHub Releases, canais Alpha/Stable e `latest.json` está em [GITHUB_RELEASES_SETUP.md](../release/GITHUB_RELEASES_SETUP.md). As instruções abaixo sobre `release_base_url` e `updater.json` foram substituídas por esse fluxo.
+
 ## Fluxo atual
 
 O workflow manual `.github/workflows/release.yml` compila artefatos por sistema/arquitetura e os armazena como artefatos do job. Ele não cria uma release pública, não faz deploy e não atualiza o endpoint de produção. A chave privada de assinatura do updater Tauri permanece em `TAURI_SIGNING_PRIVATE_KEY` nos secrets de CI; somente a chave pública e o endpoint HTTPS entram na configuração do bundle.
 
-Para executar o workflow, o mantenedor autorizado inicia `Release signed artifacts` em `workflow_dispatch`, após revisar versão, changelog, configuração de CI e disponibilidade dos secrets. O input `release_base_url` apenas habilita links/metadados de download; não publica nada.
+Para executar o workflow, o mantenedor autorizado inicia `Release signed artifacts` em `workflow_dispatch`, após revisar versão, changelog, configuração de CI e disponibilidade dos secrets. O input `version_tag` exige a tag SemVer exata; o workflow prepara um pacote de release para revisão, sem publicar nada.
 
 ## Secrets e validação macOS
 
@@ -28,6 +30,6 @@ Se o certificado não estiver configurado, o job continua gerando o pacote assin
 
 ## Publicação e updater
 
-Depois de revisar os artefatos e checksums do workflow, o mantenedor deve publicar os arquivos e servir o `updater.json` validado por HTTPS no endpoint configurado. Essa etapa é separada da geração de artefatos e requer aprovação explícita. Antes de produção, instalar uma versão anterior assinada num dispositivo de teste e confirmar detecção, verificação de assinatura, atualização, preservação de dados e reinício.
+Depois de revisar os artefatos e checksums do workflow, o mantenedor autorizado pode publicar o pacote no repositório público de binários. O `latest.json` versionado dentro da release é validado pela API antes de ser servido no endpoint do canal. Essa etapa é separada da geração de artefatos e requer aprovação explícita. Antes de produção, instalar uma versão anterior assinada num dispositivo de teste e confirmar detecção, verificação de assinatura, atualização, preservação de dados e reinício.
 
 Não publicar releases enquanto os secrets, os domínios, a política de rollback e os testes por sistema/arquitetura não estiverem validados. Windows e Linux também precisam de verificação nos respectivos runners; assinatura de executáveis Windows depende de certificado disponível e não é declarada por este workflow como validada.

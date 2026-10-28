@@ -3,9 +3,9 @@ name: Release signed artifacts
 on:
   workflow_dispatch:
     inputs:
-      release_base_url:
-        description: 'URL HTTPS pública que contém os instaladores deste release (opcional; não publica nada)'
-        required: false
+      version_tag:
+        description: 'Tag SemVer exata, por exemplo v0.1.0-alpha.1; este workflow só prepara artefatos'
+        required: true
         type: string
 
 permissions:
@@ -15,7 +15,30 @@ env:
   NODE_OPTIONS: --max-old-space-size=4096
 
 jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/check-release-version.mjs "$CACTOS_VERSION_TAG"
+        env:
+          CACTOS_VERSION_TAG: ${{ inputs.version_tag }}
+      - run: pnpm --filter @cactos-ide/desktop lint
+      - run: pnpm --filter @cactos-ide/desktop test
+      - run: pnpm --filter @cactos-ide/desktop build
+      - run: pnpm web:build
+      - run: pnpm api:test
+      - run: pnpm release:config:test
+
   signed-bundles:
+    needs: validate
     strategy:
       fail-fast: false
       matrix:
@@ -42,7 +65,6 @@ jobs:
       CACTOS_UPDATER_ENDPOINT: ${{ secrets.CACTOS_UPDATER_ENDPOINT }}
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-      CACTOS_RELEASE_BASE_URL: ${{ inputs.release_base_url }}
       VITE_CACTOS_API_URL: ${{ vars.CACTOS_API_URL }}
       VITE_REQUIRE_CACTOS_AUTH: 'true'
     steps:
@@ -116,7 +138,7 @@ jobs:
             if (Test-Path $pfxPath) { Remove-Item -LiteralPath $pfxPath -Force }
           }
       - name: Validar configuração de assinatura
-        run: node scripts/prepare-tauri-release-config.mjs /tmp/cactos-tauri-release.conf.json
+        run: node scripts/prepare-tauri-release-config.mjs apps/desktop/src-tauri/tauri.release.conf.json
       - name: Gerar artefatos macOS assinados
         if: runner.os == 'macOS'
         env:
@@ -125,10 +147,10 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: pnpm --filter @cactos-ide/desktop tauri build --bundles "${{ matrix.bundle }}" --config /tmp/cactos-tauri-release.conf.json
+        run: pnpm --filter @cactos-ide/desktop tauri build --bundles "${{ matrix.bundle }}" --config src-tauri/tauri.release.conf.json
       - name: Gerar artefatos Windows/Linux assinados pelo updater
         if: runner.os != 'macOS'
-        run: pnpm --filter @cactos-ide/desktop tauri build --bundles "${{ matrix.bundle }}" --config /tmp/cactos-tauri-release.conf.json
+        run: pnpm --filter @cactos-ide/desktop tauri build --bundles "${{ matrix.bundle }}" --config src-tauri/tauri.release.conf.json
       - name: Validar assinatura Authenticode do instalador Windows
         if: runner.os == 'Windows'
         shell: pwsh
@@ -171,20 +193,24 @@ jobs:
     needs: signed-bundles
     runs-on: ubuntu-latest
     env:
-      CACTOS_RELEASE_BASE_URL: ${{ inputs.release_base_url }}
+      CACTOS_PUBLIC_RELEASE_REPO: ${{ vars.CACTOS_PUBLIC_RELEASE_REPO }}
+      CACTOS_UPDATER_PUBLIC_KEY: ${{ secrets.CACTOS_UPDATER_PUBLIC_KEY }}
+      CACTOS_VERIFY_SIGNATURES: 'true'
     steps:
       - uses: actions/checkout@v4
-      - name: Baixar metadados dos três sistemas
+      - name: Verificador criptográfico dos pacotes Tauri
+        run: sudo apt-get update && sudo apt-get install -y minisign
+      - name: Baixar bundles dos quatro targets do mesmo workflow
         uses: actions/download-artifact@v4
         with:
           pattern: cactos-ide-signed-*
           path: release-input
           merge-multiple: false
-      - name: Unificar checksums e manifesto opcional
-        run: node scripts/merge-release-metadata.mjs --input-dir release-input --output-dir release-metadata
-      - name: Armazenar metadados unificados para aprovação manual
+      - name: Conferir versões, checksums, assinaturas e quatro plataformas
+        run: node scripts/stage-github-release.mjs release-input release-stage
+      - name: Armazenar arquivos prontos para revisão e aprovação manual
         uses: actions/upload-artifact@v4
         with:
-          name: cactos-ide-release-metadata
-          path: release-metadata/**
+          name: cactos-ide-release-stage
+          path: release-stage/**
           if-no-files-found: error

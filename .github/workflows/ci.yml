@@ -46,6 +46,8 @@ jobs:
       - run: pnpm api:check
       - run: pnpm api:test
       - run: pnpm release:config:test
+      - run: node scripts/check-release-version.mjs
+      - run: node --test services/api/src/github-releases.test.mjs
 
   rust:
     runs-on: ubuntu-latest

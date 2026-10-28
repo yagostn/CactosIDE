@@ -8,12 +8,8 @@ import { getPlatformInfo, isTauriRuntime } from './runtime';
 const UPDATER_PREFERENCES_KEY = 'cactos-ide.updater.v1';
 const DEFAULT_CHECK_TIMEOUT = 15_000;
 const RETRY_DELAYS = [1_000, 3_000];
-// O build atual publica somente Stable. Manter este gate explícito impede que
-// uma preferência antiga ou manipulada faça a UI declarar um canal inexistente.
-const BETA_CHANNEL_ENABLED = false;
-
 export type UpdaterStatus = { configured: boolean; reason: string };
-export type UpdateChannel = 'stable' | 'beta';
+export type UpdateChannel = 'stable' | 'alpha';
 export type UpdatePreferences = {
   autoCheck: boolean;
   autoDownload: boolean;
@@ -98,7 +94,7 @@ export function readUpdatePreferences(): UpdatePreferences {
       installAfterConfirm: saved.installAfterConfirm !== false,
       askBeforeRestart: saved.askBeforeRestart !== false,
       notify: saved.notify !== false,
-      channel: BETA_CHANNEL_ENABLED && saved.channel === 'beta' ? 'beta' : 'stable',
+      channel: 'stable',
       lastCheckAt: typeof saved.lastCheckAt === 'string' ? saved.lastCheckAt : null,
       lastUpdatedAt: typeof saved.lastUpdatedAt === 'string' ? saved.lastUpdatedAt : null,
       dismissedVersion: typeof saved.dismissedVersion === 'string' ? saved.dismissedVersion : null,
@@ -134,7 +130,7 @@ export function compareVersions(left: string, right: string): number {
   };
   const a = parse(left);
   const b = parse(right);
-  if (!a || !b) return left === right ? 0 : left < right ? -1 : 1;
+  if (!a || !b) throw new Error('Versão SemVer inválida.');
   for (let index = 0; index < 3; index += 1)
     if (a.numbers[index] !== b.numbers[index]) return a.numbers[index] < b.numbers[index] ? -1 : 1;
   if (a.prerelease.length === 0 && b.prerelease.length > 0) return 1;
@@ -170,10 +166,14 @@ export function describeUpdaterReason(reason: string | null | undefined): string
   const knownReasons: Record<string, string> = {
     chave_publica_ou_endpoint_ausente_no_build:
       'Atualizações indisponíveis: este build não foi configurado com a chave pública e o endpoint de atualização.',
-    janela_tauri_necessaria: 'A verificação de atualizações está disponível somente no app desktop.',
+    janela_tauri_necessaria:
+      'A verificação de atualizações está disponível somente no app desktop.',
     versao_remota_nao_superior:
       'O serviço informou uma versão que não é mais nova; a atualização foi ignorada.',
     adiada_pelo_usuario: 'Atualização adiada; você poderá verificá-la novamente mais tarde.',
+    canal_remoto_incorreto:
+      'O endpoint retornou uma versão de outro canal; a atualização foi ignorada.',
+    versao_remota_invalida: 'O endpoint retornou uma versão inválida; a atualização foi ignorada.',
   };
   return knownReasons[reason] ?? reason;
 }
@@ -232,10 +232,11 @@ export async function checkForUpdates(
   updateUpdatePreferences({ lastCheckAt: new Date().toISOString() });
   const status = await getUpdaterStatus();
   const info = await getAppUpdateInfo();
+  const channel: UpdateChannel = info.version?.includes('-alpha.') ? 'alpha' : 'stable';
   const base = {
     configured: status.configured,
     currentVersion: info.version,
-    channel: preferences.channel,
+    channel,
   };
   if (!status.configured) return { ...base, available: false, reason: status.reason };
   const update = await check({ timeout: options.timeout ?? DEFAULT_CHECK_TIMEOUT });
@@ -244,7 +245,23 @@ export async function checkForUpdates(
     pendingUpdate = null;
     return { ...base, available: false };
   }
-  if (info.version && compareVersions(update.version, info.version) <= 0) {
+  if (
+    (channel === 'stable' && update.version.includes('-')) ||
+    (channel === 'alpha' && !/^(?:\d+\.){2}\d+(?:-alpha\.\d+)?$/.test(update.version))
+  ) {
+    await update.close().catch(() => undefined);
+    pendingUpdate = null;
+    return { ...base, available: false, reason: 'canal_remoto_incorreto' };
+  }
+  let versionComparison: number;
+  try {
+    versionComparison = info.version ? compareVersions(update.version, info.version) : 1;
+  } catch {
+    await update.close().catch(() => undefined);
+    pendingUpdate = null;
+    return { ...base, available: false, reason: 'versao_remota_invalida' };
+  }
+  if (versionComparison <= 0) {
     await update.close().catch(() => undefined);
     pendingUpdate = null;
     return { ...base, available: false, reason: 'versao_remota_nao_superior' };

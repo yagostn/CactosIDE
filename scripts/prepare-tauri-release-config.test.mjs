@@ -15,7 +15,7 @@ const ambientEnv = Object.fromEntries(
 const baseEnv = {
   ...ambientEnv,
   CACTOS_UPDATER_PUBLIC_KEY: 'public-key-for-test',
-  CACTOS_UPDATER_ENDPOINT: 'https://updates.example.test/manifest.json',
+  CACTOS_UPDATER_ENDPOINT: 'https://updates.example.test/api/updates/stable',
   TAURI_SIGNING_PRIVATE_KEY: 'private-key-for-test-only',
   TAURI_SIGNING_PRIVATE_KEY_PASSWORD: 'test-password-only',
 };
@@ -79,4 +79,10 @@ test('falha fechado para thumbprint inválido ou timestamp HTTP', () => {
   });
   assert.notEqual(timestampWithoutCertificate.status, 0);
   assert.match(timestampWithoutCertificate.stderr, /sem certificado importado/);
+});
+
+test('rejeita endpoint de canal divergente da versão instalada', () => {
+  const result = runConfig({ CACTOS_UPDATER_ENDPOINT: 'https://updates.example.test/api/updates/alpha' });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /api\/updates\/stable/);
 });

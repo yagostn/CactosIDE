@@ -29,3 +29,18 @@ export function detectOS(): OperatingSystem {
 
   return 'macOS';
 }
+
+/** Retorna null quando o navegador não expõe arquitetura confiável. */
+export async function detectArchitecture(): Promise<'arm64' | 'x64' | null> {
+  if (typeof window === 'undefined') return null;
+  const nav = window.navigator as Navigator & {
+    userAgentData?: { getHighEntropyValues?: (hints: string[]) => Promise<{ architecture?: string; bitness?: string }> };
+  };
+  try {
+    const hints = await nav.userAgentData?.getHighEntropyValues?.(['architecture', 'bitness']);
+    if (!hints) return null;
+    if (/^(arm|arm64|aarch64)$/i.test(hints.architecture ?? '')) return 'arm64';
+    if (/^(x86|x86_64|amd64)$/i.test(hints.architecture ?? '') && hints.bitness === '64') return 'x64';
+  } catch { /* API indisponível ou bloqueada pelo navegador */ }
+  return null;
+}

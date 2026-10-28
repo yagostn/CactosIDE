@@ -34,6 +34,7 @@ import {
 } from './taskhub-jira.mjs';
 import { buildTaskHubActionRequest } from './taskhub-actions.mjs';
 import { artifactDownloadFilename, claimDownloadGrant } from './download-grants.mjs';
+import { createGithubReleaseSource } from './github-releases.mjs';
 import { createRateLimiter } from './rate-limit.mjs';
 import {
   LINEAR_GRAPHQL_ENDPOINT,
@@ -54,6 +55,9 @@ import {
 const port = Number(process.env.CACTOS_API_PORT ?? process.env.PORT ?? 8787);
 const host = process.env.CACTOS_API_HOST ?? (process.env.PORT ? '0.0.0.0' : '127.0.0.1');
 const trustProxy = process.env.CACTOS_TRUST_PROXY === 'true';
+const publicReleaseSource = process.env.CACTOS_PUBLIC_RELEASE_REPO
+  ? createGithubReleaseSource(process.env.CACTOS_PUBLIC_RELEASE_REPO)
+  : null;
 const allowedOrigins = new Set(
   (process.env.CACTOS_ALLOWED_ORIGINS ?? 'http://localhost:5173')
     .split(',')
@@ -3900,6 +3904,28 @@ async function handle(request, response) {
       const body = await readBody(request);
       await recordEvent(auth.user.id, body);
       return send(response, 202, { accepted: true });
+    }
+
+    if (request.method === 'GET' && /^\/api\/releases\/(alpha|stable)$/.test(path)) {
+      const channel = path.split('/').at(-1);
+      const release = await publicReleaseSource?.(channel).catch(() => null);
+      if (!release)
+        return send(response, 503, {
+          error: 'release_unavailable',
+          message: 'Nenhuma release completa está disponível neste canal.',
+        });
+      return send(response, 200, release.catalog);
+    }
+
+    if (request.method === 'GET' && /^\/api\/updates\/(alpha|stable)$/.test(path)) {
+      const channel = path.split('/').at(-1);
+      const release = await publicReleaseSource?.(channel).catch(() => null);
+      if (!release)
+        return send(response, 404, {
+          error: 'updater_manifest_unavailable',
+          message: 'Nenhuma atualização assinada e completa está disponível neste canal.',
+        });
+      return send(response, 200, release.updater);
     }
 
     if (request.method === 'GET' && path === '/api/updates') {

@@ -1,13 +1,7 @@
 import { useEffect, useState } from 'react';
 import { VscodeImportPanel } from './VscodeImportPanel';
 import { askText } from '../shared/dialogs';
-import {
-  Check,
-  Github,
-  Trello,
-  FileText,
-  RefreshCw,
-} from 'lucide-react';
+import { Check, Github, Trello, FileText, RefreshCw } from 'lucide-react';
 import {
   checkForUpdates,
   describeUpdaterReason,
@@ -78,12 +72,23 @@ export function EnvironmentSettings({ projectPath }: { projectPath: string | nul
   const configure = async (item: EnvironmentItem) => {
     if (!snapshot) return;
     const executablePath =
-      (await askText({ title: `Executável de ${item.name}`, label: 'Caminho ou nome do executável', defaultValue: item.path ?? '' }))?.trim() ??
-      '';
+      (
+        await askText({
+          title: `Executável de ${item.name}`,
+          label: 'Caminho ou nome do executável',
+          defaultValue: item.path ?? '',
+        })
+      )?.trim() ?? '';
     if (!executablePath) return;
     const rawArguments =
-      (await askText({ title: 'Argumentos opcionais', label: 'Lista JSON de argumentos', placeholder: '["--version"]', defaultValue: '[]' }))?.trim() ??
-      '[]';
+      (
+        await askText({
+          title: 'Argumentos opcionais',
+          label: 'Lista JSON de argumentos',
+          placeholder: '["--version"]',
+          defaultValue: '[]',
+        })
+      )?.trim() ?? '[]';
     let arguments_: string[];
     try {
       const parsed: unknown = JSON.parse(rawArguments || '[]');
@@ -554,7 +559,7 @@ export function UpdaterSettings({ dirtyFileCount }: { dirtyFileCount: number }) 
         configured: Boolean(status?.configured),
         available: false,
         currentVersion: appInfo?.version ?? null,
-        channel: preferences.channel,
+        channel: appInfo?.version?.includes('-alpha.') ? 'alpha' : 'stable',
         reason: error instanceof Error ? error.message : 'Falha ao consultar atualizações.',
       });
     } finally {
@@ -680,11 +685,12 @@ export function UpdaterSettings({ dirtyFileCount }: { dirtyFileCount: number }) 
         <div>
           <div className="settings-setting-title">Canal</div>
           <p className="settings-setting-description">
-            Somente Stable está publicado no endpoint configurado; Beta não é apresentado sem
-            infraestrutura real.
+            O canal é definido pela versão instalada e pelo endpoint assinado no build.
           </p>
         </div>
-        <span className="settings-setting-value">Stable</span>
+        <span className="settings-setting-value">
+          {appInfo?.version?.includes('-alpha.') ? 'Alpha' : 'Stable'}
+        </span>
       </div>
       <div className="settings-setting-row">
         <div>

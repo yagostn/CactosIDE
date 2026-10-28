@@ -7,7 +7,7 @@ import { WorkflowShowcase } from '@/components/ui/workflow-showcase';
 import { CactosModesShowcase } from '@/components/ui/cactos-modes';
 import FinalCtaBanner from '@/components/ui/final-cta-banner';
 import { Faq } from '@/components/ui/faq';
-import { detectOS } from '@/lib/detect-os';
+import { detectOS, detectArchitecture } from '@/lib/detect-os';
 
 type User = { id: string; name: string; email: string; role: string; emailVerified: boolean };
 type Artifact = {
@@ -17,6 +17,17 @@ type Artifact = {
   sha256: string;
   size: number | null;
 };
+type PublicRelease = {
+  channel: 'alpha' | 'stable';
+  version: string;
+  publishedAt: string;
+  notes: string;
+  artifacts: Array<Artifact & { url: string; version: string }>;
+};
+let selectedReleaseChannel: 'alpha' | 'stable' = 'stable';
+let publicRelease: PublicRelease | null = null;
+let publicReleaseStatus: 'loading' | 'ready' | 'unavailable' = 'loading';
+let detectedArchitecture: 'arm64' | 'x64' | null = null;
 
 const apiBase = (import.meta.env.VITE_CACTOS_API_URL ?? '').replace(/\/$/, '');
 const configuredWhatsAppUrl = readWhatsAppUrl(import.meta.env.VITE_CACTOS_WHATSAPP_URL ?? '');
@@ -26,7 +37,6 @@ const root = app;
 
 const state: {
   user: User | null;
-  artifacts: Artifact[];
   message: string;
   error: string;
   adminOtp: string;
@@ -35,7 +45,6 @@ const state: {
   accountMethods: AccountMethods | null;
 } = {
   user: null,
-  artifacts: [],
   message: '',
   error: '',
   adminOtp: '',
@@ -87,7 +96,7 @@ const AUTH_COPY: Record<
 > = {
   login: {
     title: 'Entre na sua conta',
-    sub: 'Os instaladores da Cactos IDE são liberados para contas autenticadas. A mesma conta vale no desktop.',
+    sub: 'Entre para usar sua conta na Cactos IDE. Os instaladores ficam disponíveis na seção de downloads.',
     submit: 'Entrar',
     busy: 'Entrando…',
     divider: 'ou entre com e-mail',
@@ -95,7 +104,7 @@ const AUTH_COPY: Record<
   },
   register: {
     title: 'Crie sua conta',
-    sub: 'Crie uma conta gratuita para baixar a Cactos IDE e usar o mesmo login na landing e no desktop.',
+    sub: 'Crie uma conta gratuita para usar o mesmo login na landing e no desktop.',
     submit: 'Criar conta',
     busy: 'Criando conta…',
     divider: 'ou crie com e-mail',
@@ -312,7 +321,7 @@ function render() {
             ${sortedPlatforms
               .map(
                 (p) => `
-              <button class="platform-download-card ${p.isDetected ? 'is-detected' : ''}" data-action="download" data-platform="${p.id}" type="button">
+              <button class="platform-download-card ${p.isDetected ? 'is-detected' : ''}" data-action="public-download" type="button">
                 <div class="platform-card-left">
                   <div class="platform-card-icon">${p.icon}</div>
                   <div class="platform-card-text">
@@ -329,6 +338,7 @@ function render() {
               )
               .join('')}
           </div>
+          <div class="public-release-panel" id="release-downloads" aria-live="polite">${renderPublicRelease()}</div>
         </section>
 
         <div id="faq-mount"></div>
@@ -365,13 +375,7 @@ function mountReactSections() {
     navbarRoot.render(
       React.createElement(CactosNavbar, {
         onLogin: () => showAuth(),
-        onDownload: () => {
-          if (state.user) {
-            document.querySelector('#downloads')?.scrollIntoView({ behavior: 'smooth' });
-          } else {
-            showAuth();
-          }
-        },
+        onDownload: () => document.querySelector('#release-downloads')?.scrollIntoView({ behavior: 'smooth' }),
       }),
     );
   }
@@ -388,13 +392,7 @@ function mountReactSections() {
     heroRoot = createRoot(mountEl);
     heroRoot.render(
       React.createElement(CactosShaderHero, {
-        onDownload: () => {
-          if (state.user) {
-            document.querySelector('#downloads')?.scrollIntoView({ behavior: 'smooth' });
-          } else {
-            showAuth();
-          }
-        },
+        onDownload: () => document.querySelector('#release-downloads')?.scrollIntoView({ behavior: 'smooth' }),
         onLearn: () => {
           document.querySelector('#produto')?.scrollIntoView({ behavior: 'smooth' });
         },
@@ -459,42 +457,16 @@ function mountReactSections() {
       React.createElement(FinalCtaBanner, {
         eyebrow: state.user
           ? `SESSÃO ATIVA · ${state.user.name.toUpperCase()}`
-          : 'DOWNLOADS AUTENTICADOS · VERSÃO DESKTOP',
+          : 'DOWNLOADS · VERSÃO DESKTOP',
         heading: 'Pronto para abrir um novo workspace?',
         headingEmphasis: 'Com clareza visual.',
-        body: state.user
-          ? state.artifacts.length
-            ? 'Escolha o instalador para o seu sistema operacional abaixo:'
-            : 'Carregue os instaladores autorizados para sua conta.'
-          : 'Orquestre seus agentes locais com canvas espacial infinito, terminal PTY sem emulação e zero latência. Entre ou crie sua conta para baixar os instaladores autorizados.',
-        primaryLabel: state.user
-          ? state.artifacts.length
-            ? 'Instaladores Prontos'
-            : 'Carregar Instaladores'
-          : 'Entrar para baixar',
-        onPrimaryClick: () => {
-          if (!state.user) {
-            showAuth();
-          } else if (!state.artifacts.length) {
-            void loadDownloads();
-          }
-        },
+        body: 'Escolha o canal e o instalador para o seu sistema na seção de downloads.',
+        primaryLabel: 'Ver instaladores',
+        onPrimaryClick: () => document.querySelector('#release-downloads')?.scrollIntoView({ behavior: 'smooth' }),
         secondaryLabel: 'Conhecer a documentação',
         secondaryHref: '/docs',
-        artifacts: state.artifacts.map((a) => ({
-          platform: a.platform,
-          arch: a.arch,
-          kind: a.kind ?? 'Instalador',
-          sha256: a.sha256,
-        })),
-        onArtifactDownload: (artifact) => {
-          void request<{ downloadUrl: string }>('/api/downloads/grant', {
-            method: 'POST',
-            body: JSON.stringify({ platform: artifact.platform, arch: artifact.arch }),
-          }).then((result) => {
-            window.location.href = apiUrl(result.downloadUrl);
-          });
-        },
+        artifacts: [],
+        onArtifactDownload: () => undefined,
       }),
     );
   }
@@ -507,6 +479,63 @@ function escapeHtml(value: string) {
       ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' })[character] ??
       character,
   );
+}
+
+function renderPublicRelease(): string {
+  const channelButtons = `<div class="release-channels" role="group" aria-label="Canal de distribuição"><button type="button" data-release-channel="stable" aria-pressed="${selectedReleaseChannel === 'stable'}">Stable</button><button type="button" data-release-channel="alpha" aria-pressed="${selectedReleaseChannel === 'alpha'}">Alpha</button></div>`;
+  if (publicReleaseStatus === 'loading') return `${channelButtons}<p>Consultando releases…</p>`;
+  if (!publicRelease || publicReleaseStatus === 'unavailable')
+    return `${channelButtons}<p>Nenhum instalador completo disponível no canal ${selectedReleaseChannel}. Tente novamente mais tarde.</p><button type="button" data-retry-release>Atualizar lista</button>`;
+  const labels: Record<string, string> = {
+    'macos:arm64': 'macOS Apple Silicon',
+    'macos:x64': 'macOS Intel',
+    'windows:x64': 'Windows x64',
+    'linux:x64': 'Linux x64',
+  };
+  const detected = detectedPlatform();
+  const sorted = [...publicRelease.artifacts].sort((a, b) =>
+    Number(b.platform === detected) - Number(a.platform === detected) || Number(b.arch === detectedArchitecture) - Number(a.arch === detectedArchitecture),
+  );
+  const links = sorted.map((artifact) => {
+    const label = labels[`${artifact.platform}:${artifact.arch}`] ?? `${artifact.platform} ${artifact.arch}`;
+    const recommended = artifact.platform === detected && detectedArchitecture === artifact.arch ? ' · Recomendado' : '';
+    return `<a href="${escapeHtml(artifact.url)}" rel="noopener noreferrer" download>${escapeHtml(label)}${recommended} <span>↓</span></a>`;
+  }).join('');
+  return `${channelButtons}<p><strong>Versão ${escapeHtml(publicRelease.version)}</strong> · Publicada em ${new Date(publicRelease.publishedAt).toLocaleDateString('pt-BR')}</p><div class="release-download-grid">${links}</div><details><summary>Notas da versão</summary><p>${escapeHtml(publicRelease.notes || 'Sem notas publicadas.')}</p></details><p class="release-arch-hint">No macOS, escolha Apple Silicon para chips M1 ou posteriores; escolha Intel para processadores Intel.</p>`;
+}
+
+function refreshReleasePanel(): void {
+  const panel = document.querySelector<HTMLElement>('#release-downloads');
+  if (!panel) return;
+  panel.innerHTML = renderPublicRelease();
+  panel.querySelectorAll<HTMLButtonElement>('[data-release-channel]').forEach((button) =>
+    button.addEventListener('click', () => {
+      const channel = button.dataset.releaseChannel;
+      if (channel !== 'alpha' && channel !== 'stable') return;
+      selectedReleaseChannel = channel;
+      void loadPublicRelease();
+    }),
+  );
+  panel
+    .querySelector<HTMLButtonElement>('[data-retry-release]')
+    ?.addEventListener('click', () => void loadPublicRelease());
+}
+
+async function loadPublicRelease(): Promise<void> {
+  const channel = selectedReleaseChannel;
+  publicReleaseStatus = 'loading';
+  refreshReleasePanel();
+  try {
+    const result = await request<PublicRelease>(`/api/releases/${channel}`);
+    if (channel !== selectedReleaseChannel) return;
+    publicRelease = result;
+    publicReleaseStatus = 'ready';
+  } catch {
+    if (channel !== selectedReleaseChannel) return;
+    publicRelease = null;
+    publicReleaseStatus = 'unavailable';
+  }
+  refreshReleasePanel();
 }
 function showAuth() {
   const dialog = document.querySelector<HTMLDialogElement>('#auth-dialog');
@@ -993,30 +1022,21 @@ function renderRoute() {
 }
 
 function bindEvents() {
+  refreshReleasePanel();
+  document
+    .querySelectorAll<HTMLElement>('[data-action="public-download"]')
+    .forEach((element) =>
+      element.addEventListener('click', () =>
+        document.querySelector('#release-downloads')?.scrollIntoView({ behavior: 'smooth' }),
+      ),
+    );
   document
     .querySelectorAll<HTMLElement>('[data-action="login"], [data-action="download"]')
     .forEach((element) =>
       element.addEventListener('click', () => {
-        if (state.user && element.dataset.action === 'download') {
-          const targetPlatform = element.dataset.platform;
-          if (targetPlatform && state.artifacts.length) {
-            const artifact = state.artifacts.find((a) =>
-              a.platform.toLowerCase().includes(targetPlatform.toLowerCase()),
-            );
-            if (artifact) {
-              void request<{ downloadUrl: string }>('/api/downloads/grant', {
-                method: 'POST',
-                body: JSON.stringify({ platform: artifact.platform, arch: artifact.arch }),
-              }).then((result) => {
-                window.location.href = apiUrl(result.downloadUrl);
-              });
-              return;
-            }
-          }
-          document.querySelector('#downloads')?.scrollIntoView({ behavior: 'smooth' });
-        } else {
-          showAuth();
-        }
+        if (element.dataset.action === 'download')
+          document.querySelector('#release-downloads')?.scrollIntoView({ behavior: 'smooth' });
+        else showAuth();
       }),
     );
   document
@@ -1037,7 +1057,6 @@ function bindEvents() {
       stopSessionHeartbeat();
       state.user = null;
       state.adminOtp = '';
-      state.artifacts = [];
       state.accountMethods = null;
       renderRoute();
     });
@@ -1048,7 +1067,6 @@ function bindEvents() {
         stopSessionHeartbeat();
         state.user = null;
         state.adminOtp = '';
-        state.artifacts = [];
         state.accountMethods = null;
         renderRoute();
       })
@@ -1291,14 +1309,16 @@ async function loadCurrentUser() {
   renderRoute();
 }
 async function loadDownloads() {
-  try {
-    const result = await request<{ artifacts: Artifact[] }>('/api/downloads');
-    state.artifacts = result.artifacts;
-    renderRoute();
-  } catch (error) {
-    setFeedback((error as Error).message, true);
-  }
+  await loadPublicRelease();
 }
 
 renderRoute();
+void loadPublicRelease();
+void detectArchitecture().then((architecture) => {
+  detectedArchitecture = architecture;
+  refreshReleasePanel();
+});
+window.setInterval(() => {
+  if (document.visibilityState === 'visible') void loadPublicRelease();
+}, 60_000);
 void loadCurrentUser();

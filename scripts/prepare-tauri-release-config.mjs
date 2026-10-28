@@ -1,5 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
+import { readFileSync } from 'node:fs';
 
 const publicKey = String(process.env.CACTOS_UPDATER_PUBLIC_KEY ?? '').trim();
 const endpoint = String(process.env.CACTOS_UPDATER_ENDPOINT ?? '').trim();
@@ -12,6 +13,14 @@ if (!publicKey || !endpoint)
 if (!privateKey) throw new Error('TAURI_SIGNING_PRIVATE_KEY é obrigatório para um build assinado.');
 const parsed = new URL(endpoint);
 if (parsed.protocol !== 'https:') throw new Error('CACTOS_UPDATER_ENDPOINT precisa usar HTTPS.');
+const version = JSON.parse(
+  readFileSync(new URL('../apps/desktop/src-tauri/tauri.conf.json', import.meta.url), 'utf8'),
+).version;
+const channel = version.includes('-alpha.') ? 'alpha' : 'stable';
+if (!parsed.pathname.endsWith(`/api/updates/${channel}`))
+  throw new Error(
+    `CACTOS_UPDATER_ENDPOINT deve apontar para /api/updates/${channel}, conforme a versão ${version}.`,
+  );
 const config = {
   bundle: { createUpdaterArtifacts: true },
   plugins: {

@@ -58,6 +58,20 @@ describe('updater', () => {
     expect(updater.compareVersions('0.2.0-beta.1', '0.2.0')).toBeLessThan(0);
     expect(updater.compareVersions('v0.2.0+build.4', '0.2.0')).toBe(0);
     expect(updater.compareVersions('0.2.0', '0.2.0')).toBe(0);
+    expect(() => updater.compareVersions('0.2.0-qa.1', '0.2.0')).not.toThrow();
+    expect(() => updater.compareVersions('versao-invalida', '0.2.0')).toThrow();
+  });
+
+  it('ignora prerelease retornada para uma instalação Stable', async () => {
+    const candidate = { version: '0.2.0-alpha.2', close: vi.fn(async () => undefined) };
+    mocks.check.mockResolvedValue(candidate);
+    const result = await updater.checkForUpdates();
+    expect(result).toMatchObject({
+      available: false,
+      reason: 'canal_remoto_incorreto',
+      channel: 'stable',
+    });
+    expect(candidate.close).toHaveBeenCalledOnce();
   });
 
   it('normaliza notas externas como texto limitado', () => {
@@ -84,14 +98,16 @@ describe('updater', () => {
     expect(updater.describeUpdaterReason('chave_publica_ou_endpoint_ausente_no_build')).toMatch(
       /não foi configurado com a chave pública e o endpoint/,
     );
-    expect(updater.describeUpdaterReason('janela_tauri_necessaria')).toMatch(/somente no app desktop/);
+    expect(updater.describeUpdaterReason('janela_tauri_necessaria')).toMatch(
+      /somente no app desktop/,
+    );
     expect(updater.describeUpdaterReason('falha de rede')).toBe('falha de rede');
     expect(updater.describeUpdaterReason(null)).toBeNull();
   });
 
   it('persiste preferências seguras e mantém defaults quando o storage está inválido', () => {
     expect(updater.readUpdatePreferences()).toEqual(updater.defaultUpdatePreferences());
-    updater.updateUpdatePreferences({ autoCheck: false, autoDownload: true, channel: 'beta' });
+    updater.updateUpdatePreferences({ autoCheck: false, autoDownload: true, channel: 'alpha' });
     expect(updater.readUpdatePreferences()).toMatchObject({
       autoCheck: false,
       autoDownload: true,
@@ -137,6 +153,28 @@ describe('updater', () => {
     await updater.installAvailableUpdate((value) => progress.push(value), { restart: false });
 
     expect(progress.at(-1)?.phase).toBe('ready');
+    expect(mocks.relaunch).not.toHaveBeenCalled();
+  });
+
+  it('recusa atualização de versão igual ou inferior', async () => {
+    mocks.getVersion.mockResolvedValue('0.4.0');
+    const candidate = { version: '0.3.9', close: vi.fn(async () => undefined) };
+    mocks.check.mockResolvedValue(candidate);
+    const result = await updater.checkForUpdates();
+    expect(result).toMatchObject({ available: false, reason: 'versao_remota_nao_superior' });
+    expect(candidate.close).toHaveBeenCalledOnce();
+  });
+
+  it('falha de download ou assinatura não marca a versão como instalada nem reinicia', async () => {
+    const candidate = {
+      version: '0.5.0',
+      downloadAndInstall: vi.fn(async () => { throw new Error('signature invalid'); }),
+      close: vi.fn(async () => undefined),
+    };
+    mocks.check.mockResolvedValue(candidate);
+    await updater.checkForUpdates();
+    await expect(updater.installAvailableUpdate()).rejects.toThrow('signature invalid');
+    expect(updater.readUpdatePreferences().lastUpdatedAt).toBeNull();
     expect(mocks.relaunch).not.toHaveBeenCalled();
   });
 
