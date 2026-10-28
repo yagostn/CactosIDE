@@ -10,6 +10,8 @@ permissions:
 
 env:
   NODE_OPTIONS: --max-old-space-size=4096
+  # Artefatos deste workflow são builds de QA ligados à API de staging.
+  VITE_CACTOS_API_URL: https://cactos-ide-api-staging-d4322b88bc0d.herokuapp.com
 
 jobs:
   frontend:
