@@ -14874,7 +14874,7 @@ mod tests {
     fn pty_windows_conpty_executa_cmd_interativo_em_diretorio_com_espacos() {
         let root = test_root("pty with spaces");
         fs::create_dir_all(&root).expect("criar projeto temporário");
-        let pty = spawn_terminal_pty(
+        let mut pty = spawn_terminal_pty(
             &default_shell(),
             &[
                 "/Q".into(),
