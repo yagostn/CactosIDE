@@ -893,6 +893,50 @@ const TERMINAL_REPLAY_LIMIT: usize = 128 * 1024;
 const GITHUB_REST_PAGE_SIZE: usize = 100;
 const GITHUB_REST_MAX_PAGES: usize = 20;
 
+/// Decodificador UTF-8 em fluxo para a saída do PTY. Um caractere multibyte (`─`, `✦`, emoji) pode ser partido entre duas
+/// leituras; decodificar cada bloco isoladamente (`from_utf8_lossy`) o transforma em `��`. Aqui os bytes incompletos do fim
+/// ficam em `pending` e são completados pela leitura seguinte; só bytes realmente inválidos viram U+FFFD.
+#[derive(Default)]
+struct Utf8Stream {
+    pending: Vec<u8>,
+}
+
+impl Utf8Stream {
+    fn push(&mut self, bytes: &[u8]) -> String {
+        self.pending.extend_from_slice(bytes);
+        let mut output = String::with_capacity(self.pending.len());
+        let mut consumed = 0;
+        loop {
+            match std::str::from_utf8(&self.pending[consumed..]) {
+                Ok(valid) => {
+                    output.push_str(valid);
+                    consumed = self.pending.len();
+                    break;
+                }
+                Err(error) => {
+                    let valid_up_to = error.valid_up_to();
+                    // O trecho até `valid_up_to` já foi validado por `from_utf8`.
+                    output.push_str(
+                        std::str::from_utf8(&self.pending[consumed..consumed + valid_up_to])
+                            .unwrap_or_default(),
+                    );
+                    consumed += valid_up_to;
+                    match error.error_len() {
+                        // Sequência incompleta no FIM do bloco: espera o próximo.
+                        None => break,
+                        Some(invalid) => {
+                            output.push('\u{FFFD}');
+                            consumed += invalid;
+                        }
+                    }
+                }
+            }
+        }
+        self.pending.drain(..consumed);
+        output
+    }
+}
+
 fn append_terminal_output(buffer: &Arc<Mutex<String>>, data: &str) {
     let Ok(mut output) = buffer.lock() else {
         return;
@@ -8554,14 +8598,26 @@ fn start_oauth_callback(app: AppHandle) -> Result<String, AppError> {
                     };
                     let code = loopback_query_value(query, "code");
                     let state = loopback_query_value(query, "state");
-                    let response = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n<!doctype html><meta charset=\"utf-8\"><title>Cactos IDE</title><p>Autenticação concluída. Você pode retornar à Cactos IDE.</p>";
+                    // A API devolve `error` (ex.: cancelled, account_exists) em vez de `code` quando o login não conclui.
+                    let error = loopback_query_value(query, "error").filter(|value| {
+                        value.len() <= 64
+                            && value.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                    });
+                    let message = if error.is_some() {
+                        "Não foi possível concluir o login. Volte à Cactos IDE para ver o motivo."
+                    } else {
+                        "Autenticação concluída. Você pode retornar à Cactos IDE."
+                    };
+                    let response = format!("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n<!doctype html><meta charset=\"utf-8\"><title>Cactos IDE</title><p>{message}</p>");
                     let _ = stream.write_all(response.as_bytes());
-                    if let (Some(code), Some(state)) = (code, state) {
-                        let _ = app.emit(
-                            "cactos-oauth-callback",
-                            serde_json::json!({ "code": code, "state": state }),
-                        );
-                        break;
+                    if let Some(state) = state {
+                        if code.is_some() || error.is_some() {
+                            let _ = app.emit(
+                                "cactos-oauth-callback",
+                                serde_json::json!({ "code": code, "state": state, "error": error }),
+                            );
+                            break;
+                        }
                     }
                 }
                 Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
@@ -8639,11 +8695,15 @@ async fn create_terminal(
     std::thread::spawn(move || {
         let mut reader = pty.reader;
         let mut buffer = [0_u8; 8192];
+        let mut utf8 = Utf8Stream::default();
         loop {
             match reader.read(&mut buffer) {
                 Ok(0) | Err(_) => break,
                 Ok(size) => {
-                    let data = String::from_utf8_lossy(&buffer[..size]).into_owned();
+                    let data = utf8.push(&buffer[..size]);
+                    if data.is_empty() {
+                        continue;
+                    }
                     append_terminal_output(&output_buffer, &data);
                     let _ = app.emit(
                         "terminal-output",
@@ -8767,11 +8827,15 @@ async fn spawn_ssh_terminal(
     std::thread::spawn(move || {
         let mut reader = reader;
         let mut buffer = [0_u8; 8192];
+        let mut utf8 = Utf8Stream::default();
         loop {
             match reader.read(&mut buffer) {
                 Ok(0) | Err(_) => break,
                 Ok(size) => {
-                    let data = String::from_utf8_lossy(&buffer[..size]).into_owned();
+                    let data = utf8.push(&buffer[..size]);
+                    if data.is_empty() {
+                        continue;
+                    }
                     append_terminal_output(&output_buffer, &data);
                     let _ = app.emit(
                         "terminal-output",
@@ -14234,6 +14298,7 @@ pub fn run() {
             browser::browser_window_action,
             browser::close_browser_window,
             browser::browser_window_exists,
+            browser::browser_embed_sync,
             attachment_info,
             attachment_preview,
             reveal_attachment,
@@ -14405,6 +14470,37 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn saida_do_pty_nao_corrompe_caractere_multibyte_partido_entre_leituras() {
+        let texto = "╭──✦ Gemini ─ação 😀 ╯";
+        let bytes = texto.as_bytes();
+        // Qualquer ponto de corte, inclusive no meio de `─` (3 bytes) e do emoji (4 bytes).
+        for corte in 0..=bytes.len() {
+            let mut stream = Utf8Stream::default();
+            let mut saida = stream.push(&bytes[..corte]);
+            saida.push_str(&stream.push(&bytes[corte..]));
+            assert_eq!(saida, texto, "corte em {corte}");
+        }
+        // Um byte por vez.
+        let mut stream = Utf8Stream::default();
+        let saida: String = bytes.iter().map(|byte| stream.push(&[*byte])).collect();
+        assert_eq!(saida, texto);
+        assert!(stream.pending.is_empty());
+    }
+
+    #[test]
+    fn saida_do_pty_so_substitui_bytes_realmente_invalidos() {
+        let mut stream = Utf8Stream::default();
+        // 0xFF nunca é UTF-8 válido; o resto deve passar intacto, inclusive um `─` partido depois dele.
+        let mut saida = stream.push(&[b'a', 0xFF, b'b', 0xE2, 0x94]);
+        saida.push_str(&stream.push(&[0x80, b'c']));
+        assert_eq!(saida, "a\u{FFFD}b─c");
+        // Início de sequência seguido de byte inválido: o início incompleto vira U+FFFD e o byte seguinte é preservado.
+        let mut stream = Utf8Stream::default();
+        assert_eq!(stream.push(&[0xE2, b'x']), "\u{FFFD}x");
+        assert_eq!(stream.push(&[]), "");
+    }
     #[test]
     fn terminal_embutido_tem_cores_completas_e_nao_herda_marcadores_de_outra_sessao() {
         let mut command = CommandBuilder::new("sh");

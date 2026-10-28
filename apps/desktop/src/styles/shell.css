@@ -204,7 +204,9 @@ body.cx-resizing iframe { pointer-events: none; }
 .cx-empty-icon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--surface-hover); }
 .cx-avatar { display: inline-grid; place-items: center; flex: 0 0 auto; border-radius: 50%; object-fit: cover; }
 .cx-avatar--fallback { color: var(--text-primary); background: var(--surface-selected); font-weight: 600; letter-spacing: -0.02em; }
-.cx-toast { position: fixed; z-index: var(--z-modal); left: 50%; bottom: 36px; transform: translateX(-50%); display: flex; gap: 12px; align-items: center; max-width: min(560px, calc(100vw - 32px)); padding: 10px 14px; font-size: 12px; color: var(--text-primary); background: var(--card); border: 1px solid var(--danger); border-radius: var(--radius-md); box-shadow: 0 10px 30px rgb(0 0 0 / 0.45); }
+.cx-toast { position: fixed; z-index: var(--z-modal); left: 50%; top: 52px; transform: translateX(-50%); animation: cx-toast-in .18s ease-out; display: flex; gap: 12px; align-items: center; max-width: min(560px, calc(100vw - 32px)); padding: 10px 14px; font-size: 12px; color: var(--text-primary); background: var(--card); border: 1px solid var(--danger); border-radius: var(--radius-md); box-shadow: 0 10px 30px rgb(0 0 0 / 0.45); }
+@keyframes cx-toast-in { from { opacity: 0; transform: translate(-50%, -8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@media (prefers-reduced-motion: reduce) { .cx-toast { animation: none; } }
 .cx-toast button { color: var(--text-muted); background: transparent; border: 0; font-size: 16px; cursor: pointer; }
 
 /* ───────── sidebar ───────── */

@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react';
 import type { Project, Workspace } from '@cactos-ide/shared-types';
 
-export type NodePatch = { title?: string; data?: Record<string, unknown>; width?: number; height?: number };
+export type NodePatch = { title?: string; data?: Record<string, unknown>; width?: number; height?: number; x?: number; y?: number };
 
 /** Ações que os nós podem pedir ao Canvas, sem conhecer o estado interno nem a persistência. */
 export type CanvasActions = {
@@ -23,6 +23,10 @@ export type CanvasActions = {
   openDiff: (path: string, original: string) => void;
   chooseAgentFor: (nodeId: string) => void;
   reorderNode: (id: string, direction: 'front' | 'back') => void;
+  /** Painéis ampliados no momento (têm tamanho original guardado para restaurar). */
+  expandedIds?: string[];
+  /** Amplia o painel para ~90% da área visível ou restaura o tamanho/posição anteriores. */
+  toggleExpand?: (id: string) => void;
   /** Nós de agente do canvas e a sessão PTY de cada um (se estiver ativa). */
   agentNodes: Array<{ id: string; title: string; sessionId: string | null }>;
   /** Cria uma conexão VISUAL com rótulo; devolve false se já existir. */
@@ -50,6 +54,8 @@ export const CanvasActionsContext = createContext<CanvasActions>({
   openDiff: noop,
   chooseAgentFor: noop,
   reorderNode: noop,
+  expandedIds: [],
+  toggleExpand: noop,
   agentNodes: [],
   linkNodes: () => false,
   typeIntoNode: async () => false,

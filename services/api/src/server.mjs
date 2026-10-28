@@ -11,9 +11,11 @@ import {
   createCipheriv,
   createDecipheriv,
 } from 'node:crypto';
-import { mkdirSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { isUniqueViolation, openDatabase } from './db.mjs';
+import { createEmailDeliverer } from './email.mjs';
+import { createJwksCache, verifyGoogleIdToken } from './oidc.mjs';
 import { URL } from 'node:url';
 import {
   readReleaseManifest,
@@ -48,17 +50,18 @@ import {
   trelloMemberBoardsEndpoint,
 } from './taskhub-trello.mjs';
 
-const port = Number(process.env.CACTOS_API_PORT ?? 8787);
-const host = process.env.CACTOS_API_HOST ?? '127.0.0.1';
-const databasePath = resolve(process.env.CACTOS_API_DATABASE ?? './data/cactos.sqlite3');
+// Heroku (e similares) injeta PORT e exige escutar em todas as interfaces.
+const port = Number(process.env.CACTOS_API_PORT ?? process.env.PORT ?? 8787);
+const host = process.env.CACTOS_API_HOST ?? (process.env.PORT ? '0.0.0.0' : '127.0.0.1');
+const trustProxy = process.env.CACTOS_TRUST_PROXY === 'true';
 const allowedOrigins = new Set(
   (process.env.CACTOS_ALLOWED_ORIGINS ?? 'http://localhost:5173')
     .split(',')
     .map((value) => value.trim())
     .filter(Boolean),
 );
-const emailWebhookUrl = String(process.env.CACTOS_EMAIL_WEBHOOK_URL ?? '').trim();
-const emailDeliveryConfigured = Boolean(emailWebhookUrl);
+const emailDelivery = createEmailDeliverer();
+const emailDeliveryConfigured = emailDelivery.configured;
 const webBaseUrl = String(process.env.CACTOS_WEB_BASE_URL ?? 'http://localhost:5173').replace(
   /\/$/,
   '',
@@ -71,6 +74,8 @@ const grantMinutes = 10;
 const adminMfaRequired =
   process.env.CACTOS_ADMIN_MFA_REQUIRED === 'true' || process.env.NODE_ENV === 'production';
 const rateLimiter = createRateLimiter();
+const oauthLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 30, maxEntries: 5_000 });
+const RECENT_AUTH_MS = 15 * 60_000;
 const loginAttemptLimiter = createRateLimiter({
   windowMs: 15 * 60_000,
   maxRequests: 10,
@@ -91,6 +96,9 @@ const allowedEventTypes = new Set([
   'app.first_open',
   'onboarding.completed',
   'usage.active',
+  'auth.oauth.link',
+  'auth.oauth.unlink',
+  'auth.oauth.failed',
   'taskhub.connected',
   'taskhub.disconnected',
   'taskhub.sync',
@@ -100,11 +108,8 @@ const allowedEventTypes = new Set([
   'error.sanitized',
 ]);
 
-mkdirSync(dirname(databasePath), { recursive: true });
-const db = new DatabaseSync(databasePath);
-db.exec(`
-  PRAGMA journal_mode = WAL;
-  PRAGMA foreign_keys = ON;
+const db = await openDatabase();
+await db.exec(`
   CREATE TABLE IF NOT EXISTS users (
     id TEXT PRIMARY KEY NOT NULL,
     name TEXT NOT NULL,
@@ -260,17 +265,46 @@ db.exec(`
 `);
 
 // Acompanhamento do fluxo OAuth do Task Hub (cliente consulta o resultado real em vez de presumir).
-{
-  if (!db.prepare('PRAGMA table_info(taskhub_connections)').all().some((column) => column.name === 'account_name'))
-    db.exec('ALTER TABLE taskhub_connections ADD COLUMN account_name TEXT');
-  const columns = db.prepare('PRAGMA table_info(taskhub_oauth_states)').all().map((column) => column.name);
-  for (const [name, ddl] of [
-    ['flow_id', 'ALTER TABLE taskhub_oauth_states ADD COLUMN flow_id TEXT'],
-    ['status', "ALTER TABLE taskhub_oauth_states ADD COLUMN status TEXT NOT NULL DEFAULT 'pending'"],
-    ['error_code', 'ALTER TABLE taskhub_oauth_states ADD COLUMN error_code TEXT'],
-  ])
-    if (!columns.includes(name)) db.exec(ddl);
-  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_taskhub_oauth_flow ON taskhub_oauth_states(flow_id) WHERE flow_id IS NOT NULL');
+async function ensureColumn(table, column, definition) {
+  if (db.dialect === 'postgres') {
+    await db.exec(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS ${column} ${definition}`);
+    return;
+  }
+  const columns = (await db.prepare(`PRAGMA table_info(${table})`).all()).map((row) => row.name);
+  if (!columns.includes(column))
+    await db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+}
+await ensureColumn('taskhub_connections', 'account_name', 'TEXT');
+await ensureColumn('taskhub_oauth_states', 'flow_id', 'TEXT');
+await ensureColumn('taskhub_oauth_states', 'status', "TEXT NOT NULL DEFAULT 'pending'");
+await ensureColumn('taskhub_oauth_states', 'error_code', 'TEXT');
+// Login social (conta Cactos): perfil do provedor, vínculo e proteção do retorno ao desktop.
+await ensureColumn('users', 'password_set', 'INTEGER NOT NULL DEFAULT 1');
+await ensureColumn('users', 'avatar_url', 'TEXT');
+await ensureColumn('oauth_accounts', 'login', 'TEXT');
+await ensureColumn('oauth_accounts', 'display_name', 'TEXT');
+await ensureColumn('oauth_accounts', 'avatar_url', 'TEXT');
+await ensureColumn('oauth_accounts', 'email_verified', 'INTEGER NOT NULL DEFAULT 1');
+await ensureColumn('oauth_accounts', 'last_login_at', 'TEXT');
+await ensureColumn('oauth_states', 'nonce', 'TEXT');
+await ensureColumn('oauth_states', 'link_user_id', 'TEXT');
+await ensureColumn('oauth_states', 'binding_hash', 'TEXT');
+await ensureColumn('desktop_oauth_states', 'nonce', 'TEXT');
+await ensureColumn('desktop_oauth_states', 'desktop_challenge', 'TEXT');
+await ensureColumn('desktop_auth_codes', 'desktop_challenge', 'TEXT');
+await db.exec(
+  'CREATE INDEX IF NOT EXISTS idx_oauth_accounts_user ON oauth_accounts(user_id, provider)',
+);
+await db.exec(
+  'CREATE UNIQUE INDEX IF NOT EXISTS idx_taskhub_oauth_flow ON taskhub_oauth_states(flow_id) WHERE flow_id IS NOT NULL',
+);
+// No Postgres o esquema do MFA administrativo é aplicado na subida (no SQLite continua sendo migração manual).
+if (db.dialect === 'postgres') {
+  const migration = await readFile(
+    resolve(import.meta.dirname, '../migrations/001_admin_mfa_individual.sql'),
+    'utf8',
+  );
+  await db.exec(migration.replace(/^PRAGMA .*$/gm, ''));
 }
 
 const now = () => new Date();
@@ -286,21 +320,40 @@ const isEmail = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 const isPassword = (value) => typeof value === 'string' && value.length >= 8 && value.length <= 256;
 const json = (value) => JSON.stringify(value);
 
+function googleEndpoints() {
+  const override =
+    process.env.NODE_ENV === 'test'
+      ? String(process.env.CACTOS_TEST_GOOGLE_ORIGIN ?? '').trim()
+      : '';
+  return override
+    ? {
+        auth: `${override}/o/oauth2/v2/auth`,
+        token: `${override}/token`,
+        jwks: `${override}/certs`,
+      }
+    : {
+        auth: 'https://accounts.google.com/o/oauth2/v2/auth',
+        token: 'https://oauth2.googleapis.com/token',
+        jwks: 'https://www.googleapis.com/oauth2/v3/certs',
+      };
+}
+const googleJwks = createJwksCache(() => fetchJson(googleEndpoints().jwks));
+
 function oauthProviderConfig(provider) {
   if (provider === 'google') {
     const clientId = String(process.env.CACTOS_GOOGLE_CLIENT_ID ?? '').trim();
     const clientSecret = String(process.env.CACTOS_GOOGLE_CLIENT_SECRET ?? '').trim();
     const redirectUri = String(process.env.CACTOS_GOOGLE_REDIRECT_URI ?? '').trim();
     if (!clientId || !clientSecret || !redirectUri) return null;
+    const endpoints = googleEndpoints();
     return {
       provider,
       clientId,
       clientSecret,
       redirectUri,
-      authorizationEndpoint: 'https://accounts.google.com/o/oauth2/v2/auth',
-      tokenEndpoint: 'https://oauth2.googleapis.com/token',
+      authorizationEndpoint: endpoints.auth,
+      tokenEndpoint: endpoints.token,
       scope: 'openid email profile',
-      userInfoEndpoint: 'https://openidconnect.googleapis.com/v1/userinfo',
     };
   }
   if (provider === 'github') {
@@ -313,10 +366,11 @@ function oauthProviderConfig(provider) {
       clientId,
       clientSecret,
       redirectUri,
-      authorizationEndpoint: 'https://github.com/login/oauth/authorize',
-      tokenEndpoint: 'https://github.com/login/oauth/access_token',
-      scope: 'read:user user:email',
-      userInfoEndpoint: 'https://api.github.com/user',
+      authorizationEndpoint: `${githubOrigin()}/login/oauth/authorize`,
+      tokenEndpoint: `${githubOrigin()}/login/oauth/access_token`,
+      // `/user` devolve o perfil público sem escopo; `user:email` basta para ler e-mails verificados.
+      scope: 'user:email',
+      userInfoEndpoint: `${githubApiOrigin()}/user`,
     };
   }
   return null;
@@ -358,11 +412,17 @@ function decryptTaskHubSecret(value) {
 
 /** Origem do GitHub; só em NODE_ENV=test pode apontar para um servidor falso. */
 function githubOrigin() {
-  const override = process.env.NODE_ENV === 'test' ? String(process.env.CACTOS_TEST_GITHUB_ORIGIN ?? '').trim() : '';
+  const override =
+    process.env.NODE_ENV === 'test'
+      ? String(process.env.CACTOS_TEST_GITHUB_ORIGIN ?? '').trim()
+      : '';
   return override || 'https://github.com';
 }
 function githubApiOrigin() {
-  const override = process.env.NODE_ENV === 'test' ? String(process.env.CACTOS_TEST_GITHUB_API_ORIGIN ?? '').trim() : '';
+  const override =
+    process.env.NODE_ENV === 'test'
+      ? String(process.env.CACTOS_TEST_GITHUB_API_ORIGIN ?? '').trim()
+      : '';
   return override || 'https://api.github.com';
 }
 
@@ -470,16 +530,27 @@ function taskHubProviderLabel(provider) {
   return labels[provider] ?? provider;
 }
 
-function taskHubAuthorizationUrl(config, userId, { jiraWriteAccess = false } = {}) {
+async function taskHubAuthorizationUrl(config, userId, { jiraWriteAccess = false } = {}) {
   const state = newToken();
   const verifier = config.pkce ? newToken() : null;
   const stateProvider =
     config.provider === 'jira' && jiraWriteAccess ? 'jira_write' : config.provider;
   const flowId = randomUUID();
   const expiresAt = future(10 * 60_000);
-  db.prepare(
-    'INSERT INTO taskhub_oauth_states (state_hash, user_id, provider, code_verifier, redirect_uri, created_at, expires_at, flow_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-  ).run(hashToken(state), userId, stateProvider, verifier, config.redirectUri, iso(), expiresAt, flowId);
+  await db
+    .prepare(
+      'INSERT INTO taskhub_oauth_states (state_hash, user_id, provider, code_verifier, redirect_uri, created_at, expires_at, flow_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    )
+    .run(
+      hashToken(state),
+      userId,
+      stateProvider,
+      verifier,
+      config.redirectUri,
+      iso(),
+      expiresAt,
+      flowId,
+    );
   const params = new URLSearchParams({
     client_id: config.clientId,
     redirect_uri: config.redirectUri,
@@ -487,7 +558,11 @@ function taskHubAuthorizationUrl(config, userId, { jiraWriteAccess = false } = {
     state,
   });
   if (config.provider === 'jira') {
-    return { url: buildJiraAuthorizationUrl(config, state, { writeAccess: jiraWriteAccess }), flowId, expiresAt };
+    return {
+      url: buildJiraAuthorizationUrl(config, state, { writeAccess: jiraWriteAccess }),
+      flowId,
+      expiresAt,
+    };
   } else if (config.provider === 'trello') {
     params.set('scope', config.scope);
     params.set('prompt', 'consent');
@@ -615,15 +690,17 @@ async function refreshTaskHubConnection(connection) {
   if (!token.access_token) throw new Error('taskhub_refresh_missing_access_token');
   const nextRefresh = token.refresh_token ?? refreshToken;
   const expiresAtNext = token.expires_in ? future(Number(token.expires_in) * 1000) : null;
-  db.prepare(
-    "UPDATE taskhub_connections SET access_token_ciphertext = ?, refresh_token_ciphertext = ?, token_expires_at = ?, status = 'connected', error = NULL, updated_at = ? WHERE id = ?",
-  ).run(
-    encryptTaskHubSecret(token.access_token),
-    encryptTaskHubSecret(nextRefresh),
-    expiresAtNext,
-    iso(),
-    connection.id,
-  );
+  await db
+    .prepare(
+      "UPDATE taskhub_connections SET access_token_ciphertext = ?, refresh_token_ciphertext = ?, token_expires_at = ?, status = 'connected', error = NULL, updated_at = ? WHERE id = ?",
+    )
+    .run(
+      encryptTaskHubSecret(token.access_token),
+      encryptTaskHubSecret(nextRefresh),
+      expiresAtNext,
+      iso(),
+      connection.id,
+    );
   return {
     ...connection,
     access_token_ciphertext: encryptTaskHubSecret(token.access_token),
@@ -1326,10 +1403,17 @@ function parseCookies(request) {
 }
 
 function setCookie(response, name, value, options = {}) {
-  const attributes = [`${name}=${encodeURIComponent(value)}`, 'Path=/', 'HttpOnly', 'SameSite=Lax'];
+  const attributes = [
+    `${name}=${encodeURIComponent(value)}`,
+    `Path=${options.path ?? '/'}`,
+    'HttpOnly',
+    'SameSite=Lax',
+  ];
   if (options.maxAge !== undefined) attributes.push(`Max-Age=${options.maxAge}`);
   if (options.secure) attributes.push('Secure');
-  response.setHeader('Set-Cookie', attributes.join('; '));
+  const existing = response.getHeader('Set-Cookie');
+  const list = existing ? (Array.isArray(existing) ? existing : [String(existing)]) : [];
+  response.setHeader('Set-Cookie', [...list, attributes.join('; ')]);
 }
 
 function cors(request, response) {
@@ -1349,12 +1433,21 @@ function cors(request, response) {
   response.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
 }
 
+// Origens extras tratadas como o app desktop (ex.: http://localhost:1420 no `tauri dev` contra o staging).
+const desktopExtraOrigins = new Set(
+  (process.env.CACTOS_DESKTOP_EXTRA_ORIGINS ?? '')
+    .split(',')
+    .map((value) => value.trim())
+    .filter(Boolean),
+);
+
 function isDesktopOrigin(request) {
   const origin = request.headers.origin;
   return (
     origin === 'tauri://localhost' ||
     origin === 'https://tauri.localhost' ||
-    origin === 'http://tauri.localhost'
+    origin === 'http://tauri.localhost' ||
+    (origin !== undefined && desktopExtraOrigins.has(origin))
   );
 }
 
@@ -1380,8 +1473,20 @@ async function readBody(request) {
   }
 }
 
+/** IP do cliente. Atrás do roteador do Heroku usa a última entrada de X-Forwarded-For (a que o roteador acrescentou). */
+function clientAddress(request) {
+  if (trustProxy) {
+    const forwarded = String(request.headers['x-forwarded-for'] ?? '')
+      .split(',')
+      .map((part) => part.trim())
+      .filter(Boolean);
+    if (forwarded.length) return forwarded[forwarded.length - 1];
+  }
+  return request.socket.remoteAddress ?? 'unknown';
+}
+
 function rateLimit(request, response) {
-  const address = request.socket.remoteAddress ?? 'unknown';
+  const address = clientAddress(request);
   const decision = rateLimiter(address);
   if (!decision.allowed) {
     response.setHeader('retry-after', String(decision.retryAfterSeconds));
@@ -1402,14 +1507,16 @@ function publicUser(user) {
     role: user.role,
     emailVerified: Boolean(user.email_verified),
     createdAt: user.created_at,
+    avatarUrl: user.avatar_url ?? null,
+    passwordSet: user.password_set === undefined ? true : Number(user.password_set) !== 0,
   };
 }
 
-function getSession(request) {
+async function getSession(request) {
   const bearer = String(request.headers.authorization ?? '').match(/^Bearer\s+(.+)$/i)?.[1];
   const token = bearer ?? parseCookies(request).cactos_session;
   if (!token) return null;
-  const session = db
+  const session = await db
     .prepare(
       `SELECT sessions.*, users.name, users.email, users.role, users.email_verified, users.blocked_at FROM sessions JOIN users ON users.id = sessions.user_id WHERE sessions.token_hash = ? AND sessions.revoked_at IS NULL AND sessions.expires_at > ? AND sessions.created_at > ?`,
     )
@@ -1419,7 +1526,7 @@ function getSession(request) {
       new Date(Date.now() - sessionAbsoluteDays * 86_400_000).toISOString(),
     );
   if (!session || session.blocked_at) return null;
-  db.prepare('UPDATE sessions SET last_seen_at = ? WHERE id = ?').run(iso(), session.id);
+  await db.prepare('UPDATE sessions SET last_seen_at = ? WHERE id = ?').run(iso(), session.id);
   return {
     token,
     session,
@@ -1433,17 +1540,45 @@ function getSession(request) {
   };
 }
 
-function requireAuth(request, response) {
-  const auth = getSession(request);
+/** Pedidos que mudam estado e autenticam por COOKIE só valem com Origin permitida (defesa em profundidade além do SameSite). */
+function csrfBlocked(request) {
+  if (['GET', 'HEAD', 'OPTIONS'].includes(request.method ?? 'GET')) return false;
+  if (/^Bearer\s+/i.test(String(request.headers.authorization ?? ''))) return false;
+  const origin = request.headers.origin;
+  if (!origin) return false;
+  return !(allowedOrigins.has(origin) || isDesktopOrigin(request));
+}
+
+async function requireAuth(request, response) {
+  const auth = await getSession(request);
   if (!auth) {
     send(response, 401, { error: 'unauthorized', message: 'Faça login para continuar.' });
+    return null;
+  }
+  if (csrfBlocked(request)) {
+    send(response, 403, {
+      error: 'csrf_blocked',
+      message: 'Origem não autorizada para esta ação.',
+    });
     return null;
   }
   return auth;
 }
 
-function requireAdminIdentity(request, response) {
-  const auth = requireAuth(request, response);
+/** Ações sensíveis (vincular/desvincular) exigem autenticação recente da sessão atual. */
+function requireRecentAuth(auth, response) {
+  if (Date.now() - Date.parse(auth.session.created_at) > RECENT_AUTH_MS) {
+    send(response, 403, {
+      error: 'reauth_required',
+      message: 'Por segurança, entre novamente para alterar os métodos de acesso.',
+    });
+    return false;
+  }
+  return true;
+}
+
+async function requireAdminIdentity(request, response) {
+  const auth = await requireAuth(request, response);
   if (!auth) return null;
   if (auth.user.role !== 'admin' || !auth.user.email_verified) {
     send(response, 403, { error: 'forbidden', message: 'Acesso administrativo negado.' });
@@ -1461,13 +1596,18 @@ function adminMfaEncryptionKey() {
   return key.length === 32 ? key : null;
 }
 
-function adminMfaSchemaAvailable() {
+async function adminMfaSchemaAvailable() {
   const requiredTables = ['admin_mfa_factors', 'admin_mfa_recovery_codes', 'admin_mfa_sessions'];
   const available = new Set(
-    db
-      .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'admin_mfa_%'")
-      .all()
-      .map((row) => row.name),
+    (
+      await db
+        .prepare(
+          db.dialect === 'postgres'
+            ? "SELECT table_name AS name FROM information_schema.tables WHERE table_schema = current_schema() AND table_name LIKE 'admin_mfa_%'"
+            : "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'admin_mfa_%'",
+        )
+        .all()
+    ).map((row) => row.name),
   );
   return requiredTables.every((table) => available.has(table));
 }
@@ -1528,15 +1668,66 @@ function matchingTotpCounter(secret, candidate, now = Date.now()) {
 
 function mfaSourceHash(auth, request) {
   return createHash('sha256')
-    .update(`${auth.user.id}:${request.socket.remoteAddress ?? 'unknown'}`)
+    .update(`${auth.user.id}:${clientAddress(request)}`)
     .digest('hex');
 }
 
-function recordMfaFailure(auth, request) {
+const MFA_MAX_ATTEMPTS = 5;
+const MFA_WINDOW_MS = 15 * 60_000;
+
+async function reserveMfaAttempt(auth, sourceHash) {
+  const now = Date.now();
+  const timestamp = iso(new Date(now));
+  const windowStart = iso(new Date(now - MFA_WINDOW_MS));
+  const expired =
+    'admin_mfa_attempts.window_started_at <= ? OR (admin_mfa_attempts.locked_until IS NOT NULL AND admin_mfa_attempts.locked_until <= ?)';
+  // O número da tentativa vem da PRÓPRIA instrução (RETURNING): não dá para ler o incremento de outra requisição.
+  const row = await db
+    .prepare(
+      `INSERT INTO admin_mfa_attempts (user_id, source_hash, failures, window_started_at, locked_until)
+      VALUES (?, ?, 1, ?, NULL)
+      ON CONFLICT(user_id, source_hash) DO UPDATE SET
+        failures = CASE WHEN ${expired} THEN 1 ELSE admin_mfa_attempts.failures + 1 END,
+        window_started_at = CASE WHEN ${expired} THEN excluded.window_started_at ELSE admin_mfa_attempts.window_started_at END,
+        locked_until = CASE WHEN ${expired} THEN NULL ELSE admin_mfa_attempts.locked_until END
+      RETURNING failures, locked_until`,
+    )
+    .get(
+      auth.user.id,
+      sourceHash,
+      timestamp,
+      windowStart,
+      timestamp,
+      windowStart,
+      timestamp,
+      windowStart,
+      timestamp,
+    );
+  const attempt = row?.failures ?? 1;
+  const lockedNow = row?.locked_until && Date.parse(row.locked_until) > now;
+  if (lockedNow || attempt > MFA_MAX_ATTEMPTS) {
+    if (!lockedNow)
+      await db
+        .prepare('UPDATE admin_mfa_attempts SET locked_until=? WHERE user_id=? AND source_hash=?')
+        .run(iso(new Date(now + MFA_WINDOW_MS)), auth.user.id, sourceHash);
+    return { locked: true, attempt };
+  }
+  return { locked: false, attempt };
+}
+
+async function lockMfaIfExhausted(auth, attempt, sourceHash) {
+  if (attempt < MFA_MAX_ATTEMPTS) return false;
+  await db
+    .prepare('UPDATE admin_mfa_attempts SET locked_until=? WHERE user_id=? AND source_hash=?')
+    .run(iso(new Date(Date.now() + MFA_WINDOW_MS)), auth.user.id, sourceHash);
+  return true;
+}
+
+async function recordMfaFailure(auth, request) {
   const sourceHash = mfaSourceHash(auth, request);
   const now = Date.now();
   const timestamp = iso(new Date(now));
-  const existing = db
+  const existing = await db
     .prepare(
       'SELECT failures, window_started_at, locked_until FROM admin_mfa_attempts WHERE user_id = ? AND source_hash = ?',
     )
@@ -1546,40 +1737,48 @@ function recordMfaFailure(auth, request) {
     Date.parse(existing.window_started_at) <= now - 15 * 60_000 ||
     (existing.locked_until && Date.parse(existing.locked_until) <= now);
   if (reset) {
-    db.prepare(
-      'DELETE FROM admin_mfa_attempts WHERE window_started_at < ? AND (locked_until IS NULL OR locked_until <= ?)',
-    ).run(iso(new Date(now - 30 * 24 * 60 * 60_000)), timestamp);
-    db.prepare(
-      `INSERT INTO admin_mfa_attempts (user_id, source_hash, failures, window_started_at, locked_until)
+    await db
+      .prepare(
+        'DELETE FROM admin_mfa_attempts WHERE window_started_at < ? AND (locked_until IS NULL OR locked_until <= ?)',
+      )
+      .run(iso(new Date(now - 30 * 24 * 60 * 60_000)), timestamp);
+    await db
+      .prepare(
+        `INSERT INTO admin_mfa_attempts (user_id, source_hash, failures, window_started_at, locked_until)
       VALUES (?, ?, 1, ?, NULL)
       ON CONFLICT(user_id, source_hash) DO UPDATE SET failures=1, window_started_at=excluded.window_started_at, locked_until=NULL`,
-    ).run(auth.user.id, sourceHash, timestamp);
+      )
+      .run(auth.user.id, sourceHash, timestamp);
   } else {
-    db.prepare(
-      'UPDATE admin_mfa_attempts SET failures=failures+1 WHERE user_id=? AND source_hash=?',
-    ).run(auth.user.id, sourceHash);
+    await db
+      .prepare(
+        'UPDATE admin_mfa_attempts SET failures=failures+1 WHERE user_id=? AND source_hash=?',
+      )
+      .run(auth.user.id, sourceHash);
   }
   const failures =
-    db
-      .prepare('SELECT failures FROM admin_mfa_attempts WHERE user_id=? AND source_hash=?')
-      .get(auth.user.id, sourceHash)?.failures ?? 0;
+    (
+      await db
+        .prepare('SELECT failures FROM admin_mfa_attempts WHERE user_id=? AND source_hash=?')
+        .get(auth.user.id, sourceHash)
+    )?.failures ?? 0;
   if (failures >= 5) {
-    db.prepare(
-      'UPDATE admin_mfa_attempts SET locked_until=? WHERE user_id=? AND source_hash=?',
-    ).run(iso(new Date(now + 15 * 60_000)), auth.user.id, sourceHash);
+    await db
+      .prepare('UPDATE admin_mfa_attempts SET locked_until=? WHERE user_id=? AND source_hash=?')
+      .run(iso(new Date(now + 15 * 60_000)), auth.user.id, sourceHash);
     return true;
   }
   return false;
 }
 
-function verifyAdminFactor(auth, request, candidate) {
+async function verifyAdminFactor(auth, request, candidate) {
   const sourceHash = mfaSourceHash(auth, request);
-  const attempt = db
-    .prepare('SELECT locked_until FROM admin_mfa_attempts WHERE user_id=? AND source_hash=?')
-    .get(auth.user.id, sourceHash);
-  if (attempt?.locked_until && Date.parse(attempt.locked_until) > Date.now())
-    return { ok: false, locked: true };
-  const factor = db
+  // A tentativa é reservada ANTES de verificar (incremento atômico no banco): uma rajada de pedidos
+  // simultâneos recebe números de tentativa distintos e só as 5 primeiras chegam a testar o código.
+  const reserved = await reserveMfaAttempt(auth, sourceHash);
+  if (reserved.locked) return { ok: false, locked: true };
+  const attemptNumber = reserved.attempt;
+  const factor = await db
     .prepare('SELECT * FROM admin_mfa_factors WHERE user_id=? AND enabled_at IS NOT NULL')
     .get(auth.user.id);
   if (!factor) return { ok: false, missing: true };
@@ -1601,14 +1800,14 @@ function verifyAdminFactor(auth, request, candidate) {
       .toLowerCase();
     if (/^[a-f\d]{24}$/.test(normalized)) {
       const candidateHash = createHash('sha256').update(normalized).digest('hex');
-      const recovery = db
+      const recovery = await db
         .prepare(
           'SELECT code_hash FROM admin_mfa_recovery_codes WHERE user_id=? AND used_at IS NULL',
         )
         .all(auth.user.id);
       const matched = recovery.find((row) => constantTimeStringEqual(row.code_hash, candidateHash));
       if (matched) {
-        const consumed = db
+        const consumed = await db
           .prepare(
             'UPDATE admin_mfa_recovery_codes SET used_at=? WHERE user_id=? AND code_hash=? AND used_at IS NULL',
           )
@@ -1618,31 +1817,34 @@ function verifyAdminFactor(auth, request, candidate) {
     }
   }
   if (counter !== null) {
-    db.prepare('UPDATE admin_mfa_factors SET last_counter=?, updated_at=? WHERE user_id=?').run(
-      counter,
-      iso(),
-      auth.user.id,
-    );
+    // Condicional: dois pedidos simultâneos com o mesmo código TOTP não passam ambos (anti-replay).
+    const advanced = await db
+      .prepare(
+        'UPDATE admin_mfa_factors SET last_counter=?, updated_at=? WHERE user_id=? AND last_counter < ?',
+      )
+      .run(counter, iso(), auth.user.id, counter);
+    if (advanced.changes !== 1) counter = null;
   }
   if (counter === null && !usedRecoveryCode) {
-    return { ok: false, locked: recordMfaFailure(auth, request) };
+    return { ok: false, locked: await lockMfaIfExhausted(auth, attemptNumber, sourceHash) };
   }
-  db.prepare('DELETE FROM admin_mfa_attempts WHERE user_id=? AND source_hash=?').run(
-    auth.user.id,
-    sourceHash,
-  );
-  db.prepare(
-    `INSERT INTO admin_mfa_sessions (session_id, user_id, verified_until, created_at)
+  await db
+    .prepare('DELETE FROM admin_mfa_attempts WHERE user_id=? AND source_hash=?')
+    .run(auth.user.id, sourceHash);
+  await db
+    .prepare(
+      `INSERT INTO admin_mfa_sessions (session_id, user_id, verified_until, created_at)
     VALUES (?, ?, ?, ?)
     ON CONFLICT(session_id) DO UPDATE SET user_id=excluded.user_id, verified_until=excluded.verified_until, created_at=excluded.created_at`,
-  ).run(auth.session.id, auth.user.id, iso(new Date(Date.now() + 5 * 60_000)), iso());
+    )
+    .run(auth.session.id, auth.user.id, iso(new Date(Date.now() + 5 * 60_000)), iso());
   return { ok: true };
 }
 
-function requireAdmin(request, response) {
-  const auth = requireAdminIdentity(request, response);
+async function requireAdmin(request, response) {
+  const auth = await requireAdminIdentity(request, response);
   if (!auth || !adminMfaRequired) return auth;
-  if (!adminMfaSchemaAvailable()) {
+  if (!(await adminMfaSchemaAvailable())) {
     send(response, 503, {
       error: 'admin_mfa_migration_required',
       message: 'O esquema de MFA individual ainda não foi aplicado pelo mantenedor.',
@@ -1656,7 +1858,7 @@ function requireAdmin(request, response) {
     });
     return null;
   }
-  const factor = db
+  const factor = await db
     .prepare('SELECT enabled_at FROM admin_mfa_factors WHERE user_id=?')
     .get(auth.user.id);
   if (!factor?.enabled_at) {
@@ -1666,12 +1868,12 @@ function requireAdmin(request, response) {
     });
     return null;
   }
-  const elevated = db
+  const elevated = await db
     .prepare('SELECT verified_until FROM admin_mfa_sessions WHERE session_id=? AND user_id=?')
     .get(auth.session.id, auth.user.id);
   if (elevated && Date.parse(elevated.verified_until) > Date.now()) return auth;
   const candidate = String(request.headers['x-cactos-admin-otp'] ?? '');
-  const verified = verifyAdminFactor(auth, request, candidate);
+  const verified = await verifyAdminFactor(auth, request, candidate);
   if (!verified.ok) {
     send(response, verified.locked ? 429 : verified.keyUnavailable ? 503 : 401, {
       error: verified.locked
@@ -1725,20 +1927,22 @@ function totpMatches(secret, candidate) {
   return [-1, 0, 1].some((offset) => totpCode(secret, counter + offset) === candidate);
 }
 
-function createSession(user, request, response) {
+async function createSession(user, request, response) {
   const token = newToken();
   const createdAt = iso();
-  db.prepare(
-    'INSERT INTO sessions (id, token_hash, user_id, user_agent, created_at, last_seen_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-  ).run(
-    randomUUID(),
-    hashToken(token),
-    user.id,
-    String(request.headers['user-agent'] ?? '').slice(0, 300),
-    createdAt,
-    createdAt,
-    future(sessionDays * 86_400_000),
-  );
+  await db
+    .prepare(
+      'INSERT INTO sessions (id, token_hash, user_id, user_agent, created_at, last_seen_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    )
+    .run(
+      randomUUID(),
+      hashToken(token),
+      user.id,
+      String(request.headers['user-agent'] ?? '').slice(0, 300),
+      createdAt,
+      createdAt,
+      future(sessionDays * 86_400_000),
+    );
   setCookie(response, 'cactos_session', token, {
     maxAge: sessionDays * 86_400,
     secure: process.env.NODE_ENV === 'production',
@@ -1750,19 +1954,49 @@ function pkceChallenge(verifier) {
   return createHash('sha256').update(verifier).digest('base64url');
 }
 
-function oauthAuthorizationUrl(config) {
+/**
+ * Cria uma tentativa de login/cadastro/vínculo. `state`, `nonce` (Google) e verificador PKCE são aleatórios e guardados
+ * só como hash/valor no servidor. Web: o navegador recebe um cookie de vínculo (`binding`) — o callback só vale no mesmo navegador.
+ * Desktop: o retorno só é trocado por quem apresentar o verificador PKCE do próprio desktop (`desktopChallenge`).
+ */
+async function createOAuthAttempt(config, { desktop = null, linkUserId = null } = {}) {
   const state = newToken();
   const verifier = newToken();
-  db.prepare(
-    'INSERT INTO oauth_states (state_hash, provider, code_verifier, redirect_uri, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)',
-  ).run(
-    hashToken(state),
-    config.provider,
-    verifier,
-    config.redirectUri,
-    iso(),
-    future(10 * 60_000),
-  );
+  const nonce = config.provider === 'google' ? newToken() : null;
+  const binding = desktop ? null : newToken();
+  if (desktop) {
+    await db
+      .prepare(
+        'INSERT INTO desktop_oauth_states (state_hash, provider, code_verifier, redirect_uri, return_to, created_at, expires_at, nonce, desktop_challenge) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      )
+      .run(
+        hashToken(state),
+        config.provider,
+        verifier,
+        config.redirectUri,
+        desktop.returnTo,
+        iso(),
+        future(10 * 60_000),
+        nonce,
+        desktop.challenge,
+      );
+  } else {
+    await db
+      .prepare(
+        'INSERT INTO oauth_states (state_hash, provider, code_verifier, redirect_uri, created_at, expires_at, nonce, link_user_id, binding_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      )
+      .run(
+        hashToken(state),
+        config.provider,
+        verifier,
+        config.redirectUri,
+        iso(),
+        future(10 * 60_000),
+        nonce,
+        linkUserId,
+        hashToken(binding),
+      );
+  }
   const params = new URLSearchParams({
     client_id: config.clientId,
     redirect_uri: config.redirectUri,
@@ -1772,11 +2006,12 @@ function oauthAuthorizationUrl(config) {
     code_challenge: pkceChallenge(verifier),
     code_challenge_method: 'S256',
   });
+  if (nonce) params.set('nonce', nonce);
   if (config.provider === 'google') {
     params.set('access_type', 'online');
     params.set('prompt', 'select_account');
   }
-  return `${config.authorizationEndpoint}?${params}`;
+  return { url: `${config.authorizationEndpoint}?${params}`, binding };
 }
 
 function isLoopbackRedirect(value) {
@@ -1796,34 +2031,8 @@ function isLoopbackRedirect(value) {
   }
 }
 
-function desktopOAuthAuthorizationUrl(config, returnTo) {
-  const state = newToken();
-  const verifier = newToken();
-  db.prepare(
-    'INSERT INTO desktop_oauth_states (state_hash, provider, code_verifier, redirect_uri, return_to, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-  ).run(
-    hashToken(state),
-    config.provider,
-    verifier,
-    config.redirectUri,
-    returnTo,
-    iso(),
-    future(10 * 60_000),
-  );
-  const params = new URLSearchParams({
-    client_id: config.clientId,
-    redirect_uri: config.redirectUri,
-    response_type: 'code',
-    scope: config.scope,
-    state,
-    code_challenge: pkceChallenge(verifier),
-    code_challenge_method: 'S256',
-  });
-  if (config.provider === 'google') {
-    params.set('access_type', 'online');
-    params.set('prompt', 'select_account');
-  }
-  return `${config.authorizationEndpoint}?${params}`;
+async function desktopOAuthAuthorizationUrl(config, returnTo, challenge) {
+  return (await createOAuthAttempt(config, { desktop: { returnTo, challenge } })).url;
 }
 
 async function fetchJson(url, options = {}) {
@@ -1833,7 +2042,7 @@ async function fetchJson(url, options = {}) {
   return body;
 }
 
-async function exchangeOAuthCode(config, code, verifier) {
+async function exchangeOAuthCode(config, code, verifier, nonce) {
   const body = new URLSearchParams({
     client_id: config.clientId,
     client_secret: config.clientSecret,
@@ -1847,6 +2056,19 @@ async function exchangeOAuthCode(config, code, verifier) {
     headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' },
     body,
   });
+  if (!token.access_token && !token.id_token) throw new Error('oauth_missing_access_token');
+  if (config.provider === 'google') {
+    // OIDC: valida assinatura, emissor, audiência, expiração e nonce; o `sub` é a identidade estável.
+    if (!token.id_token) throw new Error('oidc_missing_id_token');
+    let keys = await googleJwks();
+    try {
+      return verifyGoogleIdToken(token.id_token, { clientId: config.clientId, nonce, jwks: keys });
+    } catch (error) {
+      if (error.message !== 'oidc_unknown_key') throw error;
+      keys = await googleJwks(true); // as chaves do Google rodam: busca de novo uma vez
+      return verifyGoogleIdToken(token.id_token, { clientId: config.clientId, nonce, jwks: keys });
+    }
+  }
   if (!token.access_token) throw new Error('oauth_missing_access_token');
   const profile = await fetchJson(config.userInfoEndpoint, {
     headers: {
@@ -1855,18 +2077,7 @@ async function exchangeOAuthCode(config, code, verifier) {
       'user-agent': 'Cactos-IDE',
     },
   });
-  if (config.provider === 'google') {
-    if (!profile.sub || !isEmail(profile.email) || profile.email_verified !== true)
-      throw new Error('oauth_unverified_email');
-    return {
-      subject: String(profile.sub),
-      email: normalizeEmail(profile.email),
-      name: String(profile.name ?? profile.email)
-        .trim()
-        .slice(0, 120),
-    };
-  }
-  const emails = await fetchJson('https://api.github.com/user/emails', {
+  const emails = await fetchJson(`${githubApiOrigin()}/user/emails`, {
     headers: {
       authorization: `Bearer ${token.access_token}`,
       accept: 'application/vnd.github+json',
@@ -1876,31 +2087,162 @@ async function exchangeOAuthCode(config, code, verifier) {
   });
   const resolved = githubOAuthProfile(profile, emails);
   if (!resolved || !isEmail(resolved.email)) throw new Error('oauth_unverified_email');
-  return resolved;
+  // Os tokens do provedor são descartados aqui: o login da conta Cactos não guarda nenhum.
+  return {
+    ...resolved,
+    login: typeof profile.login === 'string' ? profile.login.slice(0, 80) : null,
+    avatarUrl:
+      typeof profile.avatar_url === 'string' && profile.avatar_url.startsWith('https://')
+        ? profile.avatar_url.slice(0, 500)
+        : null,
+  };
 }
 
-function upsertOAuthUser(profile, provider) {
-  const existingAccount = db
-    .prepare('SELECT user_id FROM oauth_accounts WHERE provider = ? AND subject = ?')
-    .get(provider, profile.subject);
-  if (existingAccount)
-    return db.prepare('SELECT * FROM users WHERE id = ?').get(existingAccount.user_id);
-  const existingUser = db.prepare('SELECT * FROM users WHERE email = ?').get(profile.email);
-  const user =
-    existingUser ??
-    (() => {
-      const id = randomUUID();
-      db.prepare(
-        'INSERT INTO users (id, name, email, password_hash, email_verified, created_at) VALUES (?, ?, ?, ?, 1, ?)',
-      ).run(id, profile.name || profile.email, profile.email, passwordHash(newToken()), iso());
-      return db.prepare('SELECT * FROM users WHERE id = ?').get(id);
-    })();
-  db.prepare('UPDATE users SET email_verified = 1 WHERE id = ?').run(user.id);
+const OAUTH_ACCOUNT_COLUMNS =
+  'id, user_id, provider, subject, email, created_at, updated_at, login, display_name, avatar_url, email_verified, last_login_at';
+
+async function touchOAuthAccount(account, profile) {
+  await db
+    .prepare(
+      'UPDATE oauth_accounts SET email = ?, login = ?, display_name = ?, avatar_url = ?, last_login_at = ?, updated_at = ? WHERE id = ?',
+    )
+    .run(
+      profile.email,
+      profile.login ?? null,
+      profile.name ?? null,
+      profile.avatarUrl ?? null,
+      iso(),
+      iso(),
+      account.id,
+    );
+}
+
+function insertOAuthAccountSql() {
+  return `INSERT INTO oauth_accounts (${OAUTH_ACCOUNT_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`;
+}
+function oauthAccountParams(userId, provider, profile) {
   const timestamp = iso();
-  db.prepare(
-    'INSERT INTO oauth_accounts (id, user_id, provider, subject, email, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-  ).run(randomUUID(), user.id, provider, profile.subject, profile.email, timestamp, timestamp);
-  return db.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
+  return [
+    randomUUID(),
+    userId,
+    provider,
+    profile.subject,
+    profile.email,
+    timestamp,
+    timestamp,
+    profile.login ?? null,
+    profile.name ?? null,
+    profile.avatarUrl ?? null,
+    timestamp,
+  ];
+}
+
+/**
+ * Decide o que fazer com uma identidade validada do provedor. Regras:
+ * - identidade já vinculada → entra na conta vinculada (ou, no fluxo de vínculo, só se for a mesma conta);
+ * - identidade nova + mesmo e-mail de conta VERIFICADA → NÃO vincula (account_exists): a pessoa entra pelo método original e vincula nas configurações;
+ * - identidade nova + mesmo e-mail de conta NÃO verificada → quem prova o e-mail pelo provedor é o dono: a senha cadastrada por terceiros é invalidada e as sessões revogadas (mitigação de pré-sequestro);
+ * - identidade nova + e-mail livre → cria a conta (cadastro automático).
+ */
+async function resolveOAuthIdentity(profile, provider, { linkUserId = null, retry = true } = {}) {
+  const account = await db
+    .prepare(
+      `SELECT ${OAUTH_ACCOUNT_COLUMNS} FROM oauth_accounts WHERE provider = ? AND subject = ?`,
+    )
+    .get(provider, profile.subject);
+  if (account) {
+    if (linkUserId && account.user_id !== linkUserId) return { conflict: 'identity_in_use' };
+    await touchOAuthAccount(account, profile);
+    return {
+      user: await db.prepare('SELECT * FROM users WHERE id = ?').get(account.user_id),
+      created: false,
+    };
+  }
+  if (linkUserId) {
+    const sameProvider = await db
+      .prepare('SELECT id FROM oauth_accounts WHERE user_id = ? AND provider = ?')
+      .get(linkUserId, provider);
+    if (sameProvider) return { conflict: 'provider_already_linked' };
+    try {
+      await db
+        .prepare(insertOAuthAccountSql())
+        .run(...oauthAccountParams(linkUserId, provider, profile));
+    } catch (error) {
+      if (isUniqueViolation(error) && retry)
+        return resolveOAuthIdentity(profile, provider, { linkUserId, retry: false });
+      throw error;
+    }
+    return {
+      user: await db.prepare('SELECT * FROM users WHERE id = ?').get(linkUserId),
+      created: false,
+      linked: true,
+    };
+  }
+  const existingUser = await db.prepare('SELECT * FROM users WHERE email = ?').get(profile.email);
+  if (existingUser && existingUser.email_verified) {
+    // Pode ser a conta que um callback simultâneo da MESMA identidade acabou de criar: reconsulta o vínculo antes de recusar.
+    if (retry) {
+      const created = await db
+        .prepare('SELECT id FROM oauth_accounts WHERE provider = ? AND subject = ?')
+        .get(provider, profile.subject);
+      if (created) return resolveOAuthIdentity(profile, provider, { linkUserId, retry: false });
+    }
+    return { conflict: 'account_exists' };
+  }
+  try {
+    const userId = await db.transaction(async (tx) => {
+      let id = existingUser?.id;
+      if (existingUser) {
+        await tx
+          .prepare(
+            'UPDATE users SET password_hash = ?, password_set = 0, email_verified = 1 WHERE id = ?',
+          )
+          .run(passwordHash(newToken()), id);
+        await tx
+          .prepare('UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL')
+          .run(iso(), id);
+        await tx
+          .prepare(
+            'UPDATE one_time_tokens SET consumed_at = ? WHERE user_id = ? AND consumed_at IS NULL',
+          )
+          .run(iso(), id);
+      } else {
+        id = randomUUID();
+        await tx
+          .prepare(
+            'INSERT INTO users (id, name, email, password_hash, email_verified, created_at, password_set, avatar_url) VALUES (?, ?, ?, ?, 1, ?, 0, ?)',
+          )
+          .run(
+            id,
+            profile.name || profile.email,
+            profile.email,
+            passwordHash(newToken()),
+            iso(),
+            profile.avatarUrl ?? null,
+          );
+      }
+      await tx.prepare(insertOAuthAccountSql()).run(...oauthAccountParams(id, provider, profile));
+      return id;
+    });
+    return {
+      user: await db.prepare('SELECT * FROM users WHERE id = ?').get(userId),
+      created: !existingUser,
+    };
+  } catch (error) {
+    // Dois callbacks simultâneos da mesma identidade: o UNIQUE decide e o perdedor reaproveita o resultado do vencedor.
+    if (isUniqueViolation(error) && retry)
+      return resolveOAuthIdentity(profile, provider, { linkUserId, retry: false });
+    throw error;
+  }
+}
+
+function redirectDesktopOAuthError(response, returnTo, state, code) {
+  response.statusCode = 302;
+  response.setHeader(
+    'Location',
+    `${returnTo}?${new URLSearchParams({ error: code, state }).toString()}`,
+  );
+  response.end();
 }
 
 function redirectOAuthError(response, code) {
@@ -1909,31 +2251,20 @@ function redirectOAuthError(response, code) {
   response.end();
 }
 
-function createOneTimeToken(userId, kind, hours) {
+async function createOneTimeToken(userId, kind, hours) {
   const token = newToken();
-  db.prepare(
-    'INSERT INTO one_time_tokens (token_hash, user_id, kind, created_at, expires_at) VALUES (?, ?, ?, ?, ?)',
-  ).run(hashToken(token), userId, kind, iso(), future(hours * 3_600_000));
+  await db
+    .prepare(
+      'INSERT INTO one_time_tokens (token_hash, user_id, kind, created_at, expires_at) VALUES (?, ?, ?, ?, ?)',
+    )
+    .run(hashToken(token), userId, kind, iso(), future(hours * 3_600_000));
   return token;
 }
 
-async function deliverEmail({ to, subject, text }) {
-  if (!emailWebhookUrl) return false;
-  const headers = { 'content-type': 'application/json' };
-  if (process.env.CACTOS_EMAIL_WEBHOOK_TOKEN)
-    headers.authorization = `Bearer ${process.env.CACTOS_EMAIL_WEBHOOK_TOKEN}`;
-  const response = await fetch(emailWebhookUrl, {
-    method: 'POST',
-    headers,
-    body: json({ to, subject, text }),
-    signal: AbortSignal.timeout(8_000),
-  });
-  if (!response.ok) throw new Error(`email_delivery_${response.status}`);
-  return true;
-}
+const deliverEmail = (message) => emailDelivery.deliver(message);
 
 async function sendVerificationEmail(user, token) {
-  return deliverEmail({
+  return await deliverEmail({
     to: user.email,
     subject: 'Confirme sua conta Cactos',
     text: `Olá, ${user.name}.\n\nConfirme sua conta Cactos neste link:\n${webBaseUrl}/verify?token=${encodeURIComponent(token)}\n\nEste link expira em ${verificationHours} horas.`,
@@ -1941,34 +2272,38 @@ async function sendVerificationEmail(user, token) {
 }
 
 async function sendPasswordResetEmail(user, token) {
-  return deliverEmail({
+  return await deliverEmail({
     to: user.email,
     subject: 'Recuperação de senha Cactos',
     text: `Solicitação de recuperação de senha para sua conta Cactos.\n\nUse este link:\n${webBaseUrl}/reset-password?token=${encodeURIComponent(token)}\n\nEste link expira em ${resetHours} hora.`,
   });
 }
 
-function recordEvent(userId, payload) {
+async function recordEvent(userId, payload) {
   const eventType = String(payload.eventType ?? '').trim();
   if (!allowedEventTypes.has(eventType)) throw new Error('invalid_event_type');
-  db.prepare(
-    'INSERT INTO telemetry_events (id, user_id, event_type, platform, version, source, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-  ).run(
-    randomUUID(),
-    userId ?? null,
-    eventType,
-    String(payload.platform ?? '').slice(0, 40) || null,
-    String(payload.version ?? '').slice(0, 40) || null,
-    String(payload.source ?? '').slice(0, 40) || null,
-    json(safeMetadata(payload.metadata)),
-    iso(),
-  );
+  await db
+    .prepare(
+      'INSERT INTO telemetry_events (id, user_id, event_type, platform, version, source, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    )
+    .run(
+      randomUUID(),
+      userId ?? null,
+      eventType,
+      String(payload.platform ?? '').slice(0, 40) || null,
+      String(payload.version ?? '').slice(0, 40) || null,
+      String(payload.source ?? '').slice(0, 40) || null,
+      json(safeMetadata(payload.metadata)),
+      iso(),
+    );
 }
 
-function recordAdminAction(auth, action, targetId = null, metadata = {}) {
-  db.prepare(
-    'INSERT INTO admin_actions (id, admin_user_id, action, target_id, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-  ).run(randomUUID(), auth.user.id, action, targetId, json(safeMetadata(metadata)), iso());
+async function recordAdminAction(auth, action, targetId = null, metadata = {}) {
+  await db
+    .prepare(
+      'INSERT INTO admin_actions (id, admin_user_id, action, target_id, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+    )
+    .run(randomUUID(), auth.user.id, action, targetId, json(safeMetadata(metadata)), iso());
 }
 
 function releaseDraftPayload(row) {
@@ -2009,21 +2344,35 @@ function validateReleaseDraft(body) {
   return { valid: true, manifest: result.manifest, changelog, announcement };
 }
 
-function bootstrapAdmin() {
+/**
+ * Cria o administrador inicial quando as variáveis estão definidas. Seguro para reinícios:
+ * - nunca altera a senha de uma conta existente;
+ * - nunca promove uma conta existente que não seja administradora (quem cadastrasse o e-mail antes do
+ *   primeiro boot viraria admin). A promoção só ocorre com CACTOS_BOOTSTRAP_ADMIN_PROMOTE_EXISTING=true.
+ */
+async function bootstrapAdmin() {
   const email = normalizeEmail(process.env.CACTOS_BOOTSTRAP_ADMIN_EMAIL);
   const password = process.env.CACTOS_BOOTSTRAP_ADMIN_PASSWORD;
   if (!email || !isEmail(email) || !isPassword(password)) return;
-  const existing = db.prepare('SELECT id, role FROM users WHERE email = ?').get(email);
+  const existing = await db.prepare('SELECT id, role FROM users WHERE email = ?').get(email);
   if (existing) {
-    if (existing.role !== 'admin')
-      db.prepare("UPDATE users SET role = 'admin', email_verified = 1 WHERE id = ?").run(
-        existing.id,
-      );
+    if (existing.role !== 'admin') {
+      if (process.env.CACTOS_BOOTSTRAP_ADMIN_PROMOTE_EXISTING === 'true')
+        await db
+          .prepare("UPDATE users SET role = 'admin', email_verified = 1 WHERE id = ?")
+          .run(existing.id);
+      else
+        console.warn(
+          'bootstrap admin: já existe uma conta com este e-mail que não é administradora; nada foi alterado (use CACTOS_BOOTSTRAP_ADMIN_PROMOTE_EXISTING=true para promovê-la conscientemente).',
+        );
+    }
     return;
   }
-  db.prepare(
-    "INSERT INTO users (id, name, email, password_hash, role, email_verified, created_at) VALUES (?, ?, ?, ?, 'admin', 1, ?)",
-  ).run(randomUUID(), 'Cactos Admin', email, passwordHash(password), iso());
+  await db
+    .prepare(
+      "INSERT INTO users (id, name, email, password_hash, role, email_verified, created_at) VALUES (?, ?, ?, ?, 'admin', 1, ?)",
+    )
+    .run(randomUUID(), 'Cactos Admin', email, passwordHash(password), iso());
 }
 
 function adminMetricFilters(searchParams = new URLSearchParams()) {
@@ -2038,9 +2387,17 @@ function adminMetricFilters(searchParams = new URLSearchParams()) {
   return { periodDays, platform, version };
 }
 
+const daysAgo = (days) => iso(new Date(Date.now() - days * 86_400_000));
+const minutesAgo = (minutes) => iso(new Date(Date.now() - minutes * 60_000));
+/** Campo do JSON de `metadata_json` (TEXT), no dialeto do banco em uso. */
+const metadataField = (key) =>
+  db.dialect === 'postgres'
+    ? `(metadata_json::json ->> '${key}')`
+    : `json_extract(metadata_json, '$.${key}')`;
+
 function telemetryScope(filters, days) {
-  const clauses = [`julianday(created_at) >= julianday('now', '-${days} day')`];
-  const params = [];
+  const clauses = ['created_at >= ?'];
+  const params = [daysAgo(days)];
   if (filters.platform) {
     clauses.push('platform = ?');
     params.push(filters.platform);
@@ -2052,46 +2409,52 @@ function telemetryScope(filters, days) {
   return { sql: clauses.join(' AND '), params };
 }
 
-function metrics(filters = adminMetricFilters()) {
+async function metrics(filters = adminMetricFilters()) {
   const periodScope = telemetryScope(filters, filters.periodDays);
   const dauScope = telemetryScope(filters, 1);
   const mauScope = telemetryScope(filters, 30);
-  const accounts = db.prepare('SELECT COUNT(*) AS count FROM users').get().count;
-  const newAccounts = db
+  const accounts = (await db.prepare('SELECT COUNT(*) AS count FROM users').get()).count;
+  const newAccounts = (
+    await db
+      .prepare('SELECT COUNT(*) AS count FROM users WHERE created_at >= ?')
+      .get(daysAgo(filters.periodDays))
+  ).count;
+  const dau = (
+    await db
+      .prepare(
+        `SELECT COUNT(DISTINCT user_id) AS count FROM telemetry_events WHERE user_id IS NOT NULL AND ${dauScope.sql}`,
+      )
+      .get(...dauScope.params)
+  ).count;
+  const mau = (
+    await db
+      .prepare(
+        `SELECT COUNT(DISTINCT user_id) AS count FROM telemetry_events WHERE user_id IS NOT NULL AND ${mauScope.sql}`,
+      )
+      .get(...mauScope.params)
+  ).count;
+  const online = (
+    await db
+      .prepare(
+        'SELECT COUNT(*) AS count FROM sessions WHERE revoked_at IS NULL AND expires_at > ? AND last_seen_at >= ?',
+      )
+      .get(iso(), minutesAgo(5))
+  ).count;
+  const downloads = await db
     .prepare(
-      `SELECT COUNT(*) AS count FROM users WHERE julianday(created_at) >= julianday('now', '-${filters.periodDays} day')`,
-    )
-    .get().count;
-  const dau = db
-    .prepare(
-      `SELECT COUNT(DISTINCT user_id) AS count FROM telemetry_events WHERE user_id IS NOT NULL AND ${dauScope.sql}`,
-    )
-    .get(...dauScope.params).count;
-  const mau = db
-    .prepare(
-      `SELECT COUNT(DISTINCT user_id) AS count FROM telemetry_events WHERE user_id IS NOT NULL AND ${mauScope.sql}`,
-    )
-    .get(...mauScope.params).count;
-  const online = db
-    .prepare(
-      "SELECT COUNT(*) AS count FROM sessions WHERE revoked_at IS NULL AND julianday(expires_at) > julianday('now') AND julianday(last_seen_at) >= julianday('now', '-5 minutes')",
-    )
-    .get().count;
-  const downloads = db
-    .prepare(
-      `SELECT json_extract(metadata_json, '$.os') AS platform, json_extract(metadata_json, '$.arch') AS arch, version, event_type AS stage, COUNT(*) AS count FROM telemetry_events WHERE event_type IN ('download.authorized','download.started','download.completed','download.failed') AND ${periodScope.sql} GROUP BY platform, arch, version, stage ORDER BY platform, arch, version, stage LIMIT 100`,
+      `SELECT ${metadataField('os')} AS platform, ${metadataField('arch')} AS arch, version, event_type AS stage, COUNT(*) AS count FROM telemetry_events WHERE event_type IN ('download.authorized','download.started','download.completed','download.failed') AND ${periodScope.sql} GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, 4 LIMIT 100`,
     )
     .all(...periodScope.params);
-  const funnel = db
+  const funnel = await db
     .prepare(
       `SELECT event_type, COUNT(DISTINCT user_id) AS users, COUNT(*) AS events FROM telemetry_events WHERE user_id IS NOT NULL AND event_type IN ('landing.viewed','account.created','auth.login','download.authorized','download.started','download.completed','app.first_open','onboarding.completed','usage.active') AND ${periodScope.sql} GROUP BY event_type`,
     )
     .all(...periodScope.params);
-  const sessions = db
+  const sessions = await db
     .prepare(
-      "SELECT COUNT(*) AS active, COUNT(DISTINCT user_id) AS users FROM sessions WHERE revoked_at IS NULL AND julianday(expires_at) > julianday('now')",
+      'SELECT COUNT(*) AS active, COUNT(DISTINCT user_id) AS users FROM sessions WHERE revoked_at IS NULL AND expires_at > ?',
     )
-    .get();
+    .get(iso());
   return {
     generatedAt: iso(),
     filters,
@@ -2108,17 +2471,17 @@ function metrics(filters = adminMetricFilters()) {
   };
 }
 
-function healthMetrics(filters = adminMetricFilters()) {
+async function healthMetrics(filters = adminMetricFilters()) {
   const windowHours = filters.periodDays * 24;
   const scope = telemetryScope(filters, filters.periodDays);
-  const services = db
+  const services = await db
     .prepare(
-      `SELECT source, platform, version, COUNT(*) AS samples, ROUND(AVG(CAST(json_extract(metadata_json, '$.durationMs') AS REAL)), 2) AS averageDurationMs, MAX(created_at) AS lastSeenAt FROM telemetry_events WHERE event_type = 'health.api' AND ${scope.sql} GROUP BY source, platform, version ORDER BY lastSeenAt DESC LIMIT 100`,
+      `SELECT source, platform, version, COUNT(*) AS samples, ROUND(CAST(AVG(CAST(${metadataField('durationMs')} AS DOUBLE PRECISION)) AS NUMERIC), 2) AS "averageDurationMs", MAX(created_at) AS "lastSeenAt" FROM telemetry_events WHERE event_type = 'health.api' AND ${scope.sql} GROUP BY source, platform, version ORDER BY "lastSeenAt" DESC LIMIT 100`,
     )
     .all(...scope.params);
-  const errors = db
+  const errors = await db
     .prepare(
-      `SELECT json_extract(metadata_json, '$.errorCode') AS errorCode, source, platform, version, COUNT(*) AS count, MAX(created_at) AS lastSeenAt FROM telemetry_events WHERE event_type = 'error.sanitized' AND ${scope.sql} GROUP BY errorCode, source, platform, version ORDER BY count DESC, lastSeenAt DESC LIMIT 100`,
+      `SELECT ${metadataField('errorCode')} AS "errorCode", source, platform, version, COUNT(*) AS count, MAX(created_at) AS "lastSeenAt" FROM telemetry_events WHERE event_type = 'error.sanitized' AND ${scope.sql} GROUP BY 1, 2, 3, 4 ORDER BY count DESC, "lastSeenAt" DESC LIMIT 100`,
     )
     .all(...scope.params);
   return {
@@ -2132,6 +2495,10 @@ function healthMetrics(filters = adminMetricFilters()) {
 }
 
 async function handle(request, response) {
+  response.setHeader('X-Content-Type-Options', 'nosniff');
+  response.setHeader('Referrer-Policy', 'no-referrer');
+  if (process.env.NODE_ENV === 'production')
+    response.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   cors(request, response);
   if (request.method === 'OPTIONS') {
     response.statusCode = 204;
@@ -2170,44 +2537,58 @@ async function handle(request, response) {
           message:
             'Aceite os Termos de Uso e a Política de Privacidade vigentes para criar a conta.',
         });
-      if (db.prepare('SELECT id FROM users WHERE email = ?').get(email))
+      if (await db.prepare('SELECT id FROM users WHERE email = ?').get(email))
         return send(response, 409, {
           error: 'email_exists',
           message: 'Este e-mail já está cadastrado.',
         });
       const id = randomUUID();
-      db.prepare(
-        'INSERT INTO users (id, name, email, password_hash, created_at) VALUES (?, ?, ?, ?, ?)',
-      ).run(id, name, email, passwordHash(body.password), iso());
+      try {
+        await db
+          .prepare(
+            'INSERT INTO users (id, name, email, password_hash, created_at) VALUES (?, ?, ?, ?, ?)',
+          )
+          .run(id, name, email, passwordHash(body.password), iso());
+      } catch (error) {
+        // Cadastros simultâneos com o mesmo e-mail: o UNIQUE do banco decide, sem virar erro 500.
+        if (isUniqueViolation(error))
+          return send(response, 409, {
+            error: 'email_exists',
+            message: 'Este e-mail já está cadastrado.',
+          });
+        throw error;
+      }
       const consentSource =
         request.headers['x-cactos-client'] === 'desktop' ? 'desktop' : 'landing';
-      db.prepare(
-        'INSERT INTO consent_records (id, user_id, consent_type, version, source, accepted_at) VALUES (?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?)',
-      ).run(
-        randomUUID(),
-        id,
-        'terms',
-        termsVersion,
-        consentSource,
-        iso(),
-        randomUUID(),
-        id,
-        'privacy',
-        privacyVersion,
-        consentSource,
-        iso(),
-      );
+      await db
+        .prepare(
+          'INSERT INTO consent_records (id, user_id, consent_type, version, source, accepted_at) VALUES (?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?)',
+        )
+        .run(
+          randomUUID(),
+          id,
+          'terms',
+          termsVersion,
+          consentSource,
+          iso(),
+          randomUUID(),
+          id,
+          'privacy',
+          privacyVersion,
+          consentSource,
+          iso(),
+        );
       const deliveryConfigured = emailDeliveryConfigured;
       let deliverySucceeded = false;
       if (deliveryConfigured) {
-        const token = createOneTimeToken(id, 'email_verification', verificationHours);
+        const token = await createOneTimeToken(id, 'email_verification', verificationHours);
         try {
           deliverySucceeded = await sendVerificationEmail({ id, name, email }, token);
         } catch (error) {
           console.error('[cactos-api] falha na entrega de e-mail', error?.message ?? error);
         }
       }
-      recordEvent(id, { eventType: 'account.created', source: 'landing' });
+      await recordEvent(id, { eventType: 'account.created', source: 'landing' });
       if (deliveryConfigured && !deliverySucceeded)
         return send(response, 503, {
           error: 'email_delivery_failed',
@@ -2230,11 +2611,11 @@ async function handle(request, response) {
     if (request.method === 'POST' && path === '/api/auth/verification/resend') {
       const body = await readBody(request);
       const email = normalizeEmail(body.email);
-      const user = db
+      const user = await db
         .prepare('SELECT id, name, email, email_verified FROM users WHERE email = ?')
         .get(email);
       if (user && !user.email_verified && emailDeliveryConfigured) {
-        const token = createOneTimeToken(user.id, 'email_verification', verificationHours);
+        const token = await createOneTimeToken(user.id, 'email_verification', verificationHours);
         try {
           await sendVerificationEmail(user, token);
         } catch (error) {
@@ -2251,7 +2632,7 @@ async function handle(request, response) {
 
     if (request.method === 'GET' && path === '/api/auth/verify') {
       const token = url.searchParams.get('token') ?? '';
-      const row = db
+      const row = await db
         .prepare(
           "SELECT * FROM one_time_tokens WHERE token_hash = ? AND kind = 'email_verification' AND consumed_at IS NULL AND expires_at > ?",
         )
@@ -2261,18 +2642,25 @@ async function handle(request, response) {
           error: 'invalid_token',
           message: 'Token de verificação inválido ou expirado.',
         });
-      db.prepare('UPDATE users SET email_verified = 1 WHERE id = ?').run(row.user_id);
-      db.prepare('UPDATE one_time_tokens SET consumed_at = ? WHERE token_hash = ?').run(
-        iso(),
-        row.token_hash,
-      );
+      // Consumo atômico: só uma requisição vence a disputa pelo mesmo token.
+      const claimed = await db
+        .prepare(
+          'UPDATE one_time_tokens SET consumed_at = ? WHERE token_hash = ? AND consumed_at IS NULL',
+        )
+        .run(iso(), row.token_hash);
+      if (claimed.changes !== 1)
+        return send(response, 400, {
+          error: 'invalid_token',
+          message: 'Token de verificação inválido ou expirado.',
+        });
+      await db.prepare('UPDATE users SET email_verified = 1 WHERE id = ?').run(row.user_id);
       return send(response, 200, { verified: true });
     }
 
     if (request.method === 'POST' && path === '/api/auth/login') {
       const body = await readBody(request);
       const email = normalizeEmail(body.email);
-      const address = request.socket.remoteAddress ?? 'unknown';
+      const address = clientAddress(request);
       const loginDecision = loginAttemptLimiter(`${address}:${hashToken(email)}`);
       if (!loginDecision.allowed) {
         response.setHeader('retry-after', String(loginDecision.retryAfterSeconds));
@@ -2281,7 +2669,7 @@ async function handle(request, response) {
           message: 'Muitas tentativas de login. Aguarde antes de tentar novamente.',
         });
       }
-      const user = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+      const user = await db.prepare('SELECT * FROM users WHERE email = ?').get(email);
       const candidatePassword = typeof body.password === 'string' ? body.password : '';
       const passwordValid =
         candidatePassword.length <= 256 &&
@@ -2298,9 +2686,9 @@ async function handle(request, response) {
           error: 'email_unverified',
           message: 'Confirme seu e-mail antes de entrar.',
         });
-      db.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(iso(), user.id);
-      const sessionToken = createSession(user, request, response);
-      recordEvent(user.id, {
+      await db.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(iso(), user.id);
+      const sessionToken = await createSession(user, request, response);
+      await recordEvent(user.id, {
         eventType: 'auth.login',
         source: request.headers['x-cactos-client'] === 'desktop' ? 'desktop' : 'landing',
       });
@@ -2313,12 +2701,11 @@ async function handle(request, response) {
     }
 
     if (request.method === 'POST' && path === '/api/auth/logout') {
-      const auth = getSession(request);
+      const auth = await getSession(request);
       if (auth)
-        db.prepare('UPDATE sessions SET revoked_at = ? WHERE token_hash = ?').run(
-          iso(),
-          hashToken(auth.token),
-        );
+        await db
+          .prepare('UPDATE sessions SET revoked_at = ? WHERE token_hash = ?')
+          .run(iso(), hashToken(auth.token));
       setCookie(response, 'cactos_session', '', {
         maxAge: 0,
         secure: process.env.NODE_ENV === 'production',
@@ -2327,25 +2714,24 @@ async function handle(request, response) {
     }
 
     if (request.method === 'GET' && path === '/api/auth/me') {
-      const auth = getSession(request);
+      const auth = await getSession(request);
       return send(response, 200, {
         user: auth
-          ? publicUser(db.prepare('SELECT * FROM users WHERE id = ?').get(auth.user.id))
+          ? publicUser(await db.prepare('SELECT * FROM users WHERE id = ?').get(auth.user.id))
           : null,
       });
     }
 
     if (request.method === 'POST' && path === '/api/auth/heartbeat') {
-      const auth = requireAuth(request, response);
+      const auth = await requireAuth(request, response);
       if (!auth) return;
       const now = Date.now();
       const absoluteExpiry = Date.parse(auth.session.created_at) + sessionAbsoluteDays * 86_400_000;
       const expiresAt = new Date(Math.min(now + sessionDays * 86_400_000, absoluteExpiry));
       const maxAge = Math.max(0, Math.floor((expiresAt.getTime() - now) / 1000));
-      db.prepare('UPDATE sessions SET expires_at = ? WHERE id = ?').run(
-        expiresAt.toISOString(),
-        auth.session.id,
-      );
+      await db
+        .prepare('UPDATE sessions SET expires_at = ? WHERE id = ?')
+        .run(expiresAt.toISOString(), auth.session.id);
       if (!request.headers.authorization) {
         setCookie(response, 'cactos_session', auth.token, {
           maxAge,
@@ -2362,10 +2748,10 @@ async function handle(request, response) {
     if (request.method === 'POST' && path === '/api/auth/password-reset/request') {
       const body = await readBody(request);
       const email = normalizeEmail(body.email);
-      const user = db.prepare('SELECT id FROM users WHERE email = ?').get(email);
+      const user = await db.prepare('SELECT id FROM users WHERE email = ?').get(email);
       const deliveryConfigured = emailDeliveryConfigured;
       if (user && deliveryConfigured) {
-        const token = createOneTimeToken(user.id, 'password_reset', resetHours);
+        const token = await createOneTimeToken(user.id, 'password_reset', resetHours);
         try {
           await sendPasswordResetEmail(user, token);
         } catch (error) {
@@ -2388,7 +2774,7 @@ async function handle(request, response) {
           error: 'invalid_reset',
           message: 'Token ou senha inválidos.',
         });
-      const row = db
+      const row = await db
         .prepare(
           "SELECT * FROM one_time_tokens WHERE token_hash = ? AND kind = 'password_reset' AND consumed_at IS NULL AND expires_at > ?",
         )
@@ -2398,25 +2784,42 @@ async function handle(request, response) {
           error: 'invalid_token',
           message: 'Token de recuperação inválido ou expirado.',
         });
-      db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(
-        passwordHash(body.password),
-        row.user_id,
-      );
-      db.prepare('UPDATE one_time_tokens SET consumed_at = ? WHERE token_hash = ?').run(
-        iso(),
-        row.token_hash,
-      );
-      db.prepare('UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL').run(
-        iso(),
-        row.user_id,
-      );
+      const claimed = await db
+        .prepare(
+          'UPDATE one_time_tokens SET consumed_at = ? WHERE token_hash = ? AND consumed_at IS NULL',
+        )
+        .run(iso(), row.token_hash);
+      if (claimed.changes !== 1)
+        return send(response, 400, {
+          error: 'invalid_token',
+          message: 'Token de recuperação inválido ou expirado.',
+        });
+      await db
+        .prepare('UPDATE users SET password_hash = ?, password_set = 1 WHERE id = ?')
+        .run(passwordHash(body.password), row.user_id);
+      await db
+        .prepare('UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL')
+        .run(iso(), row.user_id);
       return send(response, 200, {
         passwordReset: true,
         message: 'Senha alterada. Faça login novamente.',
       });
     }
 
+    const oauthRateLimited = () => {
+      const decision = oauthLimiter(clientAddress(request));
+      if (decision.allowed) return false;
+      response.setHeader('retry-after', String(decision.retryAfterSeconds));
+      send(response, 429, {
+        error: 'rate_limited',
+        message: 'Muitas tentativas de login. Aguarde um instante e tente novamente.',
+      });
+      return true;
+    };
+
+    // Web: devolve a URL de INÍCIO na própria API (é ela que prende o fluxo a este navegador antes de ir ao provedor).
     if (request.method === 'POST' && path === '/api/auth/oauth') {
+      if (oauthRateLimited()) return;
       const body = await readBody(request);
       const provider =
         body.provider === 'google' || body.provider === 'github' ? body.provider : null;
@@ -2431,18 +2834,28 @@ async function handle(request, response) {
           error: 'oauth_not_configured',
           message: `OAuth ${provider} ainda não está configurado neste ambiente; nenhum login foi simulado.`,
         });
-      return send(response, 200, { authorizationUrl: oauthAuthorizationUrl(config) });
+      return send(response, 200, {
+        provider,
+        authorizationUrl: `${new URL(config.redirectUri).origin}/api/auth/oauth/start?provider=${provider}`,
+      });
     }
 
     if (request.method === 'POST' && path === '/api/auth/oauth/desktop/start') {
+      if (oauthRateLimited()) return;
       const body = await readBody(request);
       const provider =
         body.provider === 'google' || body.provider === 'github' ? body.provider : null;
       const returnTo = String(body.redirectUri ?? '').trim();
+      const challenge = String(body.codeChallenge ?? '').trim();
       if (!provider || !isLoopbackRedirect(returnTo))
         return send(response, 400, {
           error: 'invalid_desktop_redirect',
           message: 'Callback local do desktop inválido.',
+        });
+      if (!/^[A-Za-z0-9_-]{43}$/.test(challenge))
+        return send(response, 400, {
+          error: 'invalid_code_challenge',
+          message: 'A solicitação de login do desktop está incompleta (PKCE).',
         });
       const config = oauthProviderConfig(provider);
       if (!config)
@@ -2452,29 +2865,37 @@ async function handle(request, response) {
         });
       return send(response, 200, {
         provider,
-        authorizationUrl: desktopOAuthAuthorizationUrl(config, returnTo),
+        authorizationUrl: await desktopOAuthAuthorizationUrl(config, returnTo, challenge),
       });
     }
 
     if (request.method === 'POST' && path === '/api/auth/oauth/desktop/exchange') {
+      if (oauthRateLimited()) return;
       const body = await readBody(request);
       const code = String(body.code ?? '').trim();
-      if (!code)
+      const verifier = String(body.codeVerifier ?? '').trim();
+      if (!code || !/^[A-Za-z0-9_-]{43,128}$/.test(verifier))
         return send(response, 400, {
           error: 'invalid_desktop_code',
           message: 'Código de autenticação desktop ausente.',
         });
-      const row = db
+      const row = await db
         .prepare(
           'SELECT * FROM desktop_auth_codes WHERE code_hash = ? AND consumed_at IS NULL AND expires_at > ?',
         )
         .get(hashToken(code), iso());
-      if (!row)
+      // Só a instância do desktop que iniciou o login conhece o verificador: outra instância (ou um código
+      // interceptado) não consegue trocar. Verificador errado NÃO consome o código (evita negar o login ao dono).
+      if (
+        !row ||
+        !row.desktop_challenge ||
+        !constantTimeStringEqual(pkceChallenge(verifier), row.desktop_challenge)
+      )
         return send(response, 401, {
           error: 'invalid_desktop_code',
           message: 'Código de autenticação desktop inválido ou expirado.',
         });
-      const consumed = db
+      const consumed = await db
         .prepare(
           'UPDATE desktop_auth_codes SET consumed_at = ? WHERE code_hash = ? AND consumed_at IS NULL',
         )
@@ -2484,15 +2905,15 @@ async function handle(request, response) {
           error: 'invalid_desktop_code',
           message: 'Código de autenticação desktop já utilizado.',
         });
-      const user = db.prepare('SELECT * FROM users WHERE id = ?').get(row.user_id);
+      const user = await db.prepare('SELECT * FROM users WHERE id = ?').get(row.user_id);
       if (!user || user.blocked_at || !user.email_verified)
         return send(response, 403, {
           error: 'account_unavailable',
           message: 'A conta Cactos não está disponível para o desktop.',
         });
-      db.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(iso(), user.id);
-      const sessionToken = createSession(user, request, response);
-      recordEvent(user.id, {
+      await db.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(iso(), user.id);
+      const sessionToken = await createSession(user, request, response);
+      await recordEvent(user.id, {
         eventType: 'auth.oauth.login',
         source: 'desktop',
         metadata: { result: 'success' },
@@ -2501,6 +2922,7 @@ async function handle(request, response) {
     }
 
     if (request.method === 'GET' && path === '/api/auth/oauth/start') {
+      if (oauthRateLimited()) return;
       const provider = url.searchParams.get('provider');
       if (provider !== 'google' && provider !== 'github')
         return send(response, 400, {
@@ -2513,76 +2935,246 @@ async function handle(request, response) {
           error: 'oauth_not_configured',
           message: `OAuth ${provider} ainda não está configurado neste ambiente; nenhum login foi simulado.`,
         });
+      const attempt = await createOAuthAttempt(config);
+      setCookie(response, 'cactos_oauth_binding', attempt.binding, {
+        maxAge: 600,
+        path: '/api/auth/oauth',
+        secure: process.env.NODE_ENV === 'production',
+      });
       response.statusCode = 302;
-      response.setHeader('Location', oauthAuthorizationUrl(config));
+      response.setHeader('Location', attempt.url);
       response.end();
       return;
     }
 
+    // Vincular outro provedor à conta ATUAL (sessão recente obrigatória). Não existe vínculo automático por e-mail.
+    if (request.method === 'POST' && path === '/api/auth/oauth/link/start') {
+      if (oauthRateLimited()) return;
+      const auth = await requireAuth(request, response);
+      if (!auth || !requireRecentAuth(auth, response)) return;
+      const body = await readBody(request);
+      const provider =
+        body.provider === 'google' || body.provider === 'github' ? body.provider : null;
+      const config = provider ? oauthProviderConfig(provider) : null;
+      if (!provider)
+        return send(response, 400, {
+          error: 'invalid_provider',
+          message: 'Provedor OAuth inválido.',
+        });
+      if (!config)
+        return send(response, 503, {
+          error: 'oauth_not_configured',
+          message: `OAuth ${provider} ainda não está configurado neste ambiente.`,
+        });
+      const attempt = await createOAuthAttempt(config, { linkUserId: auth.user.id });
+      return send(response, 200, { provider, authorizationUrl: attempt.url });
+    }
+
     const callbackMatch = path.match(/^\/api\/auth\/oauth\/callback\/(google|github)$/);
     if (request.method === 'GET' && callbackMatch) {
+      if (oauthRateLimited()) return;
       const provider = callbackMatch[1];
       const config = oauthProviderConfig(provider);
       if (!config) return redirectOAuthError(response, 'oauth_not_configured');
       const state = String(url.searchParams.get('state') ?? '');
       const code = String(url.searchParams.get('code') ?? '');
-      if (!state || !code) return redirectOAuthError(response, 'invalid_callback');
-      const desktopStateRow = db
+      const providerError = String(url.searchParams.get('error') ?? '');
+      if (!state) return redirectOAuthError(response, 'invalid_callback');
+      const desktopStateRow = await db
         .prepare(
           'SELECT * FROM desktop_oauth_states WHERE state_hash = ? AND provider = ? AND consumed_at IS NULL AND expires_at > ?',
         )
         .get(hashToken(state), provider, iso());
       const stateRow =
         desktopStateRow ??
-        db
+        (await db
           .prepare(
             'SELECT * FROM oauth_states WHERE state_hash = ? AND provider = ? AND consumed_at IS NULL AND expires_at > ?',
           )
-          .get(hashToken(state), provider, iso());
+          .get(hashToken(state), provider, iso()));
       if (!stateRow || stateRow.redirect_uri !== config.redirectUri)
         return redirectOAuthError(response, 'invalid_state');
-      const consumed = db
+      const consumed = await db
         .prepare(
           `UPDATE ${desktopStateRow ? 'desktop_oauth_states' : 'oauth_states'} SET consumed_at = ? WHERE state_hash = ? AND consumed_at IS NULL`,
         )
         .run(iso(), stateRow.state_hash);
       if (consumed.changes !== 1) return redirectOAuthError(response, 'invalid_state');
-      try {
-        const profile = await exchangeOAuthCode(config, code, stateRow.code_verifier);
-        const user = upsertOAuthUser(profile, provider);
-        if (!user || user.blocked_at) return redirectOAuthError(response, 'account_blocked');
-        db.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(iso(), user.id);
-        if (desktopStateRow) {
-          const handoffCode = newToken();
-          db.prepare(
-            'INSERT INTO desktop_auth_codes (code_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)',
-          ).run(hashToken(handoffCode), user.id, iso(), future(5 * 60_000));
-          response.statusCode = 302;
-          response.setHeader(
-            'Location',
-            `${stateRow.return_to}?${new URLSearchParams({ code: handoffCode, state }).toString()}`,
-          );
-          response.end();
-          return;
+      const isDesktop = Boolean(desktopStateRow);
+      const fail = (reason) => {
+        console.warn(`[cactos-api] oauth recusado provider=${provider} motivo=${reason}`);
+        return isDesktop
+          ? redirectDesktopOAuthError(response, stateRow.return_to, state, reason)
+          : redirectOAuthError(response, reason);
+      };
+      if (providerError)
+        return fail(providerError === 'access_denied' ? 'cancelled' : 'provider_error');
+      if (!code) return fail('invalid_callback');
+      const linkUserId = isDesktop ? null : (stateRow.link_user_id ?? null);
+      if (!isDesktop) {
+        if (linkUserId) {
+          const current = await getSession(request);
+          if (!current || current.user.id !== linkUserId) return fail('session_mismatch');
+        } else {
+          // Anti login-CSRF: o callback só vale no navegador que iniciou o fluxo.
+          const binding = parseCookies(request).cactos_oauth_binding;
+          if (!binding || hashToken(binding) !== stateRow.binding_hash)
+            return fail('invalid_state');
         }
-        createSession(user, request, response);
-        recordEvent(user.id, {
-          eventType: 'auth.oauth.login',
+      }
+      let profile;
+      try {
+        profile = await exchangeOAuthCode(config, code, stateRow.code_verifier, stateRow.nonce);
+      } catch (error) {
+        console.warn(
+          `[cactos-api] falha ao validar identidade provider=${provider}: ${error?.message}`,
+        );
+        return fail(
+          error?.message === 'oauth_unverified_email' ? 'email_unverified' : 'oauth_failed',
+        );
+      }
+      let resolution;
+      try {
+        resolution = await resolveOAuthIdentity(profile, provider, { linkUserId });
+      } catch (error) {
+        console.error('[cactos-api] falha ao resolver identidade OAuth', error?.message ?? error);
+        return fail('oauth_failed');
+      }
+      if (resolution.conflict) return fail(resolution.conflict);
+      const user = resolution.user;
+      if (!user || user.blocked_at) return fail('account_blocked');
+      const clearBinding = () =>
+        setCookie(response, 'cactos_oauth_binding', '', {
+          maxAge: 0,
+          path: '/api/auth/oauth',
+          secure: process.env.NODE_ENV === 'production',
+        });
+      if (linkUserId) {
+        await recordEvent(user.id, {
+          eventType: 'auth.oauth.link',
           source: provider,
           metadata: { provider },
         });
+        clearBinding();
         response.statusCode = 302;
-        response.setHeader('Location', `${webBaseUrl}/?oauth=success`);
+        response.setHeader('Location', `${webBaseUrl}/?oauth=linked`);
         response.end();
-      } catch (error) {
-        console.error('[cactos-api] falha no callback OAuth', error?.message ?? error);
-        return redirectOAuthError(response, 'oauth_failed');
+        return;
       }
+      await db.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(iso(), user.id);
+      if (isDesktop) {
+        const handoffCode = newToken();
+        await db
+          .prepare(
+            'INSERT INTO desktop_auth_codes (code_hash, user_id, created_at, expires_at, desktop_challenge) VALUES (?, ?, ?, ?, ?)',
+          )
+          .run(
+            hashToken(handoffCode),
+            user.id,
+            iso(),
+            future(5 * 60_000),
+            stateRow.desktop_challenge,
+          );
+        response.statusCode = 302;
+        response.setHeader(
+          'Location',
+          `${stateRow.return_to}?${new URLSearchParams({ code: handoffCode, state }).toString()}`,
+        );
+        response.end();
+        return;
+      }
+      await createSession(user, request, response);
+      clearBinding();
+      await recordEvent(user.id, {
+        eventType: 'auth.oauth.login',
+        source: provider,
+        metadata: { provider, created: resolution.created },
+      });
+      response.statusCode = 302;
+      response.setHeader('Location', `${webBaseUrl}/?oauth=success`);
+      response.end();
       return;
     }
 
+    // Métodos de acesso da conta: senha + provedores vinculados.
+    if (request.method === 'GET' && path === '/api/auth/identities') {
+      const auth = await requireAuth(request, response);
+      if (!auth) return;
+      const identities = await db
+        .prepare(
+          'SELECT provider, login, display_name, email, avatar_url, created_at, last_login_at FROM oauth_accounts WHERE user_id = ? ORDER BY created_at',
+        )
+        .all(auth.user.id);
+      const account = await db
+        .prepare('SELECT password_set FROM users WHERE id = ?')
+        .get(auth.user.id);
+      const passwordSet = Number(account?.password_set ?? 1) !== 0;
+      return send(response, 200, {
+        passwordSet,
+        methods: identities.length + (passwordSet ? 1 : 0),
+        identities: identities.map((row) => ({
+          provider: row.provider,
+          login: row.login ?? null,
+          name: row.display_name ?? null,
+          email: row.email ?? null,
+          avatarUrl: row.avatar_url ?? null,
+          linkedAt: row.created_at,
+          lastLoginAt: row.last_login_at ?? null,
+        })),
+      });
+    }
+
+    const identityMatch = path.match(/^\/api\/auth\/identities\/(google|github)$/);
+    if (request.method === 'DELETE' && identityMatch) {
+      const auth = await requireAuth(request, response);
+      if (!auth || !requireRecentAuth(auth, response)) return;
+      const provider = identityMatch[1];
+      const identities = await db
+        .prepare('SELECT id, provider FROM oauth_accounts WHERE user_id = ?')
+        .all(auth.user.id);
+      const target = identities.find((row) => row.provider === provider);
+      if (!target)
+        return send(response, 404, {
+          error: 'identity_not_found',
+          message: 'Este método não está vinculado.',
+        });
+      const account = await db
+        .prepare('SELECT password_set FROM users WHERE id = ?')
+        .get(auth.user.id);
+      const methods = identities.length + (Number(account?.password_set ?? 1) !== 0 ? 1 : 0);
+      if (methods <= 1)
+        return send(response, 409, {
+          error: 'last_method',
+          message:
+            'Este é o único método de acesso da conta. Defina uma senha (recuperação de senha) ou vincule outro provedor antes de remover.',
+        });
+      await db
+        .prepare('DELETE FROM oauth_accounts WHERE id = ? AND user_id = ?')
+        .run(target.id, auth.user.id);
+      await recordEvent(auth.user.id, {
+        eventType: 'auth.oauth.unlink',
+        source: provider,
+        metadata: { provider },
+      });
+      return send(response, 200, { unlinked: provider });
+    }
+
+    // Encerra TODAS as sessões da conta (todos os dispositivos).
+    if (request.method === 'POST' && path === '/api/auth/logout-all') {
+      const auth = await requireAuth(request, response);
+      if (!auth) return;
+      const result = await db
+        .prepare('UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL')
+        .run(iso(), auth.user.id);
+      setCookie(response, 'cactos_session', '', {
+        maxAge: 0,
+        secure: process.env.NODE_ENV === 'production',
+      });
+      return send(response, 200, { loggedOut: true, revoked: result.changes });
+    }
+
     if (request.method === 'POST' && path === '/api/taskhub/oauth/start') {
-      const auth = requireAuth(request, response);
+      const auth = await requireAuth(request, response);
       if (!auth) return;
       const body = await readBody(request);
       const provider = ['github', 'trello', 'notion', 'linear', 'jira'].includes(body.provider)
@@ -2611,7 +3203,7 @@ async function handle(request, response) {
           message:
             'A autorização de gravação Jira está desabilitada neste ambiente. A conexão de leitura continua disponível.',
         });
-      const flow = taskHubAuthorizationUrl(config, auth.user.id, { jiraWriteAccess });
+      const flow = await taskHubAuthorizationUrl(config, auth.user.id, { jiraWriteAccess });
       return send(response, 200, {
         provider,
         authorizationUrl: flow.url,
@@ -2634,13 +3226,25 @@ async function handle(request, response) {
       if (state && providerError) {
         // Usuário recusou (access_denied) ou o provedor falhou: encerra o fluxo pendente com o motivo real.
         const denied = providerError === 'access_denied';
-        db.prepare(
-          "UPDATE taskhub_oauth_states SET consumed_at = ?, status = ?, error_code = ? WHERE state_hash = ? AND consumed_at IS NULL AND provider IN (?, ?)",
-        ).run(iso(), denied ? 'cancelled' : 'failed', denied ? 'access_denied' : 'provider_error', hashToken(state), provider, `${provider}_write`);
-        return redirectOAuthError(response, denied ? 'taskhub_access_denied' : 'taskhub_oauth_failed');
+        await db
+          .prepare(
+            'UPDATE taskhub_oauth_states SET consumed_at = ?, status = ?, error_code = ? WHERE state_hash = ? AND consumed_at IS NULL AND provider IN (?, ?)',
+          )
+          .run(
+            iso(),
+            denied ? 'cancelled' : 'failed',
+            denied ? 'access_denied' : 'provider_error',
+            hashToken(state),
+            provider,
+            `${provider}_write`,
+          );
+        return redirectOAuthError(
+          response,
+          denied ? 'taskhub_access_denied' : 'taskhub_oauth_failed',
+        );
       }
       if (!state || !code) return redirectOAuthError(response, 'taskhub_invalid_callback');
-      const stateRow = db
+      const stateRow = await db
         .prepare(
           'SELECT * FROM taskhub_oauth_states WHERE state_hash = ? AND consumed_at IS NULL AND expires_at > ?',
         )
@@ -2653,7 +3257,7 @@ async function handle(request, response) {
         stateRow.redirect_uri !== config.redirectUri
       )
         return redirectOAuthError(response, 'taskhub_invalid_state');
-      const consumed = db
+      const consumed = await db
         .prepare(
           'UPDATE taskhub_oauth_states SET consumed_at = ? WHERE state_hash = ? AND consumed_at IS NULL',
         )
@@ -2668,25 +3272,29 @@ async function handle(request, response) {
           .map((value) => value.trim())
           .filter(Boolean);
         const timestamp = iso();
-        db.prepare(
-          "INSERT INTO taskhub_connections (id, user_id, provider, label, external_account_id, scopes_json, access_token_ciphertext, refresh_token_ciphertext, token_expires_at, status, last_sync_at, error, created_at, updated_at, account_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?) ON CONFLICT(user_id, provider, external_account_id) DO UPDATE SET account_name=excluded.account_name, label=excluded.label, scopes_json=excluded.scopes_json, access_token_ciphertext=excluded.access_token_ciphertext, refresh_token_ciphertext=excluded.refresh_token_ciphertext, token_expires_at=excluded.token_expires_at, status='connected', error=NULL, updated_at=excluded.updated_at",
-        ).run(
-          randomUUID(),
-          stateRow.user_id,
-          provider,
-          account.label,
-          account.id,
-          json(scopes),
-          encryptTaskHubSecret(token.access_token),
-          token.refresh_token ? encryptTaskHubSecret(token.refresh_token) : null,
-          token.expires_in ? future(Number(token.expires_in) * 1000) : null,
-          'connected',
-          timestamp,
-          timestamp,
-          account.name ?? null,
-        );
-        db.prepare("UPDATE taskhub_oauth_states SET status = 'connected' WHERE state_hash = ?").run(stateRow.state_hash);
-        recordEvent(stateRow.user_id, {
+        await db
+          .prepare(
+            "INSERT INTO taskhub_connections (id, user_id, provider, label, external_account_id, scopes_json, access_token_ciphertext, refresh_token_ciphertext, token_expires_at, status, last_sync_at, error, created_at, updated_at, account_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?) ON CONFLICT(user_id, provider, external_account_id) DO UPDATE SET account_name=excluded.account_name, label=excluded.label, scopes_json=excluded.scopes_json, access_token_ciphertext=excluded.access_token_ciphertext, refresh_token_ciphertext=excluded.refresh_token_ciphertext, token_expires_at=excluded.token_expires_at, status='connected', error=NULL, updated_at=excluded.updated_at",
+          )
+          .run(
+            randomUUID(),
+            stateRow.user_id,
+            provider,
+            account.label,
+            account.id,
+            json(scopes),
+            encryptTaskHubSecret(token.access_token),
+            token.refresh_token ? encryptTaskHubSecret(token.refresh_token) : null,
+            token.expires_in ? future(Number(token.expires_in) * 1000) : null,
+            'connected',
+            timestamp,
+            timestamp,
+            account.name ?? null,
+          );
+        await db
+          .prepare("UPDATE taskhub_oauth_states SET status = 'connected' WHERE state_hash = ?")
+          .run(stateRow.state_hash);
+        await recordEvent(stateRow.user_id, {
           eventType: 'taskhub.connected',
           source: provider,
           metadata: { provider, result: 'connected' },
@@ -2699,7 +3307,11 @@ async function handle(request, response) {
         response.end();
       } catch (error) {
         console.error('[cactos-api] falha no callback do Task Hub', error?.message ?? error);
-        db.prepare("UPDATE taskhub_oauth_states SET status = 'failed', error_code = 'exchange_failed' WHERE state_hash = ?").run(stateRow.state_hash);
+        await db
+          .prepare(
+            "UPDATE taskhub_oauth_states SET status = 'failed', error_code = 'exchange_failed' WHERE state_hash = ?",
+          )
+          .run(stateRow.state_hash);
         return redirectOAuthError(response, 'taskhub_oauth_failed');
       }
       return;
@@ -2707,14 +3319,22 @@ async function handle(request, response) {
 
     const taskHubFlowMatch = path.match(/^\/api\/taskhub\/oauth\/flows\/([0-9a-f-]{36})$/);
     if (taskHubFlowMatch && (request.method === 'GET' || request.method === 'DELETE')) {
-      const auth = requireAuth(request, response);
+      const auth = await requireAuth(request, response);
       if (!auth) return;
-      const row = db
+      const row = await db
         .prepare('SELECT * FROM taskhub_oauth_states WHERE flow_id = ? AND user_id = ?')
         .get(taskHubFlowMatch[1], auth.user.id);
-      if (!row) return send(response, 404, { error: 'taskhub_flow_not_found', message: 'Fluxo de autorização não encontrado.' });
+      if (!row)
+        return send(response, 404, {
+          error: 'taskhub_flow_not_found',
+          message: 'Fluxo de autorização não encontrado.',
+        });
       if (request.method === 'DELETE' && row.status === 'pending') {
-        db.prepare("UPDATE taskhub_oauth_states SET consumed_at = COALESCE(consumed_at, ?), status = 'cancelled', error_code = 'cancelled_by_user' WHERE flow_id = ?").run(iso(), row.flow_id);
+        await db
+          .prepare(
+            "UPDATE taskhub_oauth_states SET consumed_at = COALESCE(consumed_at, ?), status = 'cancelled', error_code = 'cancelled_by_user' WHERE flow_id = ?",
+          )
+          .run(iso(), row.flow_id);
         row.status = 'cancelled';
         row.error_code = 'cancelled_by_user';
       }
@@ -2729,7 +3349,7 @@ async function handle(request, response) {
     }
 
     if (request.method === 'GET' && path === '/api/taskhub/providers') {
-      const auth = requireAuth(request, response);
+      const auth = await requireAuth(request, response);
       if (!auth) return;
       return send(response, 200, {
         providers: ['github', 'trello', 'notion', 'linear', 'jira'].map((provider) => ({
@@ -2748,35 +3368,36 @@ async function handle(request, response) {
     }
 
     if (request.method === 'GET' && path === '/api/taskhub/connections') {
-      const auth = requireAuth(request, response);
+      const auth = await requireAuth(request, response);
       if (!auth) return;
-      const connections = db
-        .prepare(
-          'SELECT id, provider, label, account_name, external_account_id, scopes_json, status, token_expires_at, last_sync_at, error, created_at, updated_at FROM taskhub_connections WHERE user_id = ? ORDER BY provider, label',
-        )
-        .all(auth.user.id)
-        .map((connection) => ({
-          id: connection.id,
-          provider: connection.provider,
-          label: connection.label,
-          accountName: connection.account_name,
-          externalAccountId: connection.external_account_id,
-          scopes: JSON.parse(connection.scopes_json),
-          status: connection.status,
-          tokenExpiresAt: connection.token_expires_at,
-          lastSyncAt: connection.last_sync_at,
-          error: connection.error,
-          createdAt: connection.created_at,
-          updatedAt: connection.updated_at,
-        }));
+      const connections = (
+        await db
+          .prepare(
+            'SELECT id, provider, label, account_name, external_account_id, scopes_json, status, token_expires_at, last_sync_at, error, created_at, updated_at FROM taskhub_connections WHERE user_id = ? ORDER BY provider, label',
+          )
+          .all(auth.user.id)
+      ).map((connection) => ({
+        id: connection.id,
+        provider: connection.provider,
+        label: connection.label,
+        accountName: connection.account_name,
+        externalAccountId: connection.external_account_id,
+        scopes: JSON.parse(connection.scopes_json),
+        status: connection.status,
+        tokenExpiresAt: connection.token_expires_at,
+        lastSyncAt: connection.last_sync_at,
+        error: connection.error,
+        createdAt: connection.created_at,
+        updatedAt: connection.updated_at,
+      }));
       return send(response, 200, { connections });
     }
 
     const taskHubConnectionMatch = path.match(/^\/api\/taskhub\/connections\/([^/]+)$/);
     if (request.method === 'DELETE' && taskHubConnectionMatch) {
-      const auth = requireAuth(request, response);
+      const auth = await requireAuth(request, response);
       if (!auth) return;
-      const result = db
+      const result = await db
         .prepare('DELETE FROM taskhub_connections WHERE id = ? AND user_id = ?')
         .run(taskHubConnectionMatch[1], auth.user.id);
       if (result.changes !== 1)
@@ -2784,7 +3405,7 @@ async function handle(request, response) {
           error: 'taskhub_connection_not_found',
           message: 'Conexão do Task Hub não encontrada.',
         });
-      recordEvent(auth.user.id, {
+      await recordEvent(auth.user.id, {
         eventType: 'taskhub.disconnected',
         source: 'desktop',
         metadata: { result: 'disconnected' },
@@ -2796,12 +3417,12 @@ async function handle(request, response) {
       /^\/api\/taskhub\/sync\/(github|trello|notion|linear|jira)$/,
     );
     if (request.method === 'GET' && taskHubSyncMatch) {
-      const auth = requireAuth(request, response);
+      const auth = await requireAuth(request, response);
       if (!auth) return;
       const provider = taskHubSyncMatch[1];
       const connectionId = String(url.searchParams.get('connectionId') ?? '');
       const containerId = String(url.searchParams.get('containerId') ?? '').trim();
-      let connection = db
+      let connection = await db
         .prepare('SELECT * FROM taskhub_connections WHERE id = ? AND user_id = ? AND provider = ?')
         .get(connectionId, auth.user.id, provider);
       if (!connection)
@@ -2875,10 +3496,7 @@ async function handle(request, response) {
             }
           }
         } else if (provider === 'trello') {
-          const result = await taskHubFetch(
-            connection,
-            trelloMemberBoardsEndpoint(),
-          );
+          const result = await taskHubFetch(connection, trelloMemberBoardsEndpoint());
           connection = result.connection;
           const boards = Array.isArray(result.body) ? result.body : [];
           containers = boards.map((board) => ({
@@ -3009,10 +3627,12 @@ async function handle(request, response) {
             }
           }
         }
-        db.prepare(
-          "UPDATE taskhub_connections SET last_sync_at = ?, status = 'connected', error = NULL, updated_at = ? WHERE id = ? AND user_id = ?",
-        ).run(iso(), iso(), connection.id, auth.user.id);
-        recordEvent(auth.user.id, {
+        await db
+          .prepare(
+            "UPDATE taskhub_connections SET last_sync_at = ?, status = 'connected', error = NULL, updated_at = ? WHERE id = ? AND user_id = ?",
+          )
+          .run(iso(), iso(), connection.id, auth.user.id);
+        await recordEvent(auth.user.id, {
           eventType: 'taskhub.sync',
           source: provider,
           metadata: { provider, result: 'success' },
@@ -3059,15 +3679,17 @@ async function handle(request, response) {
           retryAfterSeconds === null
             ? baseMessage
             : `${baseMessage} O provedor recomenda aguardar ${retryAfterSeconds} segundo(s).`;
-        db.prepare(
-          'UPDATE taskhub_connections SET status = ?, error = ?, updated_at = ? WHERE id = ? AND user_id = ?',
-        ).run(
-          safeStatus === 401 ? 'expired' : 'error',
-          `${provider}_${safeStatus}`,
-          iso(),
-          connection.id,
-          auth.user.id,
-        );
+        await db
+          .prepare(
+            'UPDATE taskhub_connections SET status = ?, error = ?, updated_at = ? WHERE id = ? AND user_id = ?',
+          )
+          .run(
+            safeStatus === 401 ? 'expired' : 'error',
+            `${provider}_${safeStatus}`,
+            iso(),
+            connection.id,
+            auth.user.id,
+          );
         return send(
           response,
           safeStatus,
@@ -3082,12 +3704,12 @@ async function handle(request, response) {
     }
 
     if (request.method === 'GET' && path === '/api/taskhub/jira/transitions') {
-      const auth = requireAuth(request, response);
+      const auth = await requireAuth(request, response);
       if (!auth) return;
       const connectionId = String(url.searchParams.get('connectionId') ?? '');
       const containerId = String(url.searchParams.get('containerId') ?? '');
       const issueId = String(url.searchParams.get('issueId') ?? '');
-      const connection = db
+      const connection = await db
         .prepare('SELECT * FROM taskhub_connections WHERE id = ? AND user_id = ? AND provider = ?')
         .get(connectionId, auth.user.id, 'jira');
       if (!connection)
@@ -3134,7 +3756,7 @@ async function handle(request, response) {
     }
 
     if (request.method === 'POST' && path === '/api/taskhub/action') {
-      const auth = requireAuth(request, response);
+      const auth = await requireAuth(request, response);
       if (!auth) return;
       const body = await readBody(request);
       const provider = ['github', 'trello', 'notion', 'jira'].includes(body.provider)
@@ -3153,7 +3775,7 @@ async function handle(request, response) {
           error: 'jira_action_not_supported',
           message: 'O conector Jira permite somente transições de status nesta versão.',
         });
-      const connection = db
+      const connection = await db
         .prepare('SELECT * FROM taskhub_connections WHERE id = ? AND user_id = ? AND provider = ?')
         .get(connectionId, auth.user.id, provider);
       if (!connection)
@@ -3217,7 +3839,7 @@ async function handle(request, response) {
           });
           await taskHubFetch(connection, taskRequest.url, taskRequest);
         }
-        recordEvent(auth.user.id, {
+        await recordEvent(auth.user.id, {
           eventType: 'taskhub.action',
           source: provider,
           metadata: { provider, result: 'success', statusCode: 200 },
@@ -3259,7 +3881,7 @@ async function handle(request, response) {
                                 : error?.message === 'github_project_not_found'
                                   ? 'O Project v2 não foi encontrado ou não está acessível.'
                                   : 'Não foi possível executar a ação no provedor.';
-        recordEvent(auth.user.id, {
+        await recordEvent(auth.user.id, {
           eventType: 'taskhub.action',
           source: provider,
           metadata: { provider, result: 'error', statusCode: safeStatus },
@@ -3273,10 +3895,10 @@ async function handle(request, response) {
     }
 
     if (request.method === 'POST' && path === '/api/events') {
-      const auth = requireAuth(request, response);
+      const auth = await requireAuth(request, response);
       if (!auth) return;
       const body = await readBody(request);
-      recordEvent(auth.user.id, body);
+      await recordEvent(auth.user.id, body);
       return send(response, 202, { accepted: true });
     }
 
@@ -3291,7 +3913,7 @@ async function handle(request, response) {
     }
 
     if (request.method === 'GET' && path === '/api/downloads') {
-      const auth = requireAuth(request, response);
+      const auth = await requireAuth(request, response);
       if (!auth) return;
       const manifest = loadManifest();
       if (!manifest)
@@ -3312,7 +3934,7 @@ async function handle(request, response) {
     }
 
     if (request.method === 'POST' && path === '/api/downloads/grant') {
-      const auth = requireAuth(request, response);
+      const auth = await requireAuth(request, response);
       if (!auth) return;
       const body = await readBody(request);
       const manifest = loadManifest();
@@ -3328,19 +3950,21 @@ async function handle(request, response) {
           message: 'Instalador não encontrado para esta plataforma/arquitetura.',
         });
       const token = newToken();
-      db.prepare(
-        'INSERT INTO download_grants (token_hash, user_id, platform, arch, version, artifact_url, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-      ).run(
-        hashToken(token),
-        auth.user.id,
-        artifact.platform,
-        artifact.arch,
-        artifact.version ?? manifest.version,
-        artifact.url,
-        iso(),
-        future(grantMinutes * 60_000),
-      );
-      recordEvent(auth.user.id, {
+      await db
+        .prepare(
+          'INSERT INTO download_grants (token_hash, user_id, platform, arch, version, artifact_url, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        )
+        .run(
+          hashToken(token),
+          auth.user.id,
+          artifact.platform,
+          artifact.arch,
+          artifact.version ?? manifest.version,
+          artifact.url,
+          iso(),
+          future(grantMinutes * 60_000),
+        );
+      await recordEvent(auth.user.id, {
         eventType: 'download.authorized',
         platform: artifact.platform,
         version: artifact.version ?? manifest.version,
@@ -3359,7 +3983,7 @@ async function handle(request, response) {
 
     if (request.method === 'GET' && path === '/api/downloads/artifact') {
       const token = url.searchParams.get('grant') ?? '';
-      const grant = db
+      const grant = await db
         .prepare(
           'SELECT * FROM download_grants WHERE token_hash = ? AND consumed_at IS NULL AND expires_at > ?',
         )
@@ -3370,12 +3994,12 @@ async function handle(request, response) {
           message: 'Link de download expirado ou inválido.',
         });
       const claimedAt = iso();
-      if (!claimDownloadGrant(db, grant.token_hash, claimedAt))
+      if (!(await claimDownloadGrant(db, grant.token_hash, claimedAt)))
         return send(response, 401, {
           error: 'invalid_grant',
           message: 'Este link já foi utilizado ou expirou. Solicite um novo link autenticado.',
         });
-      recordEvent(grant.user_id, {
+      await recordEvent(grant.user_id, {
         eventType: 'download.started',
         platform: grant.platform,
         version: grant.version,
@@ -3389,7 +4013,7 @@ async function handle(request, response) {
           signal: AbortSignal.timeout(30_000),
         });
       } catch {
-        recordEvent(grant.user_id, {
+        await recordEvent(grant.user_id, {
           eventType: 'download.failed',
           platform: grant.platform,
           version: grant.version,
@@ -3407,7 +4031,7 @@ async function handle(request, response) {
         });
       }
       if (!upstream.ok || upstream.status >= 300) {
-        recordEvent(grant.user_id, {
+        await recordEvent(grant.user_id, {
           eventType: 'download.failed',
           platform: grant.platform,
           version: grant.version,
@@ -3435,8 +4059,8 @@ async function handle(request, response) {
       );
       response.setHeader('Cache-Control', 'no-store');
       response.setHeader('X-Content-Type-Options', 'nosniff');
-      response.once('finish', () => {
-        recordEvent(grant.user_id, {
+      response.once('finish', async () => {
+        await recordEvent(grant.user_id, {
           eventType: 'download.completed',
           platform: grant.platform,
           version: grant.version,
@@ -3448,7 +4072,7 @@ async function handle(request, response) {
         if (!upstream.body) throw new Error('artifact_stream_missing');
         await pipeline(Readable.fromWeb(upstream.body), response);
       } catch {
-        recordEvent(grant.user_id, {
+        await recordEvent(grant.user_id, {
           eventType: 'download.failed',
           platform: grant.platform,
           version: grant.version,
@@ -3471,23 +4095,23 @@ async function handle(request, response) {
     }
 
     if (request.method === 'GET' && path === '/api/admin/metrics') {
-      if (!requireAdmin(request, response)) return;
-      return send(response, 200, metrics(adminMetricFilters(url.searchParams)));
+      if (!(await requireAdmin(request, response))) return;
+      return send(response, 200, await metrics(adminMetricFilters(url.searchParams)));
     }
 
     if (request.method === 'GET' && path === '/api/admin/mfa/status') {
-      const auth = requireAdminIdentity(request, response);
+      const auth = await requireAdminIdentity(request, response);
       if (!auth) return;
       response.setHeader('Cache-Control', 'no-store');
-      if (!adminMfaSchemaAvailable())
+      if (!(await adminMfaSchemaAvailable()))
         return send(response, 503, {
           error: 'admin_mfa_migration_required',
           message: 'O mantenedor precisa aplicar a migração de MFA individual.',
         });
-      const factor = db
+      const factor = await db
         .prepare('SELECT enabled_at FROM admin_mfa_factors WHERE user_id=?')
         .get(auth.user.id);
-      const recovery = db
+      const recovery = await db
         .prepare(
           'SELECT COUNT(*) AS count FROM admin_mfa_recovery_codes WHERE user_id=? AND used_at IS NULL',
         )
@@ -3501,11 +4125,11 @@ async function handle(request, response) {
     }
 
     if (request.method === 'POST' && path === '/api/admin/mfa/enroll') {
-      const auth = requireAdminIdentity(request, response);
+      const auth = await requireAdminIdentity(request, response);
       if (!auth) return;
       response.setHeader('Cache-Control', 'no-store');
       response.setHeader('Pragma', 'no-cache');
-      if (!adminMfaSchemaAvailable())
+      if (!(await adminMfaSchemaAvailable()))
         return send(response, 503, {
           error: 'admin_mfa_migration_required',
           message: 'O mantenedor precisa aplicar a migração de MFA individual.',
@@ -3516,13 +4140,15 @@ async function handle(request, response) {
           error: 'admin_mfa_key_unavailable',
           message: 'O servidor não tem uma chave segura para armazenar fatores MFA.',
         });
-      const account = db.prepare('SELECT password_hash FROM users WHERE id=?').get(auth.user.id);
+      const account = await db
+        .prepare('SELECT password_hash FROM users WHERE id=?')
+        .get(auth.user.id);
       if (!account || !passwordMatches(String(body.password ?? ''), account.password_hash))
         return send(response, 401, {
           error: 'reauthentication_required',
           message: 'Confirme sua senha para configurar o MFA.',
         });
-      const current = db
+      const current = await db
         .prepare('SELECT enabled_at FROM admin_mfa_factors WHERE user_id=?')
         .get(auth.user.id);
       if (current?.enabled_at)
@@ -3533,30 +4159,32 @@ async function handle(request, response) {
       const secret = base32Encode(randomBytes(20));
       const encrypted = encryptAdminMfaSecret(auth.user.id, secret);
       const now = iso();
-      db.prepare(
-        `INSERT INTO admin_mfa_factors (user_id, secret_ciphertext, enabled_at, pending_expires_at, last_counter, created_at, updated_at)
+      await db
+        .prepare(
+          `INSERT INTO admin_mfa_factors (user_id, secret_ciphertext, enabled_at, pending_expires_at, last_counter, created_at, updated_at)
         VALUES (?, ?, NULL, ?, -1, ?, ?)
         ON CONFLICT(user_id) DO UPDATE SET secret_ciphertext=excluded.secret_ciphertext, enabled_at=NULL,
           pending_expires_at=excluded.pending_expires_at, last_counter=-1, updated_at=excluded.updated_at`,
-      ).run(auth.user.id, encrypted, future(10 * 60_000), now, now);
-      recordAdminAction(auth, 'admin.mfa.enrollment_started');
+        )
+        .run(auth.user.id, encrypted, future(10 * 60_000), now, now);
+      await recordAdminAction(auth, 'admin.mfa.enrollment_started');
       const issuer = encodeURIComponent('Cactos');
       const otpauthUrl = `otpauth://totp/Cactos:${encodeURIComponent(auth.user.email)}?secret=${secret}&issuer=${issuer}&algorithm=SHA1&digits=6&period=30`;
       return send(response, 200, { secret, otpauthUrl, expiresInSeconds: 600 });
     }
 
     if (request.method === 'POST' && path === '/api/admin/mfa/confirm') {
-      const auth = requireAdminIdentity(request, response);
+      const auth = await requireAdminIdentity(request, response);
       if (!auth) return;
       response.setHeader('Cache-Control', 'no-store');
       response.setHeader('Pragma', 'no-cache');
-      if (!adminMfaSchemaAvailable())
+      if (!(await adminMfaSchemaAvailable()))
         return send(response, 503, {
           error: 'admin_mfa_migration_required',
           message: 'O mantenedor precisa aplicar a migração de MFA individual.',
         });
       const body = await readBody(request);
-      const factor = db
+      const factor = await db
         .prepare('SELECT * FROM admin_mfa_factors WHERE user_id=? AND enabled_at IS NULL')
         .get(auth.user.id);
       if (
@@ -3574,7 +4202,7 @@ async function handle(request, response) {
           message: 'A chave de criptografia MFA não está disponível.',
         });
       const sourceHash = mfaSourceHash(auth, request);
-      const lock = db
+      const lock = await db
         .prepare('SELECT locked_until FROM admin_mfa_attempts WHERE user_id=? AND source_hash=?')
         .get(auth.user.id, sourceHash);
       if (lock?.locked_until && Date.parse(lock.locked_until) > Date.now())
@@ -3585,7 +4213,7 @@ async function handle(request, response) {
       const secret = decryptAdminMfaSecret(auth.user.id, factor.secret_ciphertext);
       const counter = matchingTotpCounter(secret, String(body.code ?? ''));
       if (counter === null || counter <= factor.last_counter) {
-        const locked = recordMfaFailure(auth, request);
+        const locked = await recordMfaFailure(auth, request);
         return send(response, locked ? 429 : 401, {
           error: locked ? 'admin_mfa_rate_limited' : 'admin_mfa_invalid_code',
           message: locked
@@ -3596,44 +4224,42 @@ async function handle(request, response) {
       const recoveryCodes = Array.from({ length: 10 }, () =>
         randomBytes(12).toString('hex').toUpperCase(),
       );
-      db.exec('BEGIN IMMEDIATE');
-      try {
-        db.prepare(
-          'UPDATE admin_mfa_factors SET enabled_at=?, pending_expires_at=NULL, last_counter=?, updated_at=? WHERE user_id=?',
-        ).run(iso(), counter, iso(), auth.user.id);
-        db.prepare('DELETE FROM admin_mfa_recovery_codes WHERE user_id=?').run(auth.user.id);
-        const insertCode = db.prepare(
+      await db.transaction(async (tx) => {
+        await tx
+          .prepare(
+            'UPDATE admin_mfa_factors SET enabled_at=?, pending_expires_at=NULL, last_counter=?, updated_at=? WHERE user_id=?',
+          )
+          .run(iso(), counter, iso(), auth.user.id);
+        await tx.prepare('DELETE FROM admin_mfa_recovery_codes WHERE user_id=?').run(auth.user.id);
+        const insertCode = tx.prepare(
           'INSERT INTO admin_mfa_recovery_codes (user_id, code_hash, created_at) VALUES (?, ?, ?)',
         );
         for (const code of recoveryCodes)
-          insertCode.run(
+          await insertCode.run(
             auth.user.id,
             createHash('sha256').update(code.toLowerCase()).digest('hex'),
             iso(),
           );
-        db.prepare(
-          `INSERT INTO admin_mfa_sessions (session_id, user_id, verified_until, created_at) VALUES (?, ?, ?, ?)
+        await tx
+          .prepare(
+            `INSERT INTO admin_mfa_sessions (session_id, user_id, verified_until, created_at) VALUES (?, ?, ?, ?)
           ON CONFLICT(session_id) DO UPDATE SET user_id=excluded.user_id, verified_until=excluded.verified_until, created_at=excluded.created_at`,
-        ).run(auth.session.id, auth.user.id, iso(new Date(Date.now() + 5 * 60_000)), iso());
-        db.prepare('DELETE FROM admin_mfa_attempts WHERE user_id=? AND source_hash=?').run(
-          auth.user.id,
-          mfaSourceHash(auth, request),
-        );
-        recordAdminAction(auth, 'admin.mfa.enabled');
-        db.exec('COMMIT');
-      } catch (error) {
-        db.exec('ROLLBACK');
-        throw error;
-      }
+          )
+          .run(auth.session.id, auth.user.id, iso(new Date(Date.now() + 5 * 60_000)), iso());
+        await tx
+          .prepare('DELETE FROM admin_mfa_attempts WHERE user_id=? AND source_hash=?')
+          .run(auth.user.id, mfaSourceHash(auth, request));
+      });
+      await recordAdminAction(auth, 'admin.mfa.enabled');
       return send(response, 200, { enabled: true, recoveryCodes });
     }
 
     if (request.method === 'POST' && path === '/api/admin/mfa/disable') {
-      const auth = requireAdminIdentity(request, response);
+      const auth = await requireAdminIdentity(request, response);
       if (!auth) return;
       response.setHeader('Cache-Control', 'no-store');
       response.setHeader('Pragma', 'no-cache');
-      if (!adminMfaSchemaAvailable())
+      if (!(await adminMfaSchemaAvailable()))
         return send(response, 503, {
           error: 'admin_mfa_migration_required',
           message: 'O mantenedor precisa aplicar a migração de MFA individual.',
@@ -3644,13 +4270,15 @@ async function handle(request, response) {
           message: 'A política deste servidor exige MFA para administradores.',
         });
       const body = await readBody(request);
-      const account = db.prepare('SELECT password_hash FROM users WHERE id=?').get(auth.user.id);
+      const account = await db
+        .prepare('SELECT password_hash FROM users WHERE id=?')
+        .get(auth.user.id);
       if (!account || !passwordMatches(String(body.password ?? ''), account.password_hash))
         return send(response, 401, {
           error: 'reauthentication_required',
           message: 'Confirme sua senha para desativar o MFA.',
         });
-      const verified = verifyAdminFactor(auth, request, String(body.code ?? ''));
+      const verified = await verifyAdminFactor(auth, request, String(body.code ?? ''));
       if (!verified.ok)
         return send(response, verified.locked ? 429 : 401, {
           error: verified.locked ? 'admin_mfa_rate_limited' : 'admin_mfa_required',
@@ -3658,22 +4286,22 @@ async function handle(request, response) {
             ? 'Muitas tentativas MFA. Aguarde 15 minutos.'
             : 'Informe um fator MFA válido para desativá-lo.',
         });
-      db.prepare('DELETE FROM admin_mfa_factors WHERE user_id=?').run(auth.user.id);
-      db.prepare('DELETE FROM admin_mfa_recovery_codes WHERE user_id=?').run(auth.user.id);
-      db.prepare('DELETE FROM admin_mfa_sessions WHERE session_id=?').run(auth.session.id);
-      recordAdminAction(auth, 'admin.mfa.disabled');
+      await db.prepare('DELETE FROM admin_mfa_factors WHERE user_id=?').run(auth.user.id);
+      await db.prepare('DELETE FROM admin_mfa_recovery_codes WHERE user_id=?').run(auth.user.id);
+      await db.prepare('DELETE FROM admin_mfa_sessions WHERE session_id=?').run(auth.session.id);
+      await recordAdminAction(auth, 'admin.mfa.disabled');
       return send(response, 200, { enabled: false });
     }
 
     if (request.method === 'GET' && path === '/api/admin/health') {
-      if (!requireAdmin(request, response)) return;
-      return send(response, 200, healthMetrics(adminMetricFilters(url.searchParams)));
+      if (!(await requireAdmin(request, response))) return;
+      return send(response, 200, await healthMetrics(adminMetricFilters(url.searchParams)));
     }
 
     if (request.method === 'GET' && path === '/api/admin/releases') {
-      if (!requireAdmin(request, response)) return;
+      if (!(await requireAdmin(request, response))) return;
       const manifest = loadManifest();
-      const draft = db
+      const draft = await db
         .prepare('SELECT * FROM release_drafts ORDER BY updated_at DESC LIMIT 1')
         .get();
       return send(response, 200, {
@@ -3703,9 +4331,9 @@ async function handle(request, response) {
     }
 
     if (request.method === 'POST' && path === '/api/admin/release-drafts') {
-      const auth = requireAdmin(request, response);
+      const auth = await requireAdmin(request, response);
       if (!auth) return;
-      const result = validateReleaseDraft(await readBody(request));
+      const result = validateReleaseDraft(await await readBody(request));
       if (!result.valid)
         return send(response, 400, {
           error: 'invalid_release_draft',
@@ -3713,39 +4341,45 @@ async function handle(request, response) {
           details: result.errors,
         });
       const timestamp = iso();
-      const current = db
+      const current = await db
         .prepare('SELECT id FROM release_drafts ORDER BY updated_at DESC LIMIT 1')
         .get();
       const id = current?.id ?? randomUUID();
       if (current) {
-        db.prepare(
-          'UPDATE release_drafts SET version = ?, changelog = ?, announcement = ?, manifest_json = ?, created_by = ?, updated_at = ? WHERE id = ?',
-        ).run(
-          result.manifest.version,
-          result.changelog,
-          result.announcement,
-          json(result.manifest),
-          auth.user.id,
-          timestamp,
-          id,
-        );
+        await db
+          .prepare(
+            'UPDATE release_drafts SET version = ?, changelog = ?, announcement = ?, manifest_json = ?, created_by = ?, updated_at = ? WHERE id = ?',
+          )
+          .run(
+            result.manifest.version,
+            result.changelog,
+            result.announcement,
+            json(result.manifest),
+            auth.user.id,
+            timestamp,
+            id,
+          );
       } else {
-        db.prepare(
-          'INSERT INTO release_drafts (id, version, changelog, announcement, manifest_json, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-        ).run(
-          id,
-          result.manifest.version,
-          result.changelog,
-          result.announcement,
-          json(result.manifest),
-          auth.user.id,
-          timestamp,
-          timestamp,
-        );
+        await db
+          .prepare(
+            'INSERT INTO release_drafts (id, version, changelog, announcement, manifest_json, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+          )
+          .run(
+            id,
+            result.manifest.version,
+            result.changelog,
+            result.announcement,
+            json(result.manifest),
+            auth.user.id,
+            timestamp,
+            timestamp,
+          );
       }
-      recordAdminAction(auth, 'release.draft.save', id, { version: result.manifest.version });
+      await recordAdminAction(auth, 'release.draft.save', id, { version: result.manifest.version });
       return send(response, 200, {
-        draft: releaseDraftPayload(db.prepare('SELECT * FROM release_drafts WHERE id = ?').get(id)),
+        draft: releaseDraftPayload(
+          await db.prepare('SELECT * FROM release_drafts WHERE id = ?').get(id),
+        ),
         publication: {
           enabled: false,
           message: 'Rascunho salvo. Nenhum download, artefato ou release foi publicado.',
@@ -3754,17 +4388,17 @@ async function handle(request, response) {
     }
 
     if (request.method === 'GET' && path === '/api/admin/users') {
-      if (!requireAdmin(request, response)) return;
+      if (!(await requireAdmin(request, response))) return;
       const query = String(url.searchParams.get('q') ?? '')
         .trim()
         .slice(0, 120);
       const users = query
-        ? db
+        ? await db
             .prepare(
-              'SELECT id, name, email, role, email_verified, created_at, last_login_at, blocked_at FROM users WHERE name LIKE ? OR email LIKE ? ORDER BY created_at DESC LIMIT 200',
+              'SELECT id, name, email, role, email_verified, created_at, last_login_at, blocked_at FROM users WHERE LOWER(name) LIKE LOWER(?) OR LOWER(email) LIKE LOWER(?) ORDER BY created_at DESC LIMIT 200',
             )
             .all(`%${query}%`, `%${query}%`)
-        : db
+        : await db
             .prepare(
               'SELECT id, name, email, role, email_verified, created_at, last_login_at, blocked_at FROM users ORDER BY created_at DESC LIMIT 200',
             )
@@ -3776,34 +4410,35 @@ async function handle(request, response) {
     }
 
     if (request.method === 'POST' && path === '/api/admin/users/block') {
-      const auth = requireAdmin(request, response);
+      const auth = await requireAdmin(request, response);
       if (!auth) return;
       const body = await readBody(request);
       if (!body.userId || body.userId === auth.user.id)
         return send(response, 400, { error: 'invalid_target', message: 'Alvo inválido.' });
-      db.prepare('UPDATE users SET blocked_at = ? WHERE id = ?').run(
-        body.blocked ? iso() : null,
-        body.userId,
-      );
-      db.prepare('UPDATE sessions SET revoked_at = ? WHERE user_id = ?').run(iso(), body.userId);
-      recordAdminAction(auth, body.blocked ? 'user.block' : 'user.unblock', body.userId, {});
+      await db
+        .prepare('UPDATE users SET blocked_at = ? WHERE id = ?')
+        .run(body.blocked ? iso() : null, body.userId);
+      await db
+        .prepare('UPDATE sessions SET revoked_at = ? WHERE user_id = ?')
+        .run(iso(), body.userId);
+      await recordAdminAction(auth, body.blocked ? 'user.block' : 'user.unblock', body.userId, {});
       return send(response, 200, { updated: true });
     }
 
     if (request.method === 'GET' && path === '/api/admin/sessions') {
-      const auth = requireAdmin(request, response);
+      const auth = await requireAdmin(request, response);
       if (!auth) return;
       const userId = url.searchParams.get('userId');
-      const sessions = db
+      const sessions = await db
         .prepare(
-          'SELECT id, user_id, user_agent, created_at, last_seen_at, expires_at, revoked_at FROM sessions WHERE (? IS NULL OR user_id = ?) ORDER BY created_at DESC LIMIT 500',
+          'SELECT id, user_id, user_agent, created_at, last_seen_at, expires_at, revoked_at FROM sessions WHERE (CAST(? AS TEXT) IS NULL OR user_id = ?) ORDER BY created_at DESC LIMIT 500',
         )
         .all(userId, userId);
       return send(response, 200, { sessions });
     }
 
     if (request.method === 'POST' && path === '/api/admin/sessions/revoke') {
-      const auth = requireAdmin(request, response);
+      const auth = await requireAdmin(request, response);
       if (!auth) return;
       const body = await readBody(request);
       if (!body.sessionId && !body.userId)
@@ -3812,22 +4447,22 @@ async function handle(request, response) {
           message: 'Informe uma sessão ou conta.',
         });
       const result = body.sessionId
-        ? db
+        ? await db
             .prepare('UPDATE sessions SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL')
             .run(iso(), body.sessionId)
-        : db
+        : await db
             .prepare('UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL')
             .run(iso(), body.userId);
-      recordAdminAction(auth, 'session.revoke', body.sessionId ?? body.userId, {
+      await recordAdminAction(auth, 'session.revoke', body.sessionId ?? body.userId, {
         sessions: result.changes,
       });
       return send(response, 200, { revoked: result.changes });
     }
 
     if (request.method === 'GET' && path === '/api/admin/audit') {
-      const auth = requireAdmin(request, response);
+      const auth = await requireAdmin(request, response);
       if (!auth) return;
-      const actions = db
+      const actions = await db
         .prepare(
           'SELECT id, admin_user_id, action, target_id, metadata_json, created_at FROM admin_actions ORDER BY created_at DESC LIMIT 200',
         )
@@ -3851,6 +4486,8 @@ async function handle(request, response) {
             ? 'Evento de telemetria não permitido.'
             : 'Erro interno do serviço.';
     console.error('[cactos-api]', error?.message ?? error);
+    if (isUniqueViolation(error))
+      return send(response, 409, { error: 'conflict', message: 'Registro já existente.' });
     send(
       response,
       error?.message === 'payload_too_large' ||
@@ -3866,8 +4503,22 @@ async function handle(request, response) {
   }
 }
 
-bootstrapAdmin();
-const server = createServer((request, response) => {
-  void handle(request, response);
+await bootstrapAdmin();
+const server = createServer(async (request, response) => {
+  try {
+    await handle(request, response);
+  } catch (error) {
+    console.error('erro não tratado na requisição:', error?.message ?? error);
+    if (!response.headersSent) send(response, 500, { error: 'internal_error' });
+    else response.end();
+  }
 });
 server.listen(port, host, () => console.log(`Cactos API ouvindo em http://${host}:${port}`));
+
+// Heroku envia SIGTERM ao reiniciar/implantar: para de aceitar conexões e fecha o banco.
+for (const signal of ['SIGTERM', 'SIGINT']) {
+  process.once(signal, () => {
+    server.close(() => void db.close().finally(() => process.exit(0)));
+    setTimeout(() => process.exit(0), 8_000).unref();
+  });
+}

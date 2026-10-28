@@ -151,7 +151,7 @@ export function CanvasWorkspace({ project, workspace, snapToGrid, minimap, onOpe
   const addBrowser = (config: BrowserConfig) => {
     let host = '';
     try { host = new URL(config.url).host; } catch { /* validada antes */ }
-    canvas.addPanel('browser', { title: config.name || host || 'Navegador', data: { url: config.url, name: config.name, profile: config.profile }, position: place('browser') });
+    canvas.addPanel('browser', { title: config.name || host || 'Navegador', data: { url: config.url, name: config.name, profile: config.profile, device: config.device }, position: place('browser') });
     setBrowserDialog(false);
   };
 
@@ -294,6 +294,30 @@ export function CanvasWorkspace({ project, workspace, snapToGrid, minimap, onOpe
   );
 
   // ───────── ações expostas aos nós ─────────
+  const expandedIds = useMemo(() => nodes.filter((node) => Boolean(node.data.restore)).map((node) => node.id), [nodes]);
+  const toggleExpand = useCallback(
+    (id: string) => {
+      const node = flow.getNode(id);
+      if (!node) return;
+      const restore = node.data.restore as { x: number; y: number; width: number; height: number } | null | undefined;
+      if (restore) {
+        canvas.updateNode(id, { x: restore.x, y: restore.y, width: restore.width, height: restore.height, data: { restore: null } });
+        return canvas.commit();
+      }
+      const meta = PANEL_META[node.data.kind as PanelKind];
+      const rect = document.querySelector('.react-flow')?.getBoundingClientRect();
+      const view = flow.getViewport();
+      const paneWidth = rect?.width ?? window.innerWidth;
+      const paneHeight = rect?.height ?? window.innerHeight;
+      const width = Math.max(meta.minWidth, Math.round((paneWidth * 0.9) / view.zoom));
+      const height = Math.max(meta.minHeight, Math.round((paneHeight * 0.9) / view.zoom));
+      const x = Math.round((paneWidth / 2 - view.x) / view.zoom - width / 2);
+      const y = Math.round((paneHeight / 2 - view.y) / view.zoom - height / 2);
+      canvas.updateNode(id, { x, y, width, height, data: { restore: { x: node.position.x, y: node.position.y, width: node.width ?? meta.width, height: node.height ?? meta.height } } });
+      canvas.commit();
+    },
+    [flow, canvas.updateNode, canvas.commit],
+  );
   const actions: CanvasActions = useMemo(
     () => ({
       project,
@@ -313,6 +337,8 @@ export function CanvasWorkspace({ project, workspace, snapToGrid, minimap, onOpe
       chooseAgentFor: (nodeId) => setAgentPicker({ nodeId }),
       reorderNode: (id, direction) => canvas.reorder([id], direction),
       agentNodes,
+      expandedIds,
+      toggleExpand,
       notify: onNotice,
       linkNodes: (sourceId, targetId, label) => canvas.connect({ source: sourceId, target: targetId, sourceHandle: 'out', targetHandle: 'in' }, label) !== null,
       typeIntoNode: async (nodeId, text) => {
@@ -322,7 +348,7 @@ export function CanvasWorkspace({ project, workspace, snapToGrid, minimap, onOpe
         return true;
       },
     }),
-    [project, workspace, hostLabel, remote, selectedIds.length, connectingFrom, agentNodes, runtimeByNode, canvas.updateNode, canvas.duplicateNodes, canvas.commit, canvas.reorder, requestRemove, onOpenTool, onOpenFile, onOpenDiff, onNotice],
+    [project, workspace, hostLabel, remote, selectedIds.length, connectingFrom, agentNodes, expandedIds, toggleExpand, runtimeByNode, canvas.updateNode, canvas.duplicateNodes, canvas.commit, canvas.reorder, requestRemove, onOpenTool, onOpenFile, onOpenDiff, onNotice],
   );
   const edgeActions = useMemo(() => ({ updateEdge: canvas.updateEdge, removeEdges: canvas.removeEdges }), [canvas.updateEdge, canvas.removeEdges]);
 

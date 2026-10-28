@@ -187,20 +187,22 @@ export function TaskHubPane({ project, workspace }: TaskHubPaneProps) {
         draggable
         onDragStart={(event) => setExternalTaskDragPayload(event.dataTransfer, task)}
         title="Arraste para o Canvas"
-        className="rounded border border-border bg-surface p-2.5"
+        className="th-card"
+        data-status={task.status}
       >
-        <div className="flex items-start gap-2">
-          <span className="mt-1 size-1.5 shrink-0 rounded-full bg-primary" />
-          <div className="min-w-0 flex-1">
-            <div className="font-medium text-foreground">{task.title}</div>
-            <div className="mt-0.5 text-[11px] text-faint">
-              {task.provider} · #{task.externalId} · {statusLabel(task.status)}
-              {task.listName ? ` · ${task.listName}` : ''}
+        <div className="th-card-head">
+          <div className="th-card-main">
+            <div className="th-card-title">{task.title}</div>
+            <div className="th-card-meta">
+              <span className="th-status" data-status={task.status}>{statusLabel(task.status)}</span>
+              <span>{task.provider}</span>
+              <span>#{task.externalId}</span>
+              {task.listName && <span>{task.listName}</span>}
             </div>
             {task.labels.length > 0 && (
-              <div className="mt-1 flex flex-wrap gap-1" aria-label="Labels da tarefa">
+              <div className="th-labels" aria-label="Labels da tarefa">
                 {task.labels.map((label) => (
-                  <span key={label} className="rounded-full border border-border px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                  <span key={label} className="th-label">
                     {label}
                   </span>
                 ))}
@@ -221,13 +223,13 @@ export function TaskHubPane({ project, workspace }: TaskHubPaneProps) {
           )}
         </div>
         {task.description && (
-          <p className="mt-2 line-clamp-3 whitespace-pre-wrap text-[11px] text-muted-foreground">
+          <p className="th-card-desc">
             {task.description}
           </p>
         )}
         {task.checklists.length > 0 && (
-          <details className="mt-2 text-[11px] text-muted-foreground">
-            <summary className="cursor-pointer select-none">
+          <details className="th-card-details">
+            <summary>
               Checklists · {task.checklists.reduce((total, checklist) => total + checklist.completedCount, 0)}/
               {task.checklists.reduce((total, checklist) => total + checklist.itemCount, 0)} concluídos
             </summary>
@@ -247,19 +249,19 @@ export function TaskHubPane({ project, workspace }: TaskHubPaneProps) {
           </details>
         )}
         {task.assignees.length > 0 && (
-          <p className="mt-1 text-[11px] text-faint">Responsáveis: {task.assignees.join(', ')}</p>
+          <p className="th-card-assignees">Responsáveis: {task.assignees.join(', ')}</p>
         )}
-        <div className="mt-2 flex flex-wrap gap-1.5">
+        <div className="th-card-actions">
           <button
             type="button"
-            className="secondary-button h-6 px-2 text-[11px]"
+            className="th-btn"
             onClick={() => addToCanvas(task)}
           >
             Canvas
           </button>
           <button
             type="button"
-            className="secondary-button flex h-6 items-center gap-1 px-2 text-[11px]"
+            className="th-btn th-btn--primary"
             onClick={() => sendToAgent(task)}
           >
             <Send className="size-3" />
@@ -269,7 +271,7 @@ export function TaskHubPane({ project, workspace }: TaskHubPaneProps) {
             <>
               <button
                 type="button"
-                className="secondary-button h-6 px-2 text-[11px]"
+                className="th-btn"
                 onClick={() => void writeGithub(task, 'comment')}
                 disabled={loading}
               >
@@ -277,7 +279,7 @@ export function TaskHubPane({ project, workspace }: TaskHubPaneProps) {
               </button>
               <button
                 type="button"
-                className="secondary-button h-6 px-2 text-[11px]"
+                className="th-btn"
                 onClick={() => void writeGithub(task, 'state')}
                 disabled={loading}
               >
@@ -291,7 +293,7 @@ export function TaskHubPane({ project, workspace }: TaskHubPaneProps) {
             project != null && (
               <button
                 type="button"
-                className="secondary-button h-6 px-2 text-[11px]"
+                className="th-btn"
                 onClick={() => void writeGithub(task, 'project-status')}
                 disabled={loading}
               >
@@ -303,7 +305,7 @@ export function TaskHubPane({ project, workspace }: TaskHubPaneProps) {
               {task.provider !== 'jira' && (
                 <button
                   type="button"
-                  className="secondary-button h-6 px-2 text-[11px]"
+                  className="th-btn"
                   onClick={() => void writeRemoteTask(task, 'comment')}
                   disabled={loading}
                 >
@@ -315,7 +317,7 @@ export function TaskHubPane({ project, workspace }: TaskHubPaneProps) {
                 task.capabilities.includes('projects')) && (
                 <button
                   type="button"
-                  className="secondary-button h-6 px-2 text-[11px]"
+                  className="th-btn"
                   onClick={() => void writeRemoteTask(task, 'status')}
                   disabled={loading}
                 >
@@ -668,11 +670,13 @@ export function TaskHubPane({ project, workspace }: TaskHubPaneProps) {
   };
 
   return (
-    <section className="flex h-full min-h-0 flex-col text-xs">
-      <div className="flex items-center gap-2 border-b border-border px-3 py-2">
-        <ListFilter className="size-3.5 text-primary" />
-        <strong className="text-foreground">Task Hub</strong>
-        <span className="ml-auto text-[11px] text-faint">{tasks.length} tarefa(s) externa(s)</span>
+    <section className="th-root">
+      <header className="th-header">
+        <span className="th-header-icon"><ListFilter className="size-4" /></span>
+        <div className="th-header-text">
+          <strong>Task Hub</strong>
+          <span>{tasks.length === 1 ? '1 tarefa externa' : `${tasks.length} tarefas externas`}</span>
+        </div>
         <button
           type="button"
           className="icon-button"
@@ -683,9 +687,9 @@ export function TaskHubPane({ project, workspace }: TaskHubPaneProps) {
         >
           <RefreshCw className={`size-3.5 ${loading ? 'animate-spin' : ''}`} />
         </button>
-      </div>
-      <div className="space-y-2 border-b border-border p-3">
-        <div className="flex gap-2">
+      </header>
+      <div className="th-toolbar">
+        <div className="th-search-row">
           <SearchInput
             className="min-w-0 flex-1"
             label="Buscar tarefas"
@@ -707,16 +711,6 @@ export function TaskHubPane({ project, workspace }: TaskHubPaneProps) {
             <option value="linear">Linear</option>
           </select>
         </div>
-        {project && (
-          <div className="grid grid-cols-2 gap-1.5">
-            <Button variant="primary" size="sm" icon={<Github className="size-3" />} onClick={() => void syncGithub()} disabled={loading}>
-              Issues
-            </Button>
-            <Button size="sm" icon={<Github className="size-3" />} onClick={() => void syncGithubProjectsHub()} disabled={loading}>
-              Projects v2
-            </Button>
-          </div>
-        )}
         <SegmentedControl<'list' | 'kanban' | 'mine'>
           wide
           label="Visualização das tarefas"
@@ -725,12 +719,23 @@ export function TaskHubPane({ project, workspace }: TaskHubPaneProps) {
           options={[{ id: 'list', label: 'Lista' }, { id: 'kanban', label: 'Kanban' }, { id: 'mine', label: 'Minhas' }]}
         />
         {view === 'mine' && (
-          <p className="m-0 text-[11px] text-faint">
+          <p className="th-hint">
             “Minhas” usa os identificadores da conta conectada e os responsáveis fornecidos pelo
             provedor. Sem correspondência, nenhuma tarefa é inventada.
           </p>
         )}
-        <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+        {project && (
+          <div className="th-sync-row">
+            <span className="th-sync-label">Sincronizar do GitHub</span>
+            <Button variant="primary" size="sm" icon={<Github className="size-3" />} onClick={() => void syncGithub()} disabled={loading}>
+              Issues
+            </Button>
+            <Button size="sm" icon={<Github className="size-3" />} onClick={() => void syncGithubProjectsHub()} disabled={loading}>
+              Projects v2
+            </Button>
+          </div>
+        )}
+        <label className="th-auto">
           <input
             type="checkbox"
             checked={autoSync}
@@ -741,52 +746,69 @@ export function TaskHubPane({ project, workspace }: TaskHubPaneProps) {
               selectedContainerProvider === 'linear' ||
               selectedContainerProvider === 'jira'
             }
-          />{' '}
-          {selectedContainerProvider === 'linear' || selectedContainerProvider === 'jira'
-            ? `${selectedContainerProvider === 'jira' ? 'Jira' : 'Linear'}: sincronização manual para respeitar limites da API.`
-            : 'Sincronizar automaticamente a cada 15 min para o container selecionado'}
+          />
+          <span>
+            {selectedContainerProvider === 'linear' || selectedContainerProvider === 'jira'
+              ? `${selectedContainerProvider === 'jira' ? 'Jira' : 'Linear'}: sincronização manual para respeitar limites da API.`
+              : 'Sincronizar automaticamente a cada 15 min'}
+            <small>
+              {lastSync
+                ? `Última sincronização: ${new Date(lastSync).toLocaleString('pt-BR')}`
+                : 'Nenhuma sincronização executada neste projeto.'}
+            </small>
+          </span>
         </label>
-        <p className="m-0 text-[11px] text-faint">
-          {lastSync
-            ? `Última sincronização: ${new Date(lastSync).toLocaleString('pt-BR')}`
-            : 'Nenhuma sincronização executada neste projeto.'}
-        </p>
       </div>
       {error && (
-        <div className="m-3 flex gap-2 rounded border border-amber-500/30 bg-amber-500/10 p-2 text-[11px] text-amber-200">
+        <div className="th-alert" role="status">
           <AlertTriangle className="size-3.5 shrink-0" />
           {error}
         </div>
       )}
-      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
+      <div className="th-body">
         {filtered.length === 0 && (
-          <div className="rounded border border-dashed border-border p-5 text-center text-[11px] text-faint">
-            Nenhuma tarefa externa no cache. Sincronize um repositório GitHub autenticado ou
-            configure um conector.
+          <div className="th-empty">
+            <span className="th-empty-icon"><ListFilter className="size-5" /></span>
+            <strong>Nenhuma tarefa por aqui ainda</strong>
+            <p>
+              Nenhuma tarefa externa no cache. Sincronize um repositório GitHub autenticado ou
+              configure um conector.
+            </p>
           </div>
         )}
         {filtered.length > 0 && (view === 'list' || view === 'mine') && filtered.map(renderTask)}
         {filtered.length > 0 && view === 'kanban' && (
-          <div className="grid min-w-[720px] grid-cols-5 gap-2 overflow-x-auto">
+          <div className="th-kanban">
             {(['open', 'in_progress', 'blocked', 'done', 'closed'] as const).map((column) => (
               <section
                 key={column}
-                className="min-w-[135px] rounded border border-border/70 bg-background/40 p-1.5"
+                className="th-column"
               >
-                <div className="mb-1.5 text-[11px] font-medium uppercase tracking-wider text-faint">
+                <div className="th-column-head">
                   {statusLabel(column)} · {filtered.filter((task) => task.status === column).length}
                 </div>
-                <div className="space-y-1.5">
+                <div className="th-column-body">
                   {filtered.filter((task) => task.status === column).map(renderTask)}
                 </div>
               </section>
             ))}
           </div>
         )}
-        <div className="mt-4 space-y-1.5">
-          <div className="text-[11px] font-medium uppercase tracking-wider text-faint">
+        <div className="th-connectors">
+          <div className="th-section-title">
             Conectores
           </div>
+          {!cactosAuthConfigured && (
+            <div className="th-alert th-alert--inline" role="note">
+              <AlertTriangle className="size-3.5 shrink-0" />
+              <span>
+                Os botões “Conectar” e “OAuth” dependem do backend Cactos, que não está configurado neste
+                app (<code>VITE_CACTOS_API_URL</code> vazio). Enquanto isso, o GitHub funciona pelo CLI
+                local: use <b>Issues</b> e <b>Projects v2</b> acima (Projects v2 exige o escopo{' '}
+                <code>read:project</code>: <code>gh auth refresh -s read:project</code>).
+              </span>
+            </div>
+          )}
           {PROVIDERS.map(({ id, label, icon: Icon, note }) => {
             const localConnection = connections.find((item) => item.provider === id);
             const remoteConnection = remoteConnections.find((item) => item.provider === id);
@@ -803,22 +825,22 @@ export function TaskHubPane({ project, workspace }: TaskHubPaneProps) {
               id === 'linear' ||
               id === 'jira';
             return (
-              <div key={id} className="rounded border border-border/70 p-2">
-                <div className="flex items-start gap-2">
-                  <Icon className="mt-0.5 size-3.5 text-muted-foreground" />
-                  <div className="min-w-0 flex-1">
-                    <div className="text-[11px] text-foreground">{label}</div>
-                    <div className="text-[11px] text-faint">
+              <div key={id} className="th-connector" data-connected={connected || undefined}>
+                <div className="th-connector-row">
+                  <span className="th-connector-icon"><Icon className="size-4" /></span>
+                  <div className="th-connector-text">
+                    <div className="th-connector-name">{label}{connected && <span className="th-dot" aria-label="conectado" />}</div>
+                    <div className="th-connector-note">
                       {connected
                         ? `Conectado${id === 'jira' ? (jiraHasWriteScope ? ' · leitura e transições' : ' · somente leitura') : ''} · ${remoteConnection?.label ?? localConnection?.account ?? ''}`
                         : note}
                     </div>
                   </div>
                   {remoteConnection?.status === 'connected' ? (
-                    <span className="flex gap-1">
+                    <span className="th-connector-actions">
                       <button
                         type="button"
-                        className="secondary-button h-5 px-1.5 text-[11px]"
+                        className="th-btn th-btn--sm"
                         onClick={() => void syncExternal(id, remoteConnection.id)}
                         disabled={loading}
                       >
@@ -826,7 +848,7 @@ export function TaskHubPane({ project, workspace }: TaskHubPaneProps) {
                       </button>
                       <button
                         type="button"
-                        className="secondary-button h-5 px-1.5 text-[11px]"
+                        className="th-btn th-btn--sm"
                         onClick={() => void disconnectExternal(remoteConnection.id)}
                         disabled={loading}
                       >
@@ -835,7 +857,7 @@ export function TaskHubPane({ project, workspace }: TaskHubPaneProps) {
                       {id === 'jira' && jiraWriteAvailable && !jiraHasWriteScope && (
                         <button
                           type="button"
-                          className="secondary-button h-5 px-1.5 text-[11px]"
+                          className="th-btn th-btn--sm"
                           onClick={() => void connectExternal('jira', { writeAccess: true })}
                           disabled={loading}
                           title="Solicitar write:jira-work. O escopo de leitura continua sendo o padrão."
@@ -845,27 +867,29 @@ export function TaskHubPane({ project, workspace }: TaskHubPaneProps) {
                       )}
                     </span>
                   ) : id === 'github' ? (
-                    <span className="flex items-center gap-1">
-                      <span className="text-[11px] text-faint">
+                    <span className="th-connector-actions">
+                      <span className="th-connector-note">
                         {connected ? 'CLI ativo' : 'CLI'}
                       </span>
                       <button
                         type="button"
-                        className="secondary-button h-5 px-1.5 text-[11px]"
+                        className="th-btn th-btn--sm"
                         onClick={() => void connectExternal(id)}
                         disabled={loading || !cactosAuthConfigured}
+                        title={cactosAuthConfigured ? undefined : 'Requer o backend Cactos (VITE_CACTOS_API_URL).'}
                       >
                         OAuth
                       </button>
                     </span>
                   ) : connected ? (
-                    <span className="text-[11px] text-faint">Conectado</span>
+                    <span className="th-connector-note">Conectado</span>
                   ) : (
                     <button
                       type="button"
-                      className="secondary-button h-5 px-1.5 text-[11px]"
+                      className="th-btn th-btn--sm"
                       onClick={() => void connectExternal(id)}
                       disabled={loading || !cactosAuthConfigured}
+                        title={cactosAuthConfigured ? undefined : 'Requer o backend Cactos (VITE_CACTOS_API_URL).'}
                     >
                       Conectar
                     </button>
@@ -880,7 +904,7 @@ export function TaskHubPane({ project, workspace }: TaskHubPaneProps) {
                       );
                       setSelectedContainer(event.target.value);
                     }}
-                    className="mt-2 h-6 w-full rounded border border-border bg-background px-1 text-[11px]"
+                    className="cx-select th-connector-select"
                   >
                     <option value="">
                       {id === 'github'
@@ -906,8 +930,8 @@ export function TaskHubPane({ project, workspace }: TaskHubPaneProps) {
             );
           })}
         </div>
-        <details className="mt-4 rounded border border-border">
-          <summary className="cursor-pointer px-2.5 py-2 text-[11px] text-muted-foreground">
+        <details className="th-legacy">
+          <summary>
             Tarefas locais legadas
           </summary>
           <div className="h-72 border-t border-border">

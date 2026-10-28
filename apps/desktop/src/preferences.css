@@ -1305,18 +1305,20 @@ html[data-motion='reduced'] *::after {
 }
 
 .cactos-auth-shell {
-  min-height: 100vh;
+  box-sizing: border-box;
+  min-height: 100dvh;
   display: grid;
   place-items: center;
   position: relative;
   overflow: hidden;
+  padding: 24px 12px;
   background: var(--background);
   color: var(--foreground);
 }
 .cactos-auth-glow {
   position: absolute;
-  width: 560px;
-  height: 560px;
+  width: min(560px, 100vw);
+  height: min(560px, 100vw);
   border-radius: 50%;
   background: radial-gradient(
     circle,
@@ -1324,50 +1326,54 @@ html[data-motion='reduced'] *::after {
     transparent 68%
   );
   filter: blur(16px);
+  pointer-events: none;
 }
 .cactos-auth-card {
+  box-sizing: border-box;
   position: relative;
-  width: min(420px, calc(100vw - 32px));
-  padding: 36px 34px 30px;
+  width: min(420px, 100%);
+  max-height: calc(100dvh - 48px);
+  overflow-y: auto;
+  padding: 24px clamp(18px, 4vw, 28px);
   border: 1px solid var(--border);
   border-radius: var(--radius-xl);
   background: color-mix(in srgb, var(--surface) 92%, transparent);
   box-shadow: 0 30px 90px rgb(0 0 0 / 0.35);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 7px;
 }
 .cactos-auth-logo {
   display: block;
-  width: 190px;
+  width: 150px;
   max-width: 70%;
   height: auto;
-  margin: 0 auto 6px;
+  margin: 0 auto 2px;
   object-fit: contain;
 }
 .cactos-auth-card h1 {
-  margin: 8px 0 0;
+  margin: 4px 0 2px;
   font-size: 22px;
   letter-spacing: -0.03em;
   text-align: center;
 }
 .cactos-auth-card p {
-  margin: 0 0 6px;
+  margin: 0 0 4px;
   color: var(--muted-foreground);
   font-size: 13px;
   line-height: 1.55;
   text-align: center;
 }
 .cactos-auth-card label {
-  margin-top: 9px;
+  margin-top: 5px;
   color: var(--muted-foreground);
   font-size: 12px;
 }
 .cactos-auth-card input {
   display: block;
   width: 100%;
-  margin-top: 5px;
-  padding: 11px 12px;
+  margin-top: 4px;
+  padding: 9px 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--background);
@@ -1382,12 +1388,12 @@ html[data-motion='reduced'] *::after {
 .cactos-auth-card .secondary-button {
   width: 100%;
   justify-content: center;
-  margin-top: 8px;
+  margin-top: 5px;
 }
 .cactos-auth-oauth {
   display: grid;
-  gap: 8px;
-  margin-top: 4px;
+  gap: 6px;
+  margin-top: 2px;
 }
 .cactos-auth-oauth .secondary-button {
   display: inline-flex;
@@ -1401,7 +1407,7 @@ html[data-motion='reduced'] *::after {
   display: flex;
   align-items: center;
   gap: 12px;
-  margin: 10px 0 2px;
+  margin: 5px 0 0;
   color: var(--faint);
   font-size: 11px;
 }
@@ -1439,7 +1445,7 @@ html[data-motion='reduced'] *::after {
   font: 11px/1.5 var(--font-sans, inherit);
 }
 .cactos-auth-card small {
-  margin-top: 8px;
+  margin-top: 4px;
   color: var(--faint);
   font: 10px var(--font-mono, monospace);
   overflow-wrap: anywhere;
@@ -1465,12 +1471,49 @@ html[data-motion='reduced'] *::after {
   line-height: 1.5;
 }
 .cactos-consent input {
-  width: auto;
+  appearance: none;
+  display: grid;
+  place-content: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
   margin-top: 2px;
-  accent-color: var(--primary);
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--background);
+  cursor: pointer;
+}
+.cactos-consent input::after {
+  content: '';
+  width: 8px;
+  height: 5px;
+  border-left: 2px solid #fff;
+  border-bottom: 2px solid #fff;
+  transform: translateY(-1px) rotate(-45deg) scale(0);
+}
+.cactos-consent input:checked {
+  border-color: var(--cactos-green);
+  background: var(--cactos-green);
+}
+.cactos-consent input:checked::after {
+  transform: translateY(-1px) rotate(-45deg) scale(1);
+}
+.cactos-consent input:focus-visible {
+  outline: 2px solid var(--cactos-green);
+  outline-offset: 2px;
 }
 .cactos-consent a {
   color: var(--primary);
+}
+@media (max-height: 720px) {
+  .cactos-auth-card {
+    padding-top: 16px;
+    padding-bottom: 16px;
+  }
+  .cactos-auth-logo {
+    width: 125px;
+  }
 }
 .cactos-auth-session {
   position: fixed;
@@ -1487,31 +1530,10 @@ html[data-motion='reduced'] *::after {
   color: var(--muted-foreground);
   font-size: 11px;
 }
-.cactos-auth-session svg {
-  color: var(--ok);
-}
-.cactos-auth-session button {
-  border: 0;
-  color: var(--foreground);
-  font-size: 11px;
-}
 .cactos-auth-session-warning {
   color: var(--danger, #dc8b24);
   font-size: 11px;
   white-space: nowrap;
-}
-.cactos-auth-session-error {
-  position: fixed;
-  z-index: 101;
-  top: 38px;
-  right: 12px;
-  max-width: min(420px, calc(100vw - 24px));
-  padding: 8px 10px;
-  color: var(--err);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  font-size: 11px;
 }
 .onboarding-backdrop {
   position: fixed;

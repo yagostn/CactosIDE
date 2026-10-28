@@ -49,7 +49,12 @@ let accountMethodsLoading = false;
 type AccountMethods = {
   passwordSet: boolean;
   methods: number;
-  identities: Array<{ provider: 'google' | 'github'; login: string | null; email: string | null; name: string | null }>;
+  identities: Array<{
+    provider: 'google' | 'github';
+    login: string | null;
+    email: string | null;
+    name: string | null;
+  }>;
 };
 
 /** Motivos devolvidos pela API no retorno do login social (`?oauth=error&reason=...`). */
@@ -57,10 +62,12 @@ const OAUTH_MESSAGES: Record<string, string> = {
   cancelled: 'Você cancelou o login. Nada foi alterado na sua conta.',
   account_exists:
     'Já existe uma conta Cactos com este e-mail. Entre pelo método que você já usa (e-mail e senha ou outro provedor) e vincule este provedor em "Sua conta".',
-  email_unverified: 'O provedor não confirmou o seu e-mail. Verifique o e-mail no provedor e tente de novo.',
+  email_unverified:
+    'O provedor não confirmou o seu e-mail. Verifique o e-mail no provedor e tente de novo.',
   account_blocked: 'Esta conta está bloqueada. Fale com o suporte.',
   identity_in_use: 'Esta conta do provedor já está vinculada a outra conta Cactos.',
-  provider_already_linked: 'Sua conta já tem uma conta deste provedor vinculada. Desvincule a atual antes de trocar.',
+  provider_already_linked:
+    'Sua conta já tem uma conta deste provedor vinculada. Desvincule a atual antes de trocar.',
   session_mismatch: 'A sessão mudou durante o vínculo. Entre novamente e repita a operação.',
   invalid_state: 'A tentativa de login expirou ou já foi usada. Inicie o login novamente.',
   provider_error: 'O provedor não conseguiu concluir a autorização. Tente novamente em instantes.',
@@ -68,6 +75,63 @@ const OAUTH_MESSAGES: Record<string, string> = {
   oauth_not_configured: 'Este provedor de login ainda não está disponível neste ambiente.',
 };
 const PROVIDER_LABELS = { google: 'Google', github: 'GitHub' } as const;
+
+type AuthMode = 'login' | 'register' | 'recovery';
+const GOOGLE_ICON =
+  '<svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.6 5.9c4.4-4.1 7-10.1 7-17.6z"/><path fill="#FBBC05" d="M10.5 28.7a14.5 14.5 0 0 1 0-9.4l-7.9-6.1a24 24 0 0 0 0 21.6l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.6-5.9c-2.1 1.4-4.8 2.3-8.3 2.3-6.3 0-11.6-4.1-13.5-9.8l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/></svg>';
+const GITHUB_ICON =
+  '<svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>';
+const AUTH_COPY: Record<
+  AuthMode,
+  { title: string; sub: string; submit: string; busy: string; divider: string; social: string }
+> = {
+  login: {
+    title: 'Entre na sua conta',
+    sub: 'Os instaladores da Cactos IDE são liberados para contas autenticadas. A mesma conta vale no desktop.',
+    submit: 'Entrar',
+    busy: 'Entrando…',
+    divider: 'ou entre com e-mail',
+    social: 'Continuar com',
+  },
+  register: {
+    title: 'Crie sua conta',
+    sub: 'Crie uma conta gratuita para baixar a Cactos IDE e usar o mesmo login na landing e no desktop.',
+    submit: 'Criar conta',
+    busy: 'Criando conta…',
+    divider: 'ou crie com e-mail',
+    social: 'Criar conta com',
+  },
+  recovery: {
+    title: 'Recupere sua senha',
+    sub: 'Informe o e-mail da conta. Se ela existir, enviaremos as instruções.',
+    submit: 'Enviar instruções',
+    busy: 'Enviando…',
+    divider: '',
+    social: '',
+  },
+};
+
+/** Conteúdo do diálogo para visitante (não logado): três modos no mesmo painel, alternados por `applyAuthMode`. */
+function authDialogGuestHtml(): string {
+  const social = (provider: 'google' | 'github') =>
+    `<button class="oauth-button" type="button" data-oauth="${provider}">${provider === 'google' ? GOOGLE_ICON : GITHUB_ICON}<span data-oauth-label="${provider}">Continuar com ${PROVIDER_LABELS[provider]}</span></button>`;
+  return `<div class="auth-brand"><img class="brand-mark-image" src="/brand/cactos-mark-green.png" alt="" aria-hidden="true" /><span>cactos</span></div>
+    <h2 id="auth-title">${AUTH_COPY.login.title}</h2>
+    <p class="auth-sub" id="auth-sub">${AUTH_COPY.login.sub}</p>
+    <div class="auth-tabs" role="tablist" aria-label="Modo de acesso" data-auth-only="login register"><button type="button" role="tab" class="auth-tab active" data-auth-tab="login" aria-selected="true">Entrar</button><button type="button" role="tab" class="auth-tab" data-auth-tab="register" aria-selected="false">Criar conta</button></div>
+    <div class="auth-social" data-auth-only="login register">${social('google')}${social('github')}</div>
+    <div class="auth-divider" role="separator" data-auth-only="login register"><span id="auth-divider-label">${AUTH_COPY.login.divider}</span></div>
+    <label data-auth-only="register">Nome<input name="name" autocomplete="name" placeholder="Seu nome" minlength="2" /></label>
+    <label data-auth-only="login register recovery">E-mail<input name="email" type="email" autocomplete="email" placeholder="voce@empresa.com" required /></label>
+    <label data-auth-only="login register">Senha<input name="password" type="password" autocomplete="current-password" minlength="8" placeholder="Mínimo de 8 caracteres" required /></label>
+    <button class="recovery-link" type="button" data-action="forgot-password" data-auth-only="login">Esqueci minha senha</button>
+    <label class="legal-consent" data-auth-only="register"><input name="termsAccepted" type="checkbox" /> <span>Aceito os <a href="/terms" target="_blank" rel="noreferrer">Termos de Uso</a>.</span></label>
+    <label class="legal-consent" data-auth-only="register"><input name="privacyAccepted" type="checkbox" /> <span>Aceito a <a href="/privacy" target="_blank" rel="noreferrer">Política de Privacidade</a>.</span></label>
+    <p class="auth-feedback" id="auth-feedback" role="alert" aria-live="polite" hidden></p>
+    <button class="button button-dark auth-submit" type="submit" id="auth-submit"><span id="auth-submit-label">${AUTH_COPY.login.submit}</span> <span aria-hidden="true">→</span></button>
+    <button class="recovery-link" type="button" data-action="back-to-login" data-auth-only="recovery">← Voltar para entrar</button>
+    <small class="form-note">${apiBase ? 'Sessão segura via cookie HttpOnly. Não pedimos sua senha do Google ou do GitHub: o login acontece no site do provedor.' : 'API não configurada: defina VITE_CACTOS_API_URL para ativar a conta.'}</small>`;
+}
 
 function apiUrl(path: string) {
   return `${apiBase}${path}`;
@@ -133,6 +197,13 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
         : {}),
       ...(options.headers ?? {}),
     },
+  }).catch(() => {
+    // fetch só rejeita por falha de rede/CORS/servidor fora do ar: nunca mostra o texto técnico ao usuário.
+    throw new Error(
+      apiBase
+        ? 'Não foi possível falar com o servidor da Cactos. Verifique sua conexão e tente novamente.'
+        : 'A conta ainda não está disponível: a API não está configurada neste ambiente.',
+    );
   });
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
@@ -212,7 +283,9 @@ function render() {
   ];
 
   // O sistema detectado da pessoa vem em PRIMEIRO lugar no topo!
-  const sortedPlatforms = [...platformsList].sort((a, b) => (b.isDetected ? 1 : 0) - (a.isDetected ? 1 : 0));
+  const sortedPlatforms = [...platformsList].sort(
+    (a, b) => (b.isDetected ? 1 : 0) - (a.isDetected ? 1 : 0),
+  );
 
   root.innerHTML = `
     <div class="site-shell">
@@ -265,7 +338,7 @@ function render() {
       <footer class="footer"><span class="brand"><img class="brand-mark-image" src="/brand/cactos-mark-green.png" alt="" aria-hidden="true" /><span>cactos</span></span><span>© 2026 Cactos IDE · Software proprietário</span><span><a href="/privacy">Privacidade</a> · <a href="/terms">Termos</a> · ${configuredWhatsAppUrl ? `<a href="${escapeHtml(configuredWhatsAppUrl)}" target="_blank" rel="noreferrer">WhatsApp</a>` : '<span title="Configure VITE_CACTOS_WHATSAPP_URL no deploy da landing">WhatsApp não configurado</span>'}</span></footer>
     </div>
     ${state.message || state.error ? `<div class="toast ${state.error ? 'toast-error' : ''}" role="status">${escapeHtml(state.error || state.message)}<button data-action="clear-toast" aria-label="Fechar">×</button></div>` : ''}
-    <dialog id="auth-dialog"><form method="dialog" class="auth-card" id="auth-form"><button class="dialog-close" value="cancel" aria-label="Fechar">×</button><span class="eyebrow">CONTA CACTOS</span><h2>${state.user ? 'Sua conta' : 'Entre para continuar'}</h2>${state.user ? `<p>Você está conectado como <strong>${escapeHtml(state.user.email)}</strong>.</p>${accountMethodsHtml()}<button class="button button-quiet" type="button" data-action="logout-all">Sair de todos os dispositivos</button><button class="button button-dark" data-action="logout">Sair</button>` : `<div class="auth-tabs"><button type="button" class="auth-tab active" data-auth-tab="login">Entrar</button><button type="button" class="auth-tab" data-auth-tab="register">Criar conta</button></div><label>Nome<input name="name" autocomplete="name" placeholder="Seu nome" hidden /></label><label>E-mail<input name="email" type="email" autocomplete="email" required /></label><label>Senha<input name="password" type="password" autocomplete="current-password" minlength="8" required /></label><label class="legal-consent" hidden><input name="termsAccepted" type="checkbox" /> <span>Aceito os <a href="/terms" target="_blank" rel="noreferrer">Termos de Uso</a>.</span></label><label class="legal-consent" hidden><input name="privacyAccepted" type="checkbox" /> <span>Aceito a <a href="/privacy" target="_blank" rel="noreferrer">Política de Privacidade</a>.</span></label><button class="recovery-link" type="button" data-action="forgot-password">Esqueci minha senha</button><button class="button button-dark" type="submit">Entrar <span>→</span></button><button class="oauth-button" type="button" data-oauth="google">Continuar com Google</button><button class="oauth-button" type="button" data-oauth="github">Continuar com GitHub</button><small class="form-note">${configuredApi ? 'Sessão segura via cookie HttpOnly.' : 'API não configurada: defina VITE_CACTOS_API_URL para ativar a conta.'}</small>`}</form></dialog>
+    <dialog id="auth-dialog"><form method="dialog" class="auth-card" id="auth-form" data-mode="login"><button class="dialog-close" value="cancel" aria-label="Fechar">×</button>${state.user ? `<span class="eyebrow">CONTA CACTOS</span><h2>Sua conta</h2><p>Você está conectado como <strong>${escapeHtml(state.user.email)}</strong>.</p>${accountMethodsHtml()}<button class="button button-quiet" type="button" data-action="logout-all">Sair de todos os dispositivos</button><button class="button button-dark" data-action="logout">Sair</button>` : authDialogGuestHtml()}</form></dialog>
   `;
   bindEvents();
   mountReactSections();
@@ -390,12 +463,14 @@ function mountReactSections() {
         heading: 'Pronto para abrir um novo workspace?',
         headingEmphasis: 'Com clareza visual.',
         body: state.user
-          ? (state.artifacts.length
+          ? state.artifacts.length
             ? 'Escolha o instalador para o seu sistema operacional abaixo:'
-            : 'Carregue os instaladores autorizados para sua conta.')
+            : 'Carregue os instaladores autorizados para sua conta.'
           : 'Orquestre seus agentes locais com canvas espacial infinito, terminal PTY sem emulação e zero latência. Entre ou crie sua conta para baixar os instaladores autorizados.',
         primaryLabel: state.user
-          ? (state.artifacts.length ? 'Instaladores Prontos' : 'Carregar Instaladores')
+          ? state.artifacts.length
+            ? 'Instaladores Prontos'
+            : 'Carregar Instaladores'
           : 'Entrar para baixar',
         onPrimaryClick: () => {
           if (!state.user) {
@@ -656,59 +731,96 @@ function renderAdmin() {
     });
 }
 
-type AdminMfaStatus = { required: boolean; enabled: boolean; encryptionAvailable: boolean; recoveryCodesRemaining: number };
+type AdminMfaStatus = {
+  required: boolean;
+  enabled: boolean;
+  encryptionAvailable: boolean;
+  recoveryCodesRemaining: number;
+};
 
 async function loadAdminMfaSettings(container: HTMLDivElement | null) {
   if (!container) return;
   try {
     const status = await request<AdminMfaStatus>('/api/admin/mfa/status');
-    const heading = '<div class="admin-card-heading"><div><small>SEGURANÇA DA CONTA</small><h2>MFA individual</h2></div></div>';
+    const heading =
+      '<div class="admin-card-heading"><div><small>SEGURANÇA DA CONTA</small><h2>MFA individual</h2></div></div>';
     if (!status.encryptionAvailable) {
       container.innerHTML = `<section class="admin-card">${heading}<p>A chave de cifragem MFA não está configurada no servidor. Nenhum segredo será criado até a configuração segura.</p></section>`;
       return;
     }
     if (!status.enabled) {
       container.innerHTML = `<section class="admin-card">${heading}<p>${status.required ? 'A política exige MFA individual antes de abrir o console.' : 'Ative um autenticador TOTP para proteger sua conta administrativa.'}</p><form id="admin-mfa-enroll-form" class="admin-mfa-form"><label>Confirme sua senha<input name="password" type="password" autocomplete="current-password" required /></label><button class="button button-dark" type="submit">Configurar autenticador</button></form><p class="form-note" data-mfa-feedback role="status"></p></section>`;
-      container.querySelector<HTMLFormElement>('#admin-mfa-enroll-form')?.addEventListener('submit', (event) => {
-        event.preventDefault();
-        const form = event.currentTarget as HTMLFormElement;
-        const password = String(new FormData(form).get('password') ?? '');
-        const feedback = container.querySelector<HTMLElement>('[data-mfa-feedback]');
-        void request<{ secret: string; otpauthUrl: string }>('/api/admin/mfa/enroll', {
-          method: 'POST', body: JSON.stringify({ password }),
-        }).then((enrollment) => {
-          container.innerHTML = `<section class="admin-card">${heading}<p>Adicione esta chave manualmente ao seu autenticador. Ela é mostrada somente durante esta configuração.</p><code class="mfa-secret">${escapeHtml(enrollment.secret)}</code><form id="admin-mfa-confirm-form" class="admin-mfa-form"><label>Código de 6 dígitos do autenticador<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required /></label><button class="button button-dark" type="submit">Verificar e ativar</button></form><p class="form-note" data-mfa-feedback role="status"></p></section>`;
-          container.querySelector<HTMLFormElement>('#admin-mfa-confirm-form')?.addEventListener('submit', (confirmEvent) => {
-            confirmEvent.preventDefault();
-            const confirmForm = confirmEvent.currentTarget as HTMLFormElement;
-            const code = String(new FormData(confirmForm).get('code') ?? '');
-            void request<{ recoveryCodes: string[] }>('/api/admin/mfa/confirm', {
-              method: 'POST', body: JSON.stringify({ code }),
-            }).then((confirmed) => {
-              container.innerHTML = `<section class="admin-card">${heading}<h3>Fator ativado</h3><p>Guarde estes códigos em local seguro. Cada código pode ser usado uma única vez e não será exibido novamente.</p><div class="mfa-recovery-codes">${confirmed.recoveryCodes.map((recoveryCode) => `<code>${escapeHtml(recoveryCode)}</code>`).join('')}</div><label class="mfa-saved-confirmation"><input type="checkbox" data-mfa-saved /> Salvei meus códigos de recuperação</label><button class="button button-dark" type="button" data-mfa-continue disabled>Continuar para o console</button></section>`;
-              const saved = container.querySelector<HTMLInputElement>('[data-mfa-saved]');
-              const continueButton = container.querySelector<HTMLButtonElement>('[data-mfa-continue]');
-              saved?.addEventListener('change', () => { if (continueButton) continueButton.disabled = !saved.checked; });
-              continueButton?.addEventListener('click', () => { state.adminOtp = code; renderAdmin(); });
-            }).catch((error: Error) => {
-              const feedbackNode = container.querySelector<HTMLElement>('[data-mfa-feedback]');
-              if (feedbackNode) feedbackNode.textContent = error.message;
+      container
+        .querySelector<HTMLFormElement>('#admin-mfa-enroll-form')
+        ?.addEventListener('submit', (event) => {
+          event.preventDefault();
+          const form = event.currentTarget as HTMLFormElement;
+          const password = String(new FormData(form).get('password') ?? '');
+          const feedback = container.querySelector<HTMLElement>('[data-mfa-feedback]');
+          void request<{ secret: string; otpauthUrl: string }>('/api/admin/mfa/enroll', {
+            method: 'POST',
+            body: JSON.stringify({ password }),
+          })
+            .then((enrollment) => {
+              container.innerHTML = `<section class="admin-card">${heading}<p>Adicione esta chave manualmente ao seu autenticador. Ela é mostrada somente durante esta configuração.</p><code class="mfa-secret">${escapeHtml(enrollment.secret)}</code><form id="admin-mfa-confirm-form" class="admin-mfa-form"><label>Código de 6 dígitos do autenticador<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required /></label><button class="button button-dark" type="submit">Verificar e ativar</button></form><p class="form-note" data-mfa-feedback role="status"></p></section>`;
+              container
+                .querySelector<HTMLFormElement>('#admin-mfa-confirm-form')
+                ?.addEventListener('submit', (confirmEvent) => {
+                  confirmEvent.preventDefault();
+                  const confirmForm = confirmEvent.currentTarget as HTMLFormElement;
+                  const code = String(new FormData(confirmForm).get('code') ?? '');
+                  void request<{ recoveryCodes: string[] }>('/api/admin/mfa/confirm', {
+                    method: 'POST',
+                    body: JSON.stringify({ code }),
+                  })
+                    .then((confirmed) => {
+                      container.innerHTML = `<section class="admin-card">${heading}<h3>Fator ativado</h3><p>Guarde estes códigos em local seguro. Cada código pode ser usado uma única vez e não será exibido novamente.</p><div class="mfa-recovery-codes">${confirmed.recoveryCodes.map((recoveryCode) => `<code>${escapeHtml(recoveryCode)}</code>`).join('')}</div><label class="mfa-saved-confirmation"><input type="checkbox" data-mfa-saved /> Salvei meus códigos de recuperação</label><button class="button button-dark" type="button" data-mfa-continue disabled>Continuar para o console</button></section>`;
+                      const saved = container.querySelector<HTMLInputElement>('[data-mfa-saved]');
+                      const continueButton =
+                        container.querySelector<HTMLButtonElement>('[data-mfa-continue]');
+                      saved?.addEventListener('change', () => {
+                        if (continueButton) continueButton.disabled = !saved.checked;
+                      });
+                      continueButton?.addEventListener('click', () => {
+                        state.adminOtp = code;
+                        renderAdmin();
+                      });
+                    })
+                    .catch((error: Error) => {
+                      const feedbackNode =
+                        container.querySelector<HTMLElement>('[data-mfa-feedback]');
+                      if (feedbackNode) feedbackNode.textContent = error.message;
+                    });
+                });
+            })
+            .catch((error: Error) => {
+              if (feedback) feedback.textContent = error.message;
             });
-          });
-        }).catch((error: Error) => { if (feedback) feedback.textContent = error.message; });
-      });
+        });
       return;
     }
     container.innerHTML = `<section class="admin-card">${heading}<p>MFA ativo nesta conta. Códigos de recuperação restantes: ${status.recoveryCodesRemaining}.</p>${status.required ? '<p class="form-note">O MFA é obrigatório pela política do servidor e não pode ser desativado aqui.</p>' : '<form id="admin-mfa-disable-form" class="admin-mfa-form"><label>Senha<input name="password" type="password" autocomplete="current-password" required /></label><label>Código TOTP ou recuperação<input name="code" autocomplete="one-time-code" required /></label><button class="button button-quiet" type="submit">Desativar MFA</button></form>'}<p class="form-note" data-mfa-feedback role="status"></p></section>`;
-    container.querySelector<HTMLFormElement>('#admin-mfa-disable-form')?.addEventListener('submit', (event) => {
-      event.preventDefault();
-      const form = event.currentTarget as HTMLFormElement;
-      const feedback = container.querySelector<HTMLElement>('[data-mfa-feedback]');
-      void request('/api/admin/mfa/disable', {
-        method: 'POST',
-        body: JSON.stringify({ password: new FormData(form).get('password'), code: new FormData(form).get('code') }),
-      }).then(() => { state.adminOtp = ''; renderAdmin(); }).catch((error: Error) => { if (feedback) feedback.textContent = error.message; });
-    });
+    container
+      .querySelector<HTMLFormElement>('#admin-mfa-disable-form')
+      ?.addEventListener('submit', (event) => {
+        event.preventDefault();
+        const form = event.currentTarget as HTMLFormElement;
+        const feedback = container.querySelector<HTMLElement>('[data-mfa-feedback]');
+        void request('/api/admin/mfa/disable', {
+          method: 'POST',
+          body: JSON.stringify({
+            password: new FormData(form).get('password'),
+            code: new FormData(form).get('code'),
+          }),
+        })
+          .then(() => {
+            state.adminOtp = '';
+            renderAdmin();
+          })
+          .catch((error: Error) => {
+            if (feedback) feedback.textContent = error.message;
+          });
+      });
   } catch (error) {
     container.innerHTML = `<section class="admin-card"><div class="admin-card-heading"><div><small>SEGURANÇA DA CONTA</small><h2>MFA individual</h2></div></div><p>${escapeHtml((error as Error).message)}</p></section>`;
   }
@@ -854,7 +966,23 @@ function renderLegal(kind: 'terms' | 'privacy') {
   root.innerHTML = `<div class="legal-page"><header class="topbar"><a class="brand" href="/"><img class="brand-mark-image" src="/brand/cactos-mark-green.png" alt="" aria-hidden="true" /><span>cactos</span></a><a class="link-button" href="/">Voltar à landing</a></header><main class="legal-content"><span class="eyebrow">CACTOS IDE · VERSÃO 2026-10-24</span><h1>${privacy ? 'Política de Privacidade' : 'Termos de Uso'}</h1>${privacy ? '<p>Esta política explica quais dados a Cactos trata para operar a conta, a landing e a IDE. Código-fonte, prompts, chats, nomes de arquivos, comandos, saída de terminal, tokens e chaves SSH não são coletados para analytics.</p><h2>Dados tratados</h2><p>Nome, e-mail, sessões, dispositivos, downloads e eventos mínimos consentidos de saúde e adoção. Tokens de integrações ficam cifrados no backend e não são enviados ao desktop.</p><h2>Direitos e retenção</h2><p>Você pode solicitar acesso, correção ou exclusão dos dados da conta pelos canais de contato. Métricas são agregadas e mantidas pelo período operacional necessário; conteúdo privado permanece no ambiente escolhido por você.</p><h2>Integrações</h2><p>GitHub, Trello, Notion e outros provedores só recebem dados quando você conecta a conta e aciona a função correspondente. A Cactos não captura cookies de outros aplicativos.</p>' : '<p>A Cactos IDE é software gratuito em condições autorizadas, com código-fonte privado e proprietário. Estes termos regem o uso da landing, da conta e dos instaladores.</p><h2>Conta e downloads</h2><p>Você é responsável por manter suas credenciais seguras e por usar os instaladores obtidos por canais autorizados. O login controla o acesso, mas não impede a redistribuição técnica de um instalador já obtido.</p><h2>Ambientes e agentes</h2><p>A IDE executa processos, agentes e comandos no ambiente selecionado pelo usuário. Revise permissões, diffs e destinos antes de confirmar ações sensíveis; não trate resultados de agentes como aprovação humana.</p><h2>Uso aceitável</h2><p>Não use a Cactos para contornar autenticação, capturar credenciais de terceiros ou executar ações sem autorização. Integrações seguem as permissões e os termos de cada provedor.</p>'}<p class="legal-updated">Versão vigente: 2026-10-24 · Contato: ${configuredWhatsAppUrl ? `<a href="${escapeHtml(configuredWhatsAppUrl)}" target="_blank" rel="noreferrer">WhatsApp configurado</a>` : 'canal de contato não configurado neste deploy'}</p></main></div>`;
 }
 
+/**
+ * Desmonta as ilhas React ANTES de qualquer re-render que troque `root.innerHTML`. Desmontar depois (com os nós já
+ * removidos) faz o React lançar `removeChild` não capturável a cada login/logout/aviso.
+ */
+function unmountReactSections() {
+  for (const island of [navbarRoot, heroRoot, workflowRoot, modesRoot, faqRoot, ctaRoot]) {
+    try {
+      island?.unmount();
+    } catch {
+      // já desmontada
+    }
+  }
+  navbarRoot = heroRoot = workflowRoot = modesRoot = faqRoot = ctaRoot = null;
+}
+
 function renderRoute() {
+  unmountReactSections();
   if (window.location.pathname.startsWith('/admin')) renderAdmin();
   else if (window.location.pathname === '/verify') renderVerify();
   else if (window.location.pathname === '/reset-password') renderPasswordReset();
@@ -939,40 +1067,6 @@ function bindEvents() {
         .catch((error: Error) => setFeedback(error.message, true));
     }),
   );
-  document.querySelectorAll<HTMLButtonElement>('[data-auth-tab]').forEach((tab) =>
-    tab.addEventListener('click', () => {
-      const register = tab.dataset.authTab === 'register';
-      const form = document.querySelector<HTMLFormElement>('#auth-form');
-      if (!form) return;
-      form.querySelector<HTMLInputElement>('[name="name"]')?.toggleAttribute('hidden', !register);
-      form
-        .querySelectorAll<HTMLElement>('.legal-consent')
-        .forEach((consent) => consent.toggleAttribute('hidden', !register));
-      const submit = form.querySelector<HTMLButtonElement>('button[type="submit"]');
-      if (submit) submit.innerHTML = `${register ? 'Criar conta' : 'Entrar'} <span>→</span>`;
-      document
-        .querySelectorAll('[data-auth-tab]')
-        .forEach((item) => item.classList.toggle('active', item === tab));
-      form.dataset.mode = register ? 'register' : 'login';
-    }),
-  );
-  document.querySelectorAll<HTMLButtonElement>('[data-oauth]').forEach((button) =>
-    button.addEventListener('click', () => {
-      document.querySelectorAll<HTMLButtonElement>('[data-oauth]').forEach((item) => {
-        item.disabled = true;
-        item.setAttribute('aria-busy', 'true');
-      });
-      button.textContent = 'Abrindo o provedor…';
-      void request<{ authorizationUrl: string }>('/api/auth/oauth', {
-        method: 'POST',
-        body: JSON.stringify({ provider: button.dataset.oauth }),
-      })
-        .then((result) => {
-          window.location.assign(result.authorizationUrl);
-        })
-        .catch((error: Error) => setFeedback(error.message, true));
-    }),
-  );
   document.querySelectorAll<HTMLButtonElement>('[data-link]').forEach((button) =>
     button.addEventListener('click', () => {
       button.disabled = true;
@@ -1003,42 +1097,120 @@ function bindEvents() {
         });
     }),
   );
-  document.querySelector('[data-action="forgot-password"]')?.addEventListener('click', () => {
-    const form = document.querySelector<HTMLFormElement>('#auth-form');
-    if (!form) return;
-    form.innerHTML =
-      '<button class="dialog-close" type="button" data-action="close-auth" aria-label="Fechar">×</button><span class="eyebrow">CONTA CACTOS</span><h2>Recupere sua senha</h2><p>Enviaremos instruções somente se a conta existir e o e-mail estiver configurado.</p><label>E-mail<input name="email" type="email" autocomplete="email" required /></label><button class="button button-dark" type="submit">Enviar instruções <span>→</span></button>';
-    form.dataset.mode = 'recovery';
-    form
-      .querySelector('[data-action="close-auth"]')
-      ?.addEventListener('click', () =>
-        document.querySelector<HTMLDialogElement>('#auth-dialog')?.close(),
-      );
-    form.addEventListener(
-      'submit',
-      (event) => {
-        event.preventDefault();
-        const email = String(new FormData(form).get('email') ?? '');
-        void request<{ message?: string }>('/api/auth/password-reset/request', {
-          method: 'POST',
-          body: JSON.stringify({ email }),
-        })
-          .then((result) => {
-            document.querySelector<HTMLDialogElement>('#auth-dialog')?.close();
-            setFeedback(result.message ?? 'Se a conta existir, enviaremos instruções.');
-          })
-          .catch((error: Error) => setFeedback(error.message, true));
-      },
-      { once: true },
-    );
+  bindAuthDialog();
+}
+
+/** Alterna os painéis do diálogo (entrar, criar conta, recuperar senha) sem recriar a página. */
+function applyAuthMode(form: HTMLFormElement, mode: AuthMode) {
+  const copy = AUTH_COPY[mode];
+  form.dataset.mode = mode;
+  form.querySelectorAll<HTMLElement>('[data-auth-only]').forEach((element) => {
+    const visible = (element.dataset.authOnly ?? '').split(' ').includes(mode);
+    element.toggleAttribute('hidden', !visible);
+    // Campos ocultos saem da validação e do envio.
+    element
+      .querySelectorAll<HTMLInputElement>('input')
+      .forEach((input) => (input.disabled = !visible));
   });
-  document.querySelector<HTMLFormElement>('#auth-form')?.addEventListener('submit', (event) => {
+  form
+    .querySelectorAll<HTMLInputElement>('[name="password"]')
+    .forEach(
+      (input) => (input.autocomplete = mode === 'register' ? 'new-password' : 'current-password'),
+    );
+  form
+    .querySelectorAll<HTMLInputElement>(
+      '[name="termsAccepted"],[name="privacyAccepted"],[name="name"]',
+    )
+    .forEach((input) => (input.required = mode === 'register'));
+  const set = (id: string, text: string) => {
+    const el = form.querySelector<HTMLElement>(`#${id}`);
+    if (el) el.textContent = text;
+  };
+  set('auth-title', copy.title);
+  set('auth-sub', copy.sub);
+  set('auth-submit-label', copy.submit);
+  set('auth-divider-label', copy.divider);
+  form.querySelectorAll<HTMLElement>('[data-oauth-label]').forEach((label) => {
+    label.textContent = `${copy.social} ${PROVIDER_LABELS[label.dataset.oauthLabel as 'google' | 'github']}`;
+  });
+  form.querySelectorAll<HTMLElement>('[data-auth-tab]').forEach((tab) => {
+    const active = tab.dataset.authTab === mode;
+    tab.classList.toggle('active', active);
+    tab.setAttribute('aria-selected', String(active));
+  });
+  setAuthFeedback(form, '');
+}
+
+function setAuthFeedback(
+  form: HTMLFormElement,
+  message: string,
+  tone: 'error' | 'success' = 'error',
+) {
+  const box = form.querySelector<HTMLElement>('#auth-feedback');
+  if (!box) return;
+  box.textContent = message;
+  box.dataset.tone = tone;
+  box.toggleAttribute('hidden', !message);
+}
+
+function setAuthBusy(form: HTMLFormElement, busy: boolean, label?: string) {
+  form.toggleAttribute('aria-busy', busy);
+  form.querySelectorAll<HTMLButtonElement>('button').forEach((button) => {
+    if (button.classList.contains('dialog-close')) return;
+    button.disabled = busy;
+  });
+  const submit = form.querySelector<HTMLElement>('#auth-submit-label');
+  if (submit && label) submit.textContent = label;
+}
+
+function bindAuthDialog() {
+  const form = document.querySelector<HTMLFormElement>('#auth-form');
+  if (!form || state.user) return;
+  applyAuthMode(form, 'login');
+  form
+    .querySelectorAll<HTMLButtonElement>('[data-auth-tab]')
+    .forEach((tab) =>
+      tab.addEventListener('click', () =>
+        applyAuthMode(form, tab.dataset.authTab === 'register' ? 'register' : 'login'),
+      ),
+    );
+  form
+    .querySelector('[data-action="forgot-password"]')
+    ?.addEventListener('click', () => applyAuthMode(form, 'recovery'));
+  form
+    .querySelector('[data-action="back-to-login"]')
+    ?.addEventListener('click', () => applyAuthMode(form, 'login'));
+
+  form.querySelectorAll<HTMLButtonElement>('[data-oauth]').forEach((button) =>
+    button.addEventListener('click', () => {
+      const provider = button.dataset.oauth as 'google' | 'github';
+      const label = button.querySelector<HTMLElement>('[data-oauth-label]');
+      const previous = label?.textContent ?? '';
+      setAuthFeedback(form, '');
+      setAuthBusy(form, true);
+      if (label) label.textContent = 'Abrindo o ' + PROVIDER_LABELS[provider] + '…';
+      void request<{ authorizationUrl: string }>('/api/auth/oauth', {
+        method: 'POST',
+        body: JSON.stringify({ provider }),
+      })
+        .then((result) => window.location.assign(result.authorizationUrl))
+        .catch((error: Error) => {
+          setAuthBusy(form, false);
+          if (label) label.textContent = previous;
+          setAuthFeedback(
+            form,
+            (error as Error & { code?: string }).code === 'oauth_not_configured'
+              ? OAUTH_MESSAGES.oauth_not_configured
+              : error.message,
+          );
+        });
+    }),
+  );
+
+  form.addEventListener('submit', (event) => {
     event.preventDefault();
-    const form = event.currentTarget;
-    if (!(form instanceof HTMLFormElement)) return;
+    const mode = (form.dataset.mode ?? 'login') as AuthMode;
     const formData = new FormData(form);
-    const mode = form.dataset.mode ?? 'login';
-    if (mode === 'recovery') return;
     const data = {
       name: String(formData.get('name') ?? ''),
       email: String(formData.get('email') ?? ''),
@@ -1046,25 +1218,53 @@ function bindEvents() {
       termsAccepted: formData.get('termsAccepted') === 'on',
       privacyAccepted: formData.get('privacyAccepted') === 'on',
     };
+    setAuthFeedback(form, '');
+    setAuthBusy(form, true, AUTH_COPY[mode].busy);
     void (async () => {
+      if (mode === 'recovery') {
+        const result = await request<{ message?: string }>('/api/auth/password-reset/request', {
+          method: 'POST',
+          body: JSON.stringify({ email: data.email }),
+        });
+        return {
+          recovery:
+            result.message ?? 'Se a conta existir, enviaremos as instruções para o seu e-mail.',
+        };
+      }
       const versions =
         mode === 'register'
           ? await request<{ termsVersion: string; privacyVersion: string }>('/api/legal/versions')
           : null;
       return request<{ user?: User; message?: string; verificationRequired?: boolean }>(
         `/api/auth/${mode === 'register' ? 'register' : 'login'}`,
-        { method: 'POST', body: JSON.stringify(versions ? { ...data, ...versions } : data) },
+        {
+          method: 'POST',
+          body: JSON.stringify(versions ? { ...data, ...versions } : data),
+        },
       );
     })()
       .then((result) => {
+        setAuthBusy(form, false, AUTH_COPY[mode].submit);
+        if ('recovery' in result) return setAuthFeedback(form, result.recovery, 'success');
         if (result.user && !result.verificationRequired) {
           state.user = result.user;
           startSessionHeartbeat();
-          document.querySelector<HTMLDialogElement>('#auth-dialog')?.close();
-          renderRoute();
-        } else setFeedback(result.message ?? 'Verifique seu e-mail para continuar.');
+          form.closest('dialog')?.close();
+          return renderRoute();
+        }
+        // Cadastro criado: o e-mail precisa ser confirmado antes do primeiro login.
+        applyAuthMode(form, 'login');
+        setAuthFeedback(
+          form,
+          result.message ??
+            'Conta criada. Verifique seu e-mail para confirmar o cadastro e depois entre.',
+          'success',
+        );
       })
-      .catch((error: Error) => setFeedback(error.message, true));
+      .catch((error: Error) => {
+        setAuthBusy(form, false, AUTH_COPY[mode].submit);
+        setAuthFeedback(form, error.message);
+      });
   });
 }
 

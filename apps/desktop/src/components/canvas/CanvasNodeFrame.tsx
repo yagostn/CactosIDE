@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Handle, NodeResizer, NodeToolbar, Position } from '@xyflow/react';
 import type { PanelKind } from '@cactos-ide/shared-types';
-import { Copy, ExternalLink, GitFork, MessageSquare, Trash2 } from 'lucide-react';
+import { Copy, ExternalLink, GitFork, Maximize2, MessageSquare, Minimize2, Trash2 } from 'lucide-react';
 import { PANEL_META } from './model/canvas-model';
 import { useCanvasActions } from './CanvasContext';
 import { NodeComments, type NodeComment } from './NodeComments';
@@ -37,7 +37,10 @@ export function CanvasNodeFrame({ id, kind, title, selected, icon, status, menu,
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(title);
   const inputRef = useRef<HTMLInputElement>(null);
+  const expanded = Boolean(actions.expandedIds?.includes(id));
   const single = selected && actions.selectedCount === 1;
+
+  const toggleExpanded = () => actions.toggleExpand?.(id);
   const connecting = actions.connectingFrom !== null;
   const isSource = actions.connectingFrom === id;
 
@@ -69,6 +72,7 @@ export function CanvasNodeFrame({ id, kind, title, selected, icon, status, menu,
           >
             {() => <NodeComments comments={comments} onChange={(next) => actions.updateNode(id, { data: { comments: next } })} />}
           </Menu>
+          <IconButton label={expanded ? 'Restaurar tamanho' : 'Ampliar painel'} size="sm" onClick={toggleExpanded}>{expanded ? <Minimize2 size={14} aria-hidden /> : <Maximize2 size={14} aria-hidden />}</IconButton>
           {onOpen && <IconButton label={onOpen.label} size="sm" onClick={onOpen.run}><ExternalLink size={14} aria-hidden /></IconButton>}
           <IconButton label="Duplicar" size="sm" onClick={() => actions.duplicateNode(id)}><Copy size={14} aria-hidden /></IconButton>
           <span className="cv-toolbar-sep" />
@@ -111,6 +115,7 @@ export function CanvasNodeFrame({ id, kind, title, selected, icon, status, menu,
           {(close) => (
             <>
               <MenuItem onSelect={() => { close(); setEditing(true); }}>Renomear</MenuItem>
+              <MenuItem onSelect={() => { close(); toggleExpanded(); }}>{expanded ? 'Restaurar tamanho' : 'Ampliar painel'}</MenuItem>
               <MenuItem onSelect={() => { close(); actions.duplicateNode(id); }}>Duplicar</MenuItem>
               <MenuItem onSelect={() => { close(); actions.reorderNode(id, 'front'); }}>Trazer para frente</MenuItem>
               <MenuItem onSelect={() => { close(); actions.reorderNode(id, 'back'); }}>Enviar para trás</MenuItem>

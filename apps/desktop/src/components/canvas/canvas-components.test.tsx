@@ -337,7 +337,19 @@ describe('Novo navegador', () => {
     fireEvent.click(screen.getByRole('radio', { name: /Compartilhado com este canvas/ }));
     fireEvent.change(screen.getByLabelText('Nome (opcional)'), { target: { value: 'Docs' } });
     fireEvent.click(screen.getByRole('button', { name: 'Abrir navegador' }));
-    expect(onConfirm).toHaveBeenCalledWith({ url: 'https://exemplo.com/docs', name: 'Docs', profile: 'workspace' });
+    expect(onConfirm).toHaveBeenCalledWith({ url: 'https://exemplo.com/docs', name: 'Docs', profile: 'workspace', device: 'fit' });
+  });
+
+  it('escolhe o tipo de tela e depois a tela', () => {
+    const onConfirm = vi.fn();
+    render(<BrowserSetupDialog open onCancel={vi.fn()} onConfirm={onConfirm} />);
+    expect(screen.queryByLabelText('Tela')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Tipo de tela'), { target: { value: 'Celulares' } });
+    expect(screen.getByLabelText('Tela')).toHaveValue('iphone-18-pro-max');
+    fireEvent.change(screen.getByLabelText('Tela'), { target: { value: 'pixel-9-pro' } });
+    fireEvent.change(screen.getByLabelText('URL'), { target: { value: 'localhost:3000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir navegador' }));
+    expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ device: 'pixel-9-pro' }));
   });
 
   it('só oferece o mecanismo realmente suportado e explica o efeito de cada perfil', () => {

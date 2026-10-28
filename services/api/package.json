@@ -4,13 +4,23 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "node --watch src/server.mjs",
+    "dev": "node ../../scripts/dev.mjs api sqlite",
     "start": "node src/server.mjs",
-    "check": "node --check src/server.mjs && node --check src/release-manifest.mjs && node --check src/taskhub-oauth.mjs && node --check src/oauth-profiles.mjs && node --check src/taskhub-actions.mjs && node --check src/taskhub-linear.mjs && node --check src/taskhub-jira.mjs && node --check src/taskhub-trello.mjs && node --check src/download-grants.mjs && node --check src/rate-limit.mjs",
-    "test": "node --test src/*.test.mjs",
-    "release:check": "node ../../scripts/validate-release-manifest.mjs"
+    "check": "node --check src/server.mjs && node --check src/db.mjs && node --check src/oidc.mjs && node --check src/email.mjs && node --check src/release-manifest.mjs && node --check src/taskhub-oauth.mjs && node --check src/oauth-profiles.mjs && node --check src/taskhub-actions.mjs && node --check src/taskhub-linear.mjs && node --check src/taskhub-jira.mjs && node --check src/taskhub-trello.mjs && node --check src/download-grants.mjs && node --check src/rate-limit.mjs",
+    "test": "node scripts/test-all.mjs",
+    "release:check": "node ../../scripts/validate-release-manifest.mjs",
+    "test:sqlite": "node --test src/*.test.mjs",
+    "test:postgres": "node scripts/test-all.mjs --postgres-only",
+    "dev:raw": "node --watch src/server.mjs"
   },
   "engines": {
     "node": ">=24"
+  },
+  "dependencies": {
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.5.12",
+    "@electric-sql/pglite-socket": "^0.2.16"
   }
 }

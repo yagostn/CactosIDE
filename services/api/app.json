@@ -1,0 +1,13 @@
+{
+  "name": "cactos-ide-api",
+  "description": "API da Cactos IDE (autenticação, Task Hub OAuth, telemetria e releases).",
+  "stack": "heroku-24",
+  "env": {
+    "NODE_ENV": { "value": "production" },
+    "CACTOS_TRUST_PROXY": { "value": "true" },
+    "CACTOS_TASKHUB_TOKEN_KEY": { "generator": "secret" },
+    "CACTOS_ADMIN_MFA_ENCRYPTION_KEY": { "generator": "secret" }
+  },
+  "addons": ["heroku-postgresql:essential-0"],
+  "formation": { "web": { "quantity": 1, "size": "basic" } }
+}

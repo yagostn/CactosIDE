@@ -1010,3 +1010,31 @@ dialog::backdrop { background: #000a; backdrop-filter: blur(5px); }
 .account-methods li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid #354139; border-radius: 8px; }
 .account-methods li span { display: grid; gap: 2px; min-width: 0; }
 .account-methods small { color: #8fa296; overflow-wrap: anywhere; }
+
+
+/* ── Diálogo de conta (landing) ─────────────────────────────────────────────── */
+/* O Tailwind (preflight) zera `margin`; sem isto o <dialog> fica colado no canto superior esquerdo. */
+dialog { margin: auto; }
+.auth-card [hidden] { display: none !important; }
+.auth-card { gap: 12px; padding: 28px 28px 24px; }
+.auth-brand { display: flex; align-items: center; gap: 9px; font-weight: 600; letter-spacing: -.02em; color: var(--ink); }
+.auth-brand .brand-mark-image { width: 26px; height: 26px; }
+.auth-card h2 { margin: 6px 0 0; font-size: 26px; }
+.auth-card .auth-sub { margin: -4px 0 4px; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.auth-social { display: grid; gap: 8px; }
+.oauth-button { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 44px; border: 1px solid #354139; border-radius: 8px; background: #0f1511; color: var(--ink); font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; transition: border-color .15s, background .15s; }
+.oauth-button:hover:not([disabled]) { border-color: #7b8e81; background: #151c17; }
+.oauth-button svg { flex: none; }
+.auth-divider { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; }
+.auth-divider::before, .auth-divider::after { content: ''; flex: 1; height: 1px; background: #26312a; }
+.auth-card .recovery-link { justify-self: end; margin: -4px 0 0; padding: 0; border: 0; background: transparent; color: var(--green); font: inherit; font-size: 12px; cursor: pointer; }
+.auth-card .recovery-link:hover { text-decoration: underline; }
+.auth-card .legal-consent { display: flex; align-items: flex-start; gap: 8px; color: #b8c3bc; font-size: 12px; line-height: 1.45; }
+.auth-card .legal-consent input { min-height: 0; width: 16px; height: 16px; margin-top: 1px; accent-color: var(--green); }
+.auth-card .legal-consent a { color: var(--green); }
+.auth-feedback { margin: 0; padding: 10px 12px; border: 1px solid #5a2f2f; border-radius: 8px; background: #2a1414; color: #ffb4b4; font-size: 13px; line-height: 1.45; }
+.auth-feedback[data-tone="success"] { border-color: #245c3a; background: #0f2a1b; color: #9be7bc; }
+.auth-submit { min-height: 44px; justify-content: center; }
+.auth-card[aria-busy] .auth-submit { opacity: .75; cursor: progress; }
+.auth-card button:disabled { cursor: progress; }
+.auth-card .form-note { color: var(--muted); font-size: 11px; line-height: 1.5; }

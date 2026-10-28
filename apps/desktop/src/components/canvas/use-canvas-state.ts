@@ -216,12 +216,13 @@ export function useCanvasState(workspace: Workspace | null) {
   );
 
   const updateNode = useCallback(
-    (id: string, patch: { title?: string; data?: Record<string, unknown>; width?: number; height?: number }, options: { history?: boolean } = {}) => {
+    (id: string, patch: { title?: string; data?: Record<string, unknown>; width?: number; height?: number; x?: number; y?: number }, options: { history?: boolean } = {}) => {
       const next = nodesRef.current.map((node) => {
         if (node.id !== id) return node;
         const kind = node.data.kind as PanelKind;
         const size = patch.width !== undefined || patch.height !== undefined ? clampSize(kind, patch.width ?? node.width ?? 0, patch.height ?? node.height ?? 0) : null;
-        return { ...node, ...(size ?? {}), data: { ...node.data, ...(patch.data ?? {}), ...(patch.title !== undefined ? { title: patch.title } : {}) } };
+        const moved = patch.x !== undefined || patch.y !== undefined ? { position: { x: patch.x ?? node.position.x, y: patch.y ?? node.position.y } } : {};
+        return { ...node, ...(size ?? {}), ...moved, data: { ...node.data, ...(patch.data ?? {}), ...(patch.title !== undefined ? { title: patch.title } : {}) } };
       });
       replace(next, edgesRef.current, options);
     },

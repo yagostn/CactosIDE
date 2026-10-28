@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  createDesktopPkce,
   desktopOAuthStateMatches,
   exchangeDesktopOAuthCallback,
+  oauthErrorMessage,
   requiresCactosAuth,
 } from './auth-client';
 
@@ -49,5 +51,29 @@ describe('vinculação do callback OAuth desktop', () => {
       ),
     ).resolves.toBe('sessão:codigo-valido');
     expect(exchange).toHaveBeenCalledWith('codigo-valido');
+  });
+
+  it('cancelamento ou conta existente voltam como mensagem clara em português, sem trocar código', async () => {
+    const exchange = vi.fn(async () => 'sessão');
+    await expect(
+      exchangeDesktopOAuthCallback('s', Promise.resolve({ state: 's', error: 'cancelled' }), exchange),
+    ).rejects.toThrow('cancelou o login');
+    await expect(
+      exchangeDesktopOAuthCallback('s', Promise.resolve({ state: 's', error: 'account_exists' }), exchange),
+    ).rejects.toThrow('Já existe uma conta Cactos');
+    await expect(
+      exchangeDesktopOAuthCallback('s', Promise.resolve({ state: 'outro', error: 'cancelled' }), exchange),
+    ).rejects.toThrow('não corresponde à solicitação');
+    expect(exchange).not.toHaveBeenCalled();
+    expect(oauthErrorMessage('motivo-desconhecido')).toMatch(/Tente novamente/);
+  });
+
+  it('gera um par PKCE válido: verificador de 43 caracteres e desafio SHA-256 em base64url', async () => {
+    const { verifier, challenge } = await createDesktopPkce();
+    expect(verifier).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(challenge).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
+    expect(challenge).toBe(btoa(String.fromCharCode(...digest)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''));
+    expect((await createDesktopPkce()).verifier).not.toBe(verifier);
   });
 });

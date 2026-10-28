@@ -3,7 +3,7 @@ export type StorageProfile = 'isolated' | 'workspace' | 'global';
 export const STORAGE_PROFILES: Array<{ id: StorageProfile; label: string; description: string }> = [
   { id: 'isolated', label: 'Isolado', description: 'Cookies e logins só deste painel. Recomendado.' },
   { id: 'workspace', label: 'Compartilhado com este canvas', description: 'Painéis de navegador deste canvas compartilham cookies e logins.' },
-  { id: 'global', label: 'Compartilhado globalmente', description: 'Todos os navegadores do Cactos compartilham cookies e logins. Também permite a prévia dentro do painel.' },
+  { id: 'global', label: 'Compartilhado globalmente', description: 'Todos os navegadores do Cactos compartilham cookies e logins. Útil para manter o mesmo login em vários painéis.' },
 ];
 
 const isLocalHost = (host: string) => {

@@ -5,7 +5,8 @@
 //! perfil: `isolated` (um por painel), `workspace` (um por canvas) ou `global` (um para todos os navegadores).
 
 use super::*;
-use tauri::{Url, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::webview::WebviewBuilder;
+use tauri::{LogicalPosition, LogicalSize, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 const PROBE_TIMEOUT_SECS: &str = "8";
 
@@ -335,10 +336,14 @@ pub(crate) async fn browser_window_action(
     action: String,
     url: Option<String>,
 ) -> Result<(), AppError> {
-    let label = sanitize_label(&node_id)?;
     let window = app
-        .get_webview_window(&label)
-        .ok_or_else(|| AppError::Permission("A janela do navegador não está aberta.".into()))?;
+        .get_webview(&embed_label(&node_id)?)
+        .or_else(|| {
+            sanitize_label(&node_id)
+                .ok()
+                .and_then(|l| app.get_webview(&l))
+        })
+        .ok_or_else(|| AppError::Permission("O navegador não está aberto.".into()))?;
     match action.as_str() {
         "back" => window.eval("history.back()"),
         "forward" => window.eval("history.forward()"),
@@ -356,12 +361,127 @@ pub(crate) async fn browser_window_action(
 
 #[tauri::command]
 pub(crate) async fn close_browser_window(app: AppHandle, node_id: String) -> Result<(), AppError> {
+    if let Some(embedded) = app.get_webview(&embed_label(&node_id)?) {
+        let _ = embedded.close();
+    }
     let label = sanitize_label(&node_id)?;
     if let Some(window) = app.get_webview_window(&label) {
         window
             .destroy()
             .map_err(|error| AppError::Terminal(error.to_string()))?;
     }
+    Ok(())
+}
+
+/// Zoom atual de cada WebView embutido; reaplicado quando a página termina de carregar (o WebKit o perde ao navegar).
+static EMBED_ZOOM: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, f64>>> =
+    std::sync::LazyLock::new(Default::default);
+
+fn clamp_zoom(zoom: f64) -> f64 {
+    if zoom.is_finite() {
+        zoom.clamp(0.05, 5.0)
+    } else {
+        1.0
+    }
+}
+
+fn remember_zoom(label: &str, zoom: f64) {
+    if let Ok(mut map) = EMBED_ZOOM.lock() {
+        map.insert(label.to_string(), zoom);
+    }
+}
+
+fn embed_label(raw: &str) -> Result<String, AppError> {
+    Ok(sanitize_label(raw)?.replacen("browser-", "browser-embed-", 1))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EmbedBounds {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub zoom: f64,
+    pub visible: bool,
+}
+
+/// Cria/posiciona/mostra/oculta o WebView embutido no painel. Fica sem capability: a página externa não acessa o IPC.
+#[tauri::command]
+pub(crate) async fn browser_embed_sync(
+    app: AppHandle,
+    node_id: String,
+    workspace_id: String,
+    url: String,
+    profile: StorageProfile,
+    bounds: EmbedBounds,
+) -> Result<(), AppError> {
+    let label = embed_label(&node_id)?;
+    let fail = |error: tauri::Error| AppError::Terminal(error.to_string());
+    let usable = bounds.visible && bounds.width >= 40.0 && bounds.height >= 40.0;
+    if let Some(webview) = app.get_webview(&label) {
+        if !usable {
+            return webview.hide().map_err(fail);
+        }
+        webview
+            .set_bounds(tauri::Rect {
+                position: LogicalPosition::new(bounds.x, bounds.y).into(),
+                size: LogicalSize::new(bounds.width, bounds.height).into(),
+            })
+            .map_err(fail)?;
+        remember_zoom(&label, clamp_zoom(bounds.zoom));
+        let _ = webview.set_zoom(clamp_zoom(bounds.zoom));
+        return webview.show().map_err(fail);
+    }
+    if !usable {
+        return Ok(());
+    }
+    let target = validate_browser_url(&url)?;
+    let window = app
+        .get_window("main")
+        .ok_or_else(|| AppError::Permission("Janela principal indisponível.".into()))?;
+    let notifier = app.clone();
+    let event_label = label.clone();
+    let mut builder =
+        WebviewBuilder::new(&label, WebviewUrl::External(target)).on_navigation(move |next| {
+            let allowed = navigation_allowed(next);
+            if allowed {
+                let _ = notifier.emit(
+                    "browser-navigated",
+                    serde_json::json!({ "label": event_label, "url": next.as_str() }),
+                );
+            }
+            allowed
+        });
+    let key = profile_key(profile, &node_id, &workspace_id);
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.data_store_identifier(profile_identifier(&key));
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let base = app
+            .path()
+            .app_data_dir()
+            .map_err(|error| AppError::InvalidProjectPath(error.to_string()))?;
+        let directory = base.join("browser-profiles").join(
+            profile_identifier(&key)
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>(),
+        );
+        std::fs::create_dir_all(&directory)?;
+        builder = builder.data_directory(directory);
+    }
+    let webview = window
+        .add_child(
+            builder,
+            LogicalPosition::new(bounds.x, bounds.y),
+            LogicalSize::new(bounds.width, bounds.height),
+        )
+        .map_err(fail)?;
+    remember_zoom(&label, clamp_zoom(bounds.zoom));
+    let _ = webview.set_zoom(clamp_zoom(bounds.zoom));
     Ok(())
 }
 

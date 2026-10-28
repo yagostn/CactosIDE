@@ -27,15 +27,46 @@ export function desktopOAuthStateMatches(
   return Boolean(expectedState && callbackState && expectedState === callbackState);
 }
 
+export type DesktopOAuthCallback = { code?: string | null; state: string; error?: string | null };
+
+/** Mensagens em português para os motivos que a API devolve no retorno do login social. */
+export const OAUTH_ERROR_MESSAGES: Record<string, string> = {
+  cancelled: 'Você cancelou o login. Nada foi alterado na sua conta.',
+  account_exists:
+    'Já existe uma conta Cactos com este e-mail. Entre pelo método que você já usa (e-mail e senha ou outro provedor) e vincule este provedor nas configurações da conta.',
+  email_unverified: 'O provedor não confirmou o seu e-mail. Verifique o e-mail no provedor e tente de novo.',
+  account_blocked: 'Esta conta está bloqueada. Fale com o suporte.',
+  identity_in_use: 'Esta conta do provedor já está vinculada a outra conta Cactos.',
+  invalid_state: 'A tentativa de login expirou ou já foi usada. Inicie o login novamente.',
+  provider_error: 'O provedor não conseguiu concluir a autorização. Tente novamente em instantes.',
+  oauth_failed: 'Não foi possível validar o login com o provedor. Tente novamente.',
+  oauth_not_configured: 'Este provedor de login ainda não está disponível neste ambiente.',
+  rate_limited: 'Muitas tentativas de login. Aguarde um instante e tente novamente.',
+};
+export const oauthErrorMessage = (reason: string | null | undefined): string =>
+  OAUTH_ERROR_MESSAGES[reason ?? ''] ?? 'Não foi possível concluir o login. Tente novamente.';
+
+/** Verificador PKCE do desktop (43 caracteres base64url) e o desafio SHA-256 correspondente. */
+export async function createDesktopPkce(): Promise<{ verifier: string; challenge: string }> {
+  const random = crypto.getRandomValues(new Uint8Array(32));
+  const toBase64Url = (bytes: Uint8Array) =>
+    btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const verifier = toBase64Url(random);
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
+  return { verifier, challenge: toBase64Url(digest) };
+}
+
 export async function exchangeDesktopOAuthCallback<T>(
   expectedState: string,
-  callback: Promise<{ code: string; state: string }>,
+  callback: Promise<DesktopOAuthCallback>,
   exchange: (code: string) => Promise<T>,
 ): Promise<T> {
-  const { code, state } = await callback;
-  if (!code || !desktopOAuthStateMatches(expectedState, state)) {
+  const { code, state, error } = await callback;
+  if (!desktopOAuthStateMatches(expectedState, state)) {
     throw new Error('O callback OAuth não corresponde à solicitação iniciada pela Cactos IDE.');
   }
+  if (error) throw new Error(oauthErrorMessage(error));
+  if (!code) throw new Error('O callback OAuth não trouxe o código de autorização.');
   return exchange(code);
 }
 
@@ -203,13 +234,13 @@ export async function startDesktopOAuth(provider: 'google' | 'github'): Promise<
   let stopListening: (() => void) | undefined;
   let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
-    let resolveCallback: (value: { code: string; state: string }) => void = () => undefined;
+    let resolveCallback: (value: DesktopOAuthCallback) => void = () => undefined;
     let rejectCallback: (reason?: unknown) => void = () => undefined;
-    const callback = new Promise<{ code: string; state: string }>((resolve, reject) => {
+    const callback = new Promise<DesktopOAuthCallback>((resolve, reject) => {
       resolveCallback = resolve;
       rejectCallback = reject;
     });
-    stopListening = await listen<{ code: string; state: string }>(
+    stopListening = await listen<DesktopOAuthCallback>(
       'cactos-oauth-callback',
       (event) => resolveCallback(event.payload),
     );
@@ -217,9 +248,11 @@ export async function startDesktopOAuth(provider: 'google' | 'github'): Promise<
       () => rejectCallback(new Error('Tempo esgotado para concluir o login no navegador.')),
       10 * 60_000,
     );
+    // PKCE do desktop: só esta instância conhece o verificador e consegue trocar o código de retorno por sessão.
+    const pkce = await createDesktopPkce();
     const { authorizationUrl } = await request<{ authorizationUrl: string }>(
       '/api/auth/oauth/desktop/start',
-      { method: 'POST', body: JSON.stringify({ provider, redirectUri }) },
+      { method: 'POST', body: JSON.stringify({ provider, redirectUri, codeChallenge: pkce.challenge }) },
     );
     let expectedState: string | null;
     try {
@@ -234,7 +267,7 @@ export async function startDesktopOAuth(provider: 'google' | 'github'): Promise<
     const result = await exchangeDesktopOAuthCallback(expectedState, callback, (code) =>
       request<{ user: CactosUser; sessionToken: string }>('/api/auth/oauth/desktop/exchange', {
         method: 'POST',
-        body: JSON.stringify({ code }),
+        body: JSON.stringify({ code, codeVerifier: pkce.verifier }),
       }),
     );
     await rememberDesktopSession(result.sessionToken);

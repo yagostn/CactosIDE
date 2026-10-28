@@ -1,5 +1,5 @@
-export function claimDownloadGrant(database, tokenHash, claimedAt) {
-  const result = database
+export async function claimDownloadGrant(database, tokenHash, claimedAt) {
+  const result = await database
     .prepare(
       'UPDATE download_grants SET consumed_at = ? WHERE token_hash = ? AND consumed_at IS NULL AND expires_at > ?',
     )

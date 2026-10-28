@@ -1,0 +1,65 @@
+# API no Heroku (staging)
+
+App: `cactos-ide-api-staging` — https://cactos-ide-api-staging-d4322b88bc0d.herokuapp.com (região `us`, stack `heroku-24`).
+É um ambiente de **staging**: o app desktop ainda **não** aponta para ele e nada foi promovido a produção.
+
+## Custo (orçamento US$ 312 ÷ 24 meses = US$ 13/mês)
+
+| Item | Plano | Custo |
+|---|---|---|
+| Dyno `web` | Basic (não hiberna) | US$ 7/mês |
+| Banco | Heroku Postgres Essential-0 (1 GB, 20 conexões) | US$ 5/mês |
+| **Total** | | **US$ 12/mês** (US$ 288 em 24 meses; sobram US$ 24) |
+
+Conferir o que está contratado: `heroku ps:type -a cactos-ide-api-staging` e `heroku addons -a cactos-ide-api-staging`.
+
+## Como a API roda
+
+- `services/api/Procfile`: `web: node src/server.mjs` (Node 24).
+- O banco é escolhido pelo ambiente: `DATABASE_URL` (Postgres, Heroku) ou `CACTOS_API_DATABASE` (SQLite, desenvolvimento e testes). A camada está em `services/api/src/db.mjs`.
+- O esquema é criado na subida (`CREATE TABLE IF NOT EXISTS`), incluindo o MFA administrativo. Não há etapa de migração manual no Postgres.
+- O Heroku injeta `PORT`; a API escuta em `0.0.0.0` nesse caso. `CACTOS_TRUST_PROXY=true` faz o limitador de taxa e o MFA usarem o IP real (último item de `X-Forwarded-For`).
+- Em `SIGTERM` (reinício/deploy) a API fecha as conexões e o pool do banco.
+- `NODE_ENV=production`: cookies `Secure`, MFA obrigatório para administradores e manifestos de release validados.
+
+## Variáveis de configuração (`heroku config -a cactos-ide-api-staging`)
+
+Já definidas: `NODE_ENV`, `CACTOS_TRUST_PROXY`, `CACTOS_ALLOWED_ORIGINS` (`tauri://localhost`, `http://tauri.localhost`), `CACTOS_WEB_BASE_URL`, `CACTOS_TASKHUB_TOKEN_KEY` e `CACTOS_ADMIN_MFA_ENCRYPTION_KEY` (chaves aleatórias geradas localmente e guardadas só no Heroku) e `DATABASE_URL` (do add-on).
+
+Ainda **não** definidas (dependem de credenciais suas):
+
+- Conta administrativa: `CACTOS_BOOTSTRAP_ADMIN_EMAIL` e `CACTOS_BOOTSTRAP_ADMIN_PASSWORD`. Com `NODE_ENV=production` o administrador precisa cadastrar MFA no primeiro acesso.
+- OAuth de login (Google/GitHub) e do Task Hub (GitHub, Trello, Notion, Linear, Jira): `CACTOS_*_CLIENT_ID/SECRET` e `CACTOS_*_REDIRECT_URI`. Os redirects têm o formato `https://cactos-ide-api-staging-d4322b88bc0d.herokuapp.com/api/auth/oauth/callback/<provedor>` e `.../api/taskhub/oauth/callback/<provedor>`; use o mesmo valor ao criar o app em cada provedor.
+- E-mail transacional: `CACTOS_EMAIL_WEBHOOK_URL` e `CACTOS_EMAIL_WEBHOOK_TOKEN`. Sem isso a verificação de e-mail e a redefinição de senha não são entregues.
+- Releases/updater: `CACTOS_RELEASE_MANIFEST` e `CACTOS_UPDATER_MANIFEST` (a API só serve downloads quando existirem).
+
+Definir sem expor valores no terminal: `heroku config:set -a cactos-ide-api-staging NOME="valor"`.
+
+## Publicar uma nova versão da API
+
+```bash
+cd services/api
+./scripts/deploy-heroku.sh cactos-ide-api-staging
+```
+
+O script monta uma cópia limpa de `services/api` num diretório temporário, gera o `package-lock.json` e envia essa cópia ao Heroku usando um repositório git descartável. Ele **não cria commits nem mexe no histórico** deste repositório.
+
+## Apontar o app desktop para a API
+
+Só quando decidir usar o staging: em `apps/desktop/.env`, `VITE_CACTOS_API_URL=https://cactos-ide-api-staging-d4322b88bc0d.herokuapp.com` e reiniciar o app. Isso habilita login e os botões de conexão do Task Hub.
+
+## Backups do PostgreSQL
+
+- O Essential-0 aceita backup manual e **agendado**. Em 2026-10-28 foi capturado o backup `b001` e o agendamento diário foi criado: `heroku pg:backups:schedules -a cactos-ide-api-staging` → `DATABASE_URL: daily at 3:00 America/Sao_Paulo`.
+- O Heroku informa que a "proteção contínua" já está ativa neste banco. Mesmo assim, backups lógicos de bancos grandes podem falhar; reavalie ao passar de alguns GB.
+- Nada foi restaurado nem sobrescrito. Restauração é manual e destrutiva para o banco de destino: `heroku pg:backups:restore b001 DATABASE_URL -a cactos-ide-api-staging --confirm cactos-ide-api-staging` — só faça com decisão consciente (de preferência num banco novo: `heroku addons:create heroku-postgresql:essential-0` + `heroku pg:backups:restore ... <novo>`).
+- Desfazer o agendamento: `heroku pg:backups:unschedule -a cactos-ide-api-staging`.
+
+## Testes
+
+`pnpm api:test` roda a suíte em dois bancos: SQLite (78 testes) e a **mesma** suíte de integração em Postgres de verdade (PGlite, `CACTOS_TEST_BACKEND=postgres`). Apenas `pnpm --filter @cactos-ide/api test:postgres` roda só a parte Postgres.
+
+## Limites conhecidos
+
+- PGlite é um Postgres completo, mas com uma única conexão: concorrência real entre várias conexões do `pg.Pool` só é exercitada de verdade num Postgres com múltiplas conexões (o do Heroku). Os testes de concorrência validam a lógica (atomicidade das instruções SQL, `RETURNING`, restrições UNIQUE), não o paralelismo do servidor de banco.
+- Fluxos de OAuth de Task Hub com Trello, Notion, Linear e Jira são cobertos por testes unitários de montagem de requisição; o fluxo ponta a ponta com servidor falso existe para GitHub (login e Task Hub).

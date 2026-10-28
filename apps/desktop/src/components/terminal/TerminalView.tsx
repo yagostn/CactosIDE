@@ -9,7 +9,7 @@ import { attachTerminal, createSshTerminal, createTerminal, isTauriRuntime, list
 import { isMac } from '../../lib/platform';
 import { openAppLink } from '../../lib/app-links';
 import { createLinkProvider } from './terminal-links';
-import { readTerminalPreferences, resolveTerminalTheme } from '../../lib/terminal-theme';
+import { MIN_TERMINAL_CONTRAST, readTerminalPreferences, resolveTerminalTheme } from '../../lib/terminal-theme';
 import { terminalStatusTone } from '../../lib/terminal-status';
 import { TerminalToolbar } from './TerminalToolbar';
 import { TerminalMediaControls } from './TerminalMediaControls';
@@ -98,6 +98,7 @@ export function TerminalView({ project, workspaceId = null, sshConnectionId = nu
       fontSize: preferences.fontSize,
       lineHeight: preferences.lineHeight,
       fontFamily: preferences.fontFamily,
+      minimumContrastRatio: MIN_TERMINAL_CONTRAST,
       scrollback: preferences.scrollback,
       theme: resolveTerminalTheme(preferences),
     });

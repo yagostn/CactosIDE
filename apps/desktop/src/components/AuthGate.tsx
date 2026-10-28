@@ -1,14 +1,12 @@
 import { createContext, useCallback, useEffect, useState, type ReactNode } from 'react';
-import { LogIn, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, LogIn } from 'lucide-react';
 import {
-  cactosApiUrl,
   cactosAuthConfigured,
   cactosAuthRequired,
   cactosSessionPersistenceWarning,
   currentCactosUser,
   heartbeatCactos,
   loginCactos,
-  logoutCactos,
   recordCactosEvent,
   registerCactos,
   requestPasswordResetCactos,
@@ -49,6 +47,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const [recovery, setRecovery] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [oauthBusy, setOauthBusy] = useState<'google' | 'github' | null>(null);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [privacyAccepted, setPrivacyAccepted] = useState(false);
   const [verificationEmail, setVerificationEmail] = useState('');
@@ -133,6 +132,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const oauth = async (provider: 'google' | 'github') => {
     setError('');
     setNotice('');
+    setOauthBusy(provider);
     try {
       const currentUser = await startDesktopOAuth(provider);
       setUser(currentUser);
@@ -141,6 +141,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
       setError(
         caught instanceof Error ? caught.message : 'Não foi possível concluir o login externo.',
       );
+    } finally {
+      setOauthBusy(null);
     }
   };
   if (!cactosAuthRequired && !cactosAuthConfigured)
@@ -150,10 +152,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
   if (user)
     return (
       <CactosAuthContext.Provider value={user}>
-        <div className="cactos-auth-session">
-          <ShieldCheck className="size-3.5" />
-          <span>{user.name}</span>
-          {sessionWarning && (
+        {sessionWarning && (
+          <div className="cactos-auth-session">
             <span
               className="cactos-auth-session-warning"
               role="status"
@@ -161,28 +161,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
             >
               Sessão temporária
             </span>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              void logoutCactos()
-                .catch((caught: unknown) => {
-                  setError(
-                    caught instanceof Error
-                      ? `Sessão local removida, mas o servidor não confirmou a saída: ${caught.message}`
-                      : 'Sessão local removida, mas o servidor não confirmou a saída.',
-                  );
-                })
-                .finally(() => {
-                  setUser(null);
-                  setSessionWarning(null);
-                });
-            }}
-          >
-            Sair
-          </button>
-        </div>
-        {error && <p className="cactos-auth-session-error" role="alert">{error}</p>}
+          </div>
+        )}
         {children}
       </CactosAuthContext.Provider>
     );
@@ -197,36 +177,47 @@ export function AuthGate({ children }: { children: ReactNode }) {
               ? 'Crie seu acesso'
               : 'Entre para usar a IDE'}
         </h1>
-        <p>
-          {recovery
-            ? 'Enviaremos instruções somente se a conta existir e a entrega de e-mail estiver configurada.'
-            : cactosAuthConfigured
-              ? 'A mesma identidade protege a landing e a aplicação desktop.'
-              : 'O build exige autenticação, mas a URL da API não foi configurada.'}
-        </p>
-        {!register && !recovery && (
+        {recovery && (
+          <p>Enviaremos instruções somente se a conta existir e a entrega de e-mail estiver configurada.</p>
+        )}
+        {!recovery && !cactosAuthConfigured && (
+          <p>O build exige autenticação, mas a URL da API não foi configurada.</p>
+        )}
+        {!recovery && (
           <>
             <div className="cactos-auth-oauth">
               <button
                 type="button"
                 className="secondary-button"
                 onClick={() => void oauth('google')}
-                disabled={!cactosAuthConfigured}
+                disabled={!cactosAuthConfigured || oauthBusy !== null}
+                aria-busy={oauthBusy === 'google'}
               >
                 <GoogleMark />
-                Continuar com Google
+                {oauthBusy === 'google'
+                  ? 'Aguardando o navegador…'
+                  : register
+                    ? 'Criar conta com Google'
+                    : 'Continuar com Google'}
               </button>
               <button
                 type="button"
                 className="secondary-button"
                 onClick={() => void oauth('github')}
-                disabled={!cactosAuthConfigured}
+                disabled={!cactosAuthConfigured || oauthBusy !== null}
+                aria-busy={oauthBusy === 'github'}
               >
                 <GithubMark />
-                Continuar com GitHub
+                {oauthBusy === 'github'
+                  ? 'Aguardando o navegador…'
+                  : register
+                    ? 'Criar conta com GitHub'
+                    : 'Continuar com GitHub'}
               </button>
             </div>
-            <div className="cactos-auth-divider" role="separator"><span>ou entre com e-mail</span></div>
+            <div className="cactos-auth-divider" role="separator">
+              <span>{register ? 'ou crie com e-mail' : 'ou entre com e-mail'}</span>
+            </div>
           </>
         )}
         {register && (
@@ -349,7 +340,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
               setNotice('');
             }}
           >
-            {register ? 'Já tenho uma conta' : 'Criar conta Cactos'}
+            {register ? <><ArrowLeft size={14} /> Voltar para login</> : 'Criar conta Cactos'}
           </button>
         )}
         {recovery && (
@@ -369,7 +360,6 @@ export function AuthGate({ children }: { children: ReactNode }) {
           Ao continuar você concorda com os <a href="/terms" target="_blank" rel="noreferrer">Termos de Uso</a> e a{' '}
           <a href="/privacy" target="_blank" rel="noreferrer">Política de Privacidade</a>.
         </small>
-        {cactosAuthConfigured && <small>API: {cactosApiUrl}</small>}
       </form>
     </AuthShell>
   );

@@ -56,3 +56,10 @@ export async function browserWindowExists(nodeId: string): Promise<boolean> {
   if (!isTauriRuntime) return false;
   return invoke<boolean>('browser_window_exists', { nodeId });
 }
+
+export type EmbedBounds = { x: number; y: number; width: number; height: number; zoom: number; visible: boolean };
+/** Cria/posiciona/oculta o WebView real embutido no painel (coordenadas lógicas da janela principal). */
+export async function browserEmbedSync(input: { nodeId: string; workspaceId: string; url: string; profile: 'isolated' | 'workspace' | 'global'; bounds: EmbedBounds }): Promise<void> {
+  if (!isTauriRuntime) return;
+  await invoke('browser_embed_sync', input);
+}

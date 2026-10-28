@@ -194,8 +194,10 @@ export const CactosModesShowcase = () => {
     });
   }, [order]);
 
-  // GSAP ScrollTrigger: Scroll down the page to swap cards seamlessly (created ONCE on mount)
-  useEffect(() => {
+  // GSAP ScrollTrigger: Scroll down the page to swap cards seamlessly (created ONCE on mount).
+  // useLayoutEffect (e não useEffect): o `pin` move a seção para dentro de um pin-spacer; a limpeza precisa reverter isso
+  // ANTES de o React remover o nó, senão ele lança `removeChild` ao desmontar (login/logout re-renderizam a landing).
+  useLayoutEffect(() => {
     const section = sectionRef.current;
     if (!section) return;
 
@@ -238,7 +240,7 @@ export const CactosModesShowcase = () => {
       triggerRef.current = trigger;
 
       return () => {
-        trigger.kill();
+        trigger.kill(true);
         triggerRef.current = null;
       };
     });
