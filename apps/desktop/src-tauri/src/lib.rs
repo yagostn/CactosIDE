@@ -15958,7 +15958,7 @@ mod tests {
         let root = test_root("git");
         fs::create_dir_all(&root).expect("criar projeto temporário");
         let project_path = root.to_str().expect("caminho UTF-8");
-        run_git(project_path, &["init"]).expect("inicializar git");
+        run_git(project_path, &["init", "-b", "main"]).expect("inicializar git");
         run_git(
             project_path,
             &["config", "user.email", "cactos-ide@test.invalid"],
