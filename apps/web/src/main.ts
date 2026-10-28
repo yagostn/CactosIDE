@@ -32,6 +32,7 @@ const state: {
   adminOtp: string;
   adminFilters: { periodDays: string; platform: string; version: string };
   adminUserQuery: string;
+  accountMethods: AccountMethods | null;
 } = {
   user: null,
   artifacts: [],
@@ -40,8 +41,33 @@ const state: {
   adminOtp: '',
   adminFilters: { periodDays: '30', platform: '', version: '' },
   adminUserQuery: '',
+  accountMethods: null,
 };
 let sessionHeartbeatTimer: number | null = null;
+let accountMethodsLoading = false;
+
+type AccountMethods = {
+  passwordSet: boolean;
+  methods: number;
+  identities: Array<{ provider: 'google' | 'github'; login: string | null; email: string | null; name: string | null }>;
+};
+
+/** Motivos devolvidos pela API no retorno do login social (`?oauth=error&reason=...`). */
+const OAUTH_MESSAGES: Record<string, string> = {
+  cancelled: 'Você cancelou o login. Nada foi alterado na sua conta.',
+  account_exists:
+    'Já existe uma conta Cactos com este e-mail. Entre pelo método que você já usa (e-mail e senha ou outro provedor) e vincule este provedor em "Sua conta".',
+  email_unverified: 'O provedor não confirmou o seu e-mail. Verifique o e-mail no provedor e tente de novo.',
+  account_blocked: 'Esta conta está bloqueada. Fale com o suporte.',
+  identity_in_use: 'Esta conta do provedor já está vinculada a outra conta Cactos.',
+  provider_already_linked: 'Sua conta já tem uma conta deste provedor vinculada. Desvincule a atual antes de trocar.',
+  session_mismatch: 'A sessão mudou durante o vínculo. Entre novamente e repita a operação.',
+  invalid_state: 'A tentativa de login expirou ou já foi usada. Inicie o login novamente.',
+  provider_error: 'O provedor não conseguiu concluir a autorização. Tente novamente em instantes.',
+  oauth_failed: 'Não foi possível validar o login com o provedor. Tente novamente.',
+  oauth_not_configured: 'Este provedor de login ainda não está disponível neste ambiente.',
+};
+const PROVIDER_LABELS = { google: 'Google', github: 'GitHub' } as const;
 
 function apiUrl(path: string) {
   return `${apiBase}${path}`;
@@ -58,6 +84,41 @@ function readWhatsAppUrl(value: string): string {
     return url.toString();
   } catch {
     return '';
+  }
+}
+
+function accountMethodsHtml(): string {
+  const methods = state.accountMethods;
+  if (!methods) return '<p class="form-note" aria-live="polite">Carregando métodos de acesso…</p>';
+  const row = (label: string, detail: string, action = '') =>
+    `<li><span><strong>${label}</strong><small>${detail}</small></span>${action}</li>`;
+  const providers = (['google', 'github'] as const).map((provider) => {
+    const linked = methods.identities.find((identity) => identity.provider === provider);
+    return linked
+      ? row(
+          PROVIDER_LABELS[provider],
+          escapeHtml(linked.login ?? linked.email ?? 'Vinculado'),
+          `<button type="button" class="button button-small" data-unlink="${provider}">Desvincular</button>`,
+        )
+      : row(
+          PROVIDER_LABELS[provider],
+          'Não vinculado',
+          `<button type="button" class="button button-small" data-link="${provider}">Vincular</button>`,
+        );
+  });
+  return `<ul class="account-methods" aria-label="Métodos de acesso">${row('E-mail e senha', methods.passwordSet ? 'Senha definida' : 'Sem senha (use "Esqueci minha senha" para criar uma)')}${providers.join('')}</ul>`;
+}
+
+async function loadAccountMethods() {
+  if (accountMethodsLoading || !state.user) return;
+  accountMethodsLoading = true;
+  try {
+    state.accountMethods = await request<AccountMethods>('/api/auth/identities');
+  } catch {
+    state.accountMethods = { passwordSet: true, methods: 1, identities: [] };
+  } finally {
+    accountMethodsLoading = false;
+    renderRoute();
   }
 }
 
@@ -204,7 +265,7 @@ function render() {
       <footer class="footer"><span class="brand"><img class="brand-mark-image" src="/brand/cactos-mark-green.png" alt="" aria-hidden="true" /><span>cactos</span></span><span>© 2026 Cactos IDE · Software proprietário</span><span><a href="/privacy">Privacidade</a> · <a href="/terms">Termos</a> · ${configuredWhatsAppUrl ? `<a href="${escapeHtml(configuredWhatsAppUrl)}" target="_blank" rel="noreferrer">WhatsApp</a>` : '<span title="Configure VITE_CACTOS_WHATSAPP_URL no deploy da landing">WhatsApp não configurado</span>'}</span></footer>
     </div>
     ${state.message || state.error ? `<div class="toast ${state.error ? 'toast-error' : ''}" role="status">${escapeHtml(state.error || state.message)}<button data-action="clear-toast" aria-label="Fechar">×</button></div>` : ''}
-    <dialog id="auth-dialog"><form method="dialog" class="auth-card" id="auth-form"><button class="dialog-close" value="cancel" aria-label="Fechar">×</button><span class="eyebrow">CONTA CACTOS</span><h2>${state.user ? 'Sua conta' : 'Entre para continuar'}</h2>${state.user ? `<p>Você está conectado como <strong>${escapeHtml(state.user.email)}</strong>.</p><button class="button button-dark" data-action="logout">Sair</button>` : `<div class="auth-tabs"><button type="button" class="auth-tab active" data-auth-tab="login">Entrar</button><button type="button" class="auth-tab" data-auth-tab="register">Criar conta</button></div><label>Nome<input name="name" autocomplete="name" placeholder="Seu nome" hidden /></label><label>E-mail<input name="email" type="email" autocomplete="email" required /></label><label>Senha<input name="password" type="password" autocomplete="current-password" minlength="8" required /></label><label class="legal-consent" hidden><input name="termsAccepted" type="checkbox" /> <span>Aceito os <a href="/terms" target="_blank" rel="noreferrer">Termos de Uso</a>.</span></label><label class="legal-consent" hidden><input name="privacyAccepted" type="checkbox" /> <span>Aceito a <a href="/privacy" target="_blank" rel="noreferrer">Política de Privacidade</a>.</span></label><button class="recovery-link" type="button" data-action="forgot-password">Esqueci minha senha</button><button class="button button-dark" type="submit">Entrar <span>→</span></button><button class="oauth-button" type="button" data-oauth="google">Continuar com Google</button><button class="oauth-button" type="button" data-oauth="github">Continuar com GitHub</button><small class="form-note">${configuredApi ? 'Sessão segura via cookie HttpOnly.' : 'API não configurada: defina VITE_CACTOS_API_URL para ativar a conta.'}</small>`}</form></dialog>
+    <dialog id="auth-dialog"><form method="dialog" class="auth-card" id="auth-form"><button class="dialog-close" value="cancel" aria-label="Fechar">×</button><span class="eyebrow">CONTA CACTOS</span><h2>${state.user ? 'Sua conta' : 'Entre para continuar'}</h2>${state.user ? `<p>Você está conectado como <strong>${escapeHtml(state.user.email)}</strong>.</p>${accountMethodsHtml()}<button class="button button-quiet" type="button" data-action="logout-all">Sair de todos os dispositivos</button><button class="button button-dark" data-action="logout">Sair</button>` : `<div class="auth-tabs"><button type="button" class="auth-tab active" data-auth-tab="login">Entrar</button><button type="button" class="auth-tab" data-auth-tab="register">Criar conta</button></div><label>Nome<input name="name" autocomplete="name" placeholder="Seu nome" hidden /></label><label>E-mail<input name="email" type="email" autocomplete="email" required /></label><label>Senha<input name="password" type="password" autocomplete="current-password" minlength="8" required /></label><label class="legal-consent" hidden><input name="termsAccepted" type="checkbox" /> <span>Aceito os <a href="/terms" target="_blank" rel="noreferrer">Termos de Uso</a>.</span></label><label class="legal-consent" hidden><input name="privacyAccepted" type="checkbox" /> <span>Aceito a <a href="/privacy" target="_blank" rel="noreferrer">Política de Privacidade</a>.</span></label><button class="recovery-link" type="button" data-action="forgot-password">Esqueci minha senha</button><button class="button button-dark" type="submit">Entrar <span>→</span></button><button class="oauth-button" type="button" data-oauth="google">Continuar com Google</button><button class="oauth-button" type="button" data-oauth="github">Continuar com GitHub</button><small class="form-note">${configuredApi ? 'Sessão segura via cookie HttpOnly.' : 'API não configurada: defina VITE_CACTOS_API_URL para ativar a conta.'}</small>`}</form></dialog>
   `;
   bindEvents();
   mountReactSections();
@@ -849,9 +910,23 @@ function bindEvents() {
       state.user = null;
       state.adminOtp = '';
       state.artifacts = [];
+      state.accountMethods = null;
       renderRoute();
     });
   });
+  document.querySelector('[data-action="logout-all"]')?.addEventListener('click', () => {
+    void request('/api/auth/logout-all', { method: 'POST', body: '{}' })
+      .then(() => {
+        stopSessionHeartbeat();
+        state.user = null;
+        state.adminOtp = '';
+        state.artifacts = [];
+        state.accountMethods = null;
+        renderRoute();
+      })
+      .catch((error: Error) => setFeedback(error.message, true));
+  });
+  if (state.user && state.accountMethods === null) void loadAccountMethods();
   document.querySelectorAll<HTMLButtonElement>('[data-platform]').forEach((element) =>
     element.addEventListener('click', () => {
       void request<{ downloadUrl: string }>('/api/downloads/grant', {
@@ -883,6 +958,11 @@ function bindEvents() {
   );
   document.querySelectorAll<HTMLButtonElement>('[data-oauth]').forEach((button) =>
     button.addEventListener('click', () => {
+      document.querySelectorAll<HTMLButtonElement>('[data-oauth]').forEach((item) => {
+        item.disabled = true;
+        item.setAttribute('aria-busy', 'true');
+      });
+      button.textContent = 'Abrindo o provedor…';
       void request<{ authorizationUrl: string }>('/api/auth/oauth', {
         method: 'POST',
         body: JSON.stringify({ provider: button.dataset.oauth }),
@@ -891,6 +971,36 @@ function bindEvents() {
           window.location.assign(result.authorizationUrl);
         })
         .catch((error: Error) => setFeedback(error.message, true));
+    }),
+  );
+  document.querySelectorAll<HTMLButtonElement>('[data-link]').forEach((button) =>
+    button.addEventListener('click', () => {
+      button.disabled = true;
+      void request<{ authorizationUrl: string }>('/api/auth/oauth/link/start', {
+        method: 'POST',
+        body: JSON.stringify({ provider: button.dataset.link }),
+      })
+        .then((result) => window.location.assign(result.authorizationUrl))
+        .catch((error: Error) => {
+          button.disabled = false;
+          setFeedback(error.message, true);
+        });
+    }),
+  );
+  document.querySelectorAll<HTMLButtonElement>('[data-unlink]').forEach((button) =>
+    button.addEventListener('click', () => {
+      const provider = button.dataset.unlink as 'google' | 'github';
+      if (!window.confirm(`Desvincular ${PROVIDER_LABELS[provider]} da sua conta Cactos?`)) return;
+      button.disabled = true;
+      void request(`/api/auth/identities/${provider}`, { method: 'DELETE' })
+        .then(() => {
+          state.accountMethods = null;
+          setFeedback(`${PROVIDER_LABELS[provider]} desvinculado.`);
+        })
+        .catch((error: Error) => {
+          button.disabled = false;
+          setFeedback(error.message, true);
+        });
     }),
   );
   document.querySelector('[data-action="forgot-password"]')?.addEventListener('click', () => {
@@ -959,11 +1069,14 @@ function bindEvents() {
 }
 
 async function loadCurrentUser() {
-  const oauth = new URLSearchParams(window.location.search).get('oauth');
-  if (oauth === 'success') state.message = 'Login externo concluído com sucesso.';
+  const params = new URLSearchParams(window.location.search);
+  const oauth = params.get('oauth');
+  if (oauth === 'success') state.message = 'Login concluído com sucesso.';
+  if (oauth === 'linked') state.message = 'Provedor vinculado à sua conta.';
   if (oauth === 'error')
     state.error =
-      'Não foi possível concluir o login externo. Verifique a configuração do provedor e tente novamente.';
+      OAUTH_MESSAGES[params.get('reason') ?? ''] ??
+      'Não foi possível concluir o login. Tente novamente.';
   if (oauth)
     window.history.replaceState({}, '', `${window.location.pathname}${window.location.hash}`);
   try {
