@@ -4,7 +4,7 @@ IDE desktop **local-first** para desenvolvimento de software com múltiplos agen
 
 > **Estado:** pré-lançamento. A versão atual do app desktop é a `0.1.2`, gerada como build de **QA** apontada para a API de staging. Ainda não existe release pública assinada. Veja [Estado do projeto e limitações](#estado-do-projeto-e-limitações).
 
----
+----
 
 ## Sumário
 
