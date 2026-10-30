@@ -9,7 +9,9 @@ const scriptPath = resolve('scripts/prepare-tauri-release-config.mjs');
 const ambientEnv = Object.fromEntries(
   Object.entries(process.env).filter(
     ([key]) =>
-      key !== 'WINDOWS_CERTIFICATE_THUMBPRINT' && key !== 'WINDOWS_CERTIFICATE_TIMESTAMP_URL',
+      key !== 'WINDOWS_CERTIFICATE_THUMBPRINT' &&
+      key !== 'WINDOWS_CERTIFICATE_TIMESTAMP_URL' &&
+      key !== 'CACTOS_MACOS_SIGNING',
   ),
 );
 const baseEnv = {
@@ -85,4 +87,22 @@ test('rejeita endpoint de canal divergente da versão instalada', () => {
   const result = runConfig({ CACTOS_UPDATER_ENDPOINT: 'https://updates.example.test/api/updates/alpha' });
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /api\/updates\/stable/);
+});
+
+test('assina o macOS ad-hoc por padrão, sem exigir certificado Apple', () => {
+  const result = runConfig();
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(result.config.bundle.macOS, { signingIdentity: '-' });
+});
+
+test('deixa a identidade macOS para os secrets Apple quando a assinatura é Developer ID', () => {
+  const result = runConfig({ CACTOS_MACOS_SIGNING: 'developer-id' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.config.bundle.macOS, undefined);
+});
+
+test('rejeita modo de assinatura macOS desconhecido', () => {
+  const result = runConfig({ CACTOS_MACOS_SIGNING: 'sem-assinatura' });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /CACTOS_MACOS_SIGNING/);
 });

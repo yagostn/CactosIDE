@@ -7,10 +7,15 @@ const endpoint = String(process.env.CACTOS_UPDATER_ENDPOINT ?? '').trim();
 const privateKey = String(process.env.TAURI_SIGNING_PRIVATE_KEY ?? '').trim();
 const windowsThumbprint = String(process.env.WINDOWS_CERTIFICATE_THUMBPRINT ?? '').trim();
 const windowsTimestampUrl = String(process.env.WINDOWS_CERTIFICATE_TIMESTAMP_URL ?? '').trim();
+// "developer-id": certificado e notarização Apple vêm dos secrets APPLE_*.
+// "adhoc": assinatura ad-hoc gratuita, sem notarização (o macOS pede liberação na primeira abertura).
+const macosSigning = String(process.env.CACTOS_MACOS_SIGNING ?? 'adhoc').trim();
 const output = resolve(process.argv[2] ?? '/tmp/cactos-tauri-release.conf.json');
 if (!publicKey || !endpoint)
   throw new Error('CACTOS_UPDATER_PUBLIC_KEY e CACTOS_UPDATER_ENDPOINT são obrigatórios.');
 if (!privateKey) throw new Error('TAURI_SIGNING_PRIVATE_KEY é obrigatório para um build assinado.');
+if (!['adhoc', 'developer-id'].includes(macosSigning))
+  throw new Error('CACTOS_MACOS_SIGNING precisa ser "adhoc" ou "developer-id".');
 const parsed = new URL(endpoint);
 if (parsed.protocol !== 'https:') throw new Error('CACTOS_UPDATER_ENDPOINT precisa usar HTTPS.');
 const version = JSON.parse(
@@ -32,6 +37,7 @@ const config = {
     },
   },
 };
+if (macosSigning === 'adhoc') config.bundle.macOS = { signingIdentity: '-' };
 if (windowsThumbprint) {
   if (!/^[a-fA-F0-9]{40}$/.test(windowsThumbprint))
     throw new Error(
