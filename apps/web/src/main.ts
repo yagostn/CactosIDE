@@ -1,13 +1,9 @@
 import './styles.css';
-import React from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { CactosNavbar } from '@/components/ui/navbar';
-import { CactosShaderHero } from '@/components/ui/shader-hero';
-import { WorkflowShowcase } from '@/components/ui/workflow-showcase';
-import { CactosModesShowcase } from '@/components/ui/cactos-modes';
-import FinalCtaBanner from '@/components/ui/final-cta-banner';
-import { Faq } from '@/components/ui/faq';
-import { detectOS, detectArchitecture } from '@/lib/detect-os';
+import './landing.css';
+import { initLandingMotion } from './landing-motion';
+import { renderDocsRoute } from './docs/docs';
+import { branchNodes, cactusSvg, featureIcon, TOUR } from './landing-cactus';
+import { detectDesktopOS, detectArchitecture, isMobileDevice } from '@/lib/detect-os';
 
 type User = { id: string; name: string; email: string; role: string; emailVerified: boolean };
 type Artifact = {
@@ -28,6 +24,8 @@ let selectedReleaseChannel: 'alpha' | 'stable' = 'stable';
 let publicRelease: PublicRelease | null = null;
 let publicReleaseStatus: 'loading' | 'ready' | 'unavailable' = 'loading';
 let detectedArchitecture: 'arm64' | 'x64' | null = null;
+/** Desliga as animações da landing antes de trocar o conteúdo de `root`. */
+let disposeLandingMotion: (() => void) | null = null;
 
 const apiBase = (import.meta.env.VITE_CACTOS_API_URL ?? '').replace(/\/$/, '');
 const configuredWhatsAppUrl = readWhatsAppUrl(import.meta.env.VITE_CACTOS_WHATSAPP_URL ?? '');
@@ -124,7 +122,7 @@ const AUTH_COPY: Record<
 function authDialogGuestHtml(): string {
   const social = (provider: 'google' | 'github') =>
     `<button class="oauth-button" type="button" data-oauth="${provider}">${provider === 'google' ? GOOGLE_ICON : GITHUB_ICON}<span data-oauth-label="${provider}">Continuar com ${PROVIDER_LABELS[provider]}</span></button>`;
-  return `<div class="auth-brand"><img class="brand-mark-image" src="/brand/cactos-mark-green.png" alt="" aria-hidden="true" /><span>cactos</span></div>
+  return `<div class="auth-brand"><span class="lp-wordmark" role="img" aria-label="Cactos IDE"></span></div>
     <h2 id="auth-title">${AUTH_COPY.login.title}</h2>
     <p class="auth-sub" id="auth-sub">${AUTH_COPY.login.sub}</p>
     <div class="auth-tabs" role="tablist" aria-label="Modo de acesso" data-auth-only="login register"><button type="button" role="tab" class="auth-tab active" data-auth-tab="login" aria-selected="true">Entrar</button><button type="button" role="tab" class="auth-tab" data-auth-tab="register" aria-selected="false">Criar conta</button></div>
@@ -249,227 +247,377 @@ function startSessionHeartbeat() {
   sessionHeartbeatTimer = window.setInterval(() => void beat(), 15 * 60_000);
 }
 
-function detectedPlatform(): 'macos' | 'windows' | 'linux' {
-  const os = detectOS();
+type Platform = 'macos' | 'windows' | 'linux';
+
+/** Sistema da pessoa, ou null quando não dá para saber (celular ou navegador que esconde a plataforma). */
+function detectedPlatform(): Platform | null {
+  const os = detectDesktopOS();
   if (os === 'Windows') return 'windows';
   if (os === 'Linux') return 'linux';
-  return 'macos';
+  if (os === 'macOS') return 'macos';
+  return null;
 }
+
+/**
+ * Instaladores publicados por sistema. Espelha `requiredInstallers` em
+ * services/api/src/github-releases.mjs: uma release só aparece se tiver os quatro.
+ */
+const INSTALLERS: Record<Platform, { kind: string; variants: Array<{ arch: 'arm64' | 'x64'; label: string }> }> = {
+  macos: { kind: 'dmg', variants: [{ arch: 'arm64', label: 'Apple Silicon' }, { arch: 'x64', label: 'Intel' }] },
+  windows: { kind: 'exe', variants: [{ arch: 'x64', label: 'Windows 10 e 11, 64 bits' }] },
+  linux: { kind: 'AppImage', variants: [{ arch: 'x64', label: 'x86_64' }] },
+};
+const PLATFORM_ORDER: Platform[] = ['macos', 'windows', 'linux'];
+const OS_ICONS: Record<Platform, string> = {
+  macos: '<svg viewBox="0 0 24 24" aria-hidden="true" class="lp-os-icon"><path fill="currentColor" d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.97 4.22c.62-.75 1.04-1.8 1.01-2.85-.92.04-2.02.62-2.66 1.37-.56.65-1.06 1.71-1 2.76 1.04.08 2.07-.53 2.65-1.28z"/></svg>',
+  windows: '<svg viewBox="0 0 24 24" aria-hidden="true" class="lp-os-icon"><path fill="currentColor" d="M3 5.4 10.4 4.4v7.1H3zM11.4 4.3 21 3v8.5h-9.6zM3 12.5h7.4v7.1L3 18.6zM11.4 12.5H21V21l-9.6-1.3z"/></svg>',
+  linux: '<svg viewBox="0 0 24 24" aria-hidden="true" class="lp-os-icon"><path fill="currentColor" d="M12 2c-2.3 0-3.8 1.9-3.8 4.4 0 1.4.5 2.8 1 4-.9.5-1.8 1.3-2.4 2.3-1 1.6-1.7 3.6-1.4 5.1.2 1 .9 1.5 1.8 1.6.4.9 1.3 1.6 2.6 1.6.8 0 1.5-.3 2.2-.6.7.3 1.4.6 2.2.6 1.3 0 2.2-.7 2.6-1.6.9-.1 1.6-.6 1.8-1.6.3-1.5-.4-3.5-1.4-5.1-.6-1-1.5-1.8-2.4-2.3.5-1.2 1-2.6 1-4C15.8 3.9 14.3 2 12 2zm-1.3 3.4c.4 0 .7.4.7.9s-.3.9-.7.9-.7-.4-.7-.9.3-.9.7-.9zm2.6 0c.4 0 .7.4.7.9s-.3.9-.7.9-.7-.4-.7-.9.3-.9.7-.9zM12 8.3c.8 0 1.6.4 1.6.8S12.8 10 12 10s-1.6-.4-1.6-.9.8-.8 1.6-.8z"/></svg>',
+};
+
+function formatSize(bytes: number | null): string {
+  if (!bytes) return '';
+  return `${Math.round(bytes / 1_048_576)} MB`;
+}
+
+/** Instaladores da release carregada que servem para este sistema (filtrados pela arquitetura quando conhecida). */
+function artifactsFor(platform: Platform) {
+  if (publicReleaseStatus !== 'ready' || !publicRelease) return [];
+  const list = publicRelease.artifacts.filter((artifact) => artifact.platform === platform);
+  const exact = list.filter((artifact) => artifact.arch === detectedArchitecture);
+  return exact.length ? exact : list;
+}
+
+function variantLabel(platform: Platform, arch: string): string {
+  return INSTALLERS[platform].variants.find((variant) => variant.arch === arch)?.label ?? arch;
+}
+
+const DOWNLOAD_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg>';
+
+/**
+ * Botões de download do hero, conforme o que se sabe da pessoa:
+ * sistema conhecido com instalador pronto baixa direto; Mac sem chip conhecido mostra os dois;
+ * sistema desconhecido mostra os três; celular explica que o app é para computador.
+ */
+function heroDownloadHtml(): string {
+  const platform = detectedPlatform();
+  const learn = '<a class="lp-button lp-button-ghost" href="#produto">Ver como funciona</a>';
+  if (isMobileDevice()) {
+    return `<div class="lp-hero-actions"><a class="lp-button lp-button-primary" href="#downloads">${DOWNLOAD_ICON}Ver os instaladores</a></div><p class="lp-hero-note">A Cactos é um app para computador. Abra este site no Mac, no Windows ou no Linux para instalar.</p>`;
+  }
+  if (!platform) {
+    const choices = PLATFORM_ORDER.map((id) => `<a class="lp-os-choice" href="#download-${id}">${OS_ICONS[id]}<span><b>${PLATFORM_LABELS[id]}</b><small>Arquivo .${INSTALLERS[id].kind}</small></span></a>`).join('');
+    return `<p class="lp-hero-note">Escolha o seu sistema:</p><div class="lp-os-choices">${choices}</div>`;
+  }
+  const kind = INSTALLERS[platform].kind;
+  const ready = artifactsFor(platform);
+  const others = PLATFORM_ORDER.filter((id) => id !== platform);
+  const alsoFor = `<a class="lp-quiet-link" href="#downloads">Também para ${PLATFORM_LABELS[others[0]]} e ${PLATFORM_LABELS[others[1]]}</a>`;
+  if (ready.length === 1) {
+    const [artifact] = ready;
+    const variant = platform === 'macos' ? ` com ${variantLabel(platform, artifact.arch)}` : '';
+    return `<div class="lp-hero-actions"><a class="lp-button lp-button-primary" href="${escapeHtml(artifact.url)}" rel="noopener noreferrer" download>${DOWNLOAD_ICON}Baixar para ${PLATFORM_LABELS[platform]}</a>${learn}</div><p class="lp-hero-note">Versão ${escapeHtml(artifact.version)} para ${PLATFORM_LABELS[platform]}${variant}, arquivo .${kind}${artifact.size ? ` de ${formatSize(artifact.size)}` : ''}.</p>${alsoFor}`;
+  }
+  if (ready.length > 1) {
+    const buttons = ready.map((artifact, index) => `<a class="lp-button ${index === 0 ? 'lp-button-primary' : 'lp-button-ghost'}" href="${escapeHtml(artifact.url)}" rel="noopener noreferrer" download>${index === 0 ? DOWNLOAD_ICON : ''}Mac com ${variantLabel(platform, artifact.arch)}</a>`).join('');
+    return `<div class="lp-hero-actions">${buttons}</div><p class="lp-hero-note">Não deu para saber o chip do seu Mac. M1 ou mais novo é Apple Silicon. Confira em Sobre este Mac.</p>${alsoFor}`;
+  }
+  return `<div class="lp-hero-actions"><button class="lp-button lp-button-primary" type="button" data-action="download">${DOWNLOAD_ICON}Baixar para ${PLATFORM_LABELS[platform]}</button>${learn}</div><p class="lp-hero-note">Instalador .${kind} para ${PLATFORM_LABELS[platform]}.</p>${alsoFor}`;
+}
+
+/** Atualiza só os botões do hero quando a release ou a arquitetura chegam depois do render. */
+function refreshHeroDownload(): void {
+  const slot = document.querySelector<HTMLElement>('[data-hero-download]');
+  if (!slot) return;
+  slot.innerHTML = heroDownloadHtml();
+  slot
+    .querySelectorAll<HTMLElement>('[data-action="download"]')
+    .forEach((element) => element.addEventListener('click', () => document.querySelector('#release-downloads')?.scrollIntoView({ behavior: 'smooth' })));
+}
+
+const PLATFORM_LABELS: Record<'macos' | 'windows' | 'linux', string> = {
+  macos: 'macOS',
+  windows: 'Windows',
+  linux: 'Linux',
+};
+/** Agentes do registro do desktop (`apps/desktop/src/lib/agent-meta.ts` e `agent-catalog.ts`). */
+const AGENTS = [
+  { name: 'Claude Code', logo: 'claude-ai-icon', cli: 'claude' },
+  { name: 'Codex', logo: 'openai_dark', cli: 'codex' },
+  { name: 'Gemini CLI', logo: 'gemini', cli: 'gemini' },
+  { name: 'GitHub Copilot', logo: 'color-githubcopilot', cli: 'copilot' },
+  { name: 'Cursor Agent', logo: 'mono-cursor', cli: 'cursor-agent' },
+  { name: 'OpenCode', logo: 'mono-opencode', cli: 'opencode' },
+  { name: 'Antigravity', logo: 'color-antigravity', cli: 'agy' },
+  { name: 'Grok CLI', logo: 'mono-grok', cli: 'grok' },
+  { name: 'Kiro', logo: 'color-kiro', cli: 'kiro-cli' },
+  { name: 'Qwen Code', logo: 'color-qwen', cli: 'qwen' },
+  { name: 'Goose', logo: 'mono-goose', cli: 'goose' },
+  { name: 'Amp', logo: 'color-amp', cli: 'amp' },
+  { name: 'Trae Agent', logo: 'color-trae', cli: 'trae-cli' },
+];
+const MODES = [
+  { id: 'canvas', title: 'Canvas', text: 'Objetivo, agentes e terminais na mesma mesa, ligados entre si.' },
+  { id: 'chat', title: 'Chat', text: 'Converse com Claude Code, Codex ou Gemini. Ele lê o projeto, propõe um plano e mostra o que mudou.' },
+  { id: 'terminal', title: 'Terminal', text: 'O shell real do sistema, em abas, local ou num servidor via SSH.' },
+];
+const FLOATING_AGENTS = ['claude-ai-icon', 'openai_dark', 'gemini', 'mono-cursor', 'color-githubcopilot', 'mono-grok'];
+const FAQ_ITEMS = [
+  {
+    question: 'Quais agentes funcionam com a Cactos?',
+    answer:
+      'No Chat: Claude Code, Codex e Gemini CLI. Em terminal, pelo canvas ou pelo menu +: também GitHub Copilot, Cursor Agent, Kiro, Antigravity, Grok, OpenCode, Qwen Code e outros, além de qualquer CLI que você cadastrar. A Cactos usa o login que você já tem em cada um.',
+  },
+  {
+    question: 'Meu código vai para a nuvem?',
+    answer:
+      'Não pela Cactos. Projetos, terminais e o canvas rodam no seu computador. O código só chega ao provedor de um agente quando você inicia esse agente. Código, prompts, chats e comandos ficam fora da telemetria.',
+  },
+  {
+    question: 'Quanto custa?',
+    answer:
+      'A Cactos IDE é gratuita, com uma conta Cactos. Os agentes continuam cobrados pelos próprios provedores, na assinatura que você já usa.',
+  },
+  {
+    question: 'Qual a diferença entre Stable e Alpha?',
+    answer:
+      'Stable recebe as versões já testadas. Alpha recebe as novidades antes, com mais chance de algo quebrar.',
+  },
+  {
+    question: 'A Cactos é open source?',
+    answer: 'Não. A Cactos IDE é um software proprietário.',
+  },
+];
+const ICONS = {
+  folder: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4l2 2h9A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></svg>',
+  agents: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><path d="M17.5 14v7M14 17.5h7"/></svg>',
+  commit: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.5"/><path d="M3 12h5.5M15.5 12H21"/></svg>',
+};
 
 function render() {
-  const userOS = detectOS();
   const platform = detectedPlatform();
-  const configuredApi = Boolean(apiBase);
-
-  const platformsList = [
-    {
-      id: 'macos',
-      name: 'macOS',
-      title: 'Baixar para macOS',
-      desc: 'Apple Silicon e Intel · macOS 12+',
-      tag: '.dmg',
-      icon: `<svg class="w-5 h-5 fill-current" viewBox="0 0 24 24"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.97 4.22c.62-.75 1.04-1.8 1.01-2.85-.92.04-2.02.62-2.66 1.37-.56.65-1.06 1.71-1 2.76 1.04.08 2.07-.53 2.65-1.28z"/></svg>`,
-      isDetected: userOS === 'macOS',
-    },
-    {
-      id: 'windows',
-      name: 'Windows',
-      title: 'Baixar para Windows',
-      desc: 'Windows 10 e 11 (64-bit) · Instalador x64',
-      tag: '.exe',
-      icon: `<svg class="w-5 h-5 fill-current" viewBox="0 0 24 24"><path d="M0 3.449L9.75 2.1v9.451H0m10.949-9.602L24 0v11.4H10.949M0 12.6h9.75v9.451L0 20.699M10.949 12.6H24V24l-12.9-1.801"/></svg>`,
-      isDetected: userOS === 'Windows',
-    },
-    {
-      id: 'linux',
-      name: 'Linux',
-      title: 'Baixar para Linux',
-      desc: 'Ubuntu, Debian, Fedora e Arch · x86_64 e arm64',
-      tag: '.AppImage',
-      icon: `<svg class="w-5 h-5 fill-current" viewBox="0 0 24 24"><path d="M12.001 0c-3.153 0-5.461 2.493-5.461 5.82 0 1.905.783 3.812 1.441 5.437.288.711.539 1.353.643 1.836-1.258.428-2.571 1.201-3.418 2.378-1.07 1.488-1.256 3.398-.52 5.068.743 1.684 2.348 2.825 4.195 3.072 1.037.139 2.115.105 3.12-.047 1.005.152 2.083.186 3.12.047 1.847-.247 3.452-1.388 4.195-3.072.736-1.67.55-3.58-.52-5.068-.847-1.177-2.16-1.95-3.418-2.378.104-.483.355-1.125.643-1.836.658-1.625 1.441-3.532 1.441-5.437C17.462 2.493 15.154 0 12.001 0zm-.001 1.5c2.316 0 3.961 1.804 3.961 4.32 0 1.637-.732 3.414-1.365 4.979-.313.774-.613 1.543-.762 2.234a.75.75 0 0 1-.728.592.75.75 0 0 1-.728-.592c-.149-.691-.449-1.46-.762-2.234-.633-1.565-1.365-3.342-1.365-4.979C8.04 3.304 9.685 1.5 12 1.5z"/></svg>`,
-      isDetected: userOS === 'Linux',
-    },
-  ];
-
-  // O sistema detectado da pessoa vem em PRIMEIRO lugar no topo!
-  const sortedPlatforms = [...platformsList].sort(
-    (a, b) => (b.isDetected ? 1 : 0) - (a.isDetected ? 1 : 0),
-  );
+  const words = 'Seus agentes de código, juntos numa IDE.'.split(' ');
 
   root.innerHTML = `
-    <div class="site-shell">
-      <div id="navbar-mount"></div>
+    <div class="lp">
+      <header class="lp-nav">
+        <a class="lp-brand" href="/" aria-label="Cactos IDE, início"><span class="lp-wordmark" aria-hidden="true"></span></a>
+        <nav class="lp-links" aria-label="Seções"><a href="#agentes">Agentes</a><a href="#produto">Produto</a><a href="#como-funciona">Como funciona</a><a href="#faq">Perguntas</a><a href="/docs">Documentação</a></nav>
+        <div class="lp-nav-actions"><button class="lp-link-button" type="button" data-action="login">${state.user ? 'Sua conta' : 'Entrar'}</button><button class="lp-button lp-button-small" type="button" data-action="download">Baixar</button></div>
+      </header>
 
       <main>
-        <section id="inicio">
-          <div id="hero-mount"></div>
+        <section class="lp-hero">
+          <div class="lp-hero-grid" aria-hidden="true"></div>
+          <div class="lp-floaters" aria-hidden="true">${FLOATING_AGENTS.map((logo, index) => `<span class="lp-floater lp-floater-${index + 1}"><img src="/logos/${logo}.svg" alt="" width="34" height="34" /></span>`).join('')}</div>
+          <a class="lp-pill" href="#downloads"><span class="lp-pill-dot"></span>Novo: canais Stable e Alpha</a>
+          <h1 aria-label="Seus agentes de código, juntos numa IDE.">${words.map((word, index) => `<span class="lp-word" style="--i:${index}" aria-hidden="true">${word}</span>`).join(' ')}</h1>
+          <p class="lp-lead">Claude Code, Codex, Gemini e outros agentes lado a lado, com canvas, terminal e chat. Tudo roda no seu computador, com as assinaturas que você já tem.</p>
+          <div class="lp-hero-download" data-hero-download>${heroDownloadHtml()}</div>
+          <div class="lp-stage lp-tour" data-tour>
+            <ol class="lp-tour-steps" role="tablist" aria-label="Como usar a Cactos em quatro passos">
+              ${TOUR.map((step, index) => `<li><button type="button" role="tab" id="tour-tab-${index}" aria-controls="tour-tip" aria-selected="${index === 0}" data-tour-step="${index}"><span class="lp-tour-num">${index + 1}</span><span class="lp-tour-label">${step.title}</span><span class="lp-tour-progress" aria-hidden="true"></span></button></li>`).join('')}
+            </ol>
+            <figure class="lp-shot lp-shot-hero">
+              <span class="lp-sweep" aria-hidden="true"></span>
+              <img src="/shots/workspace-chat.webp" width="2880" height="1800" alt="Cactos IDE com a barra de projetos à esquerda, uma conversa com o Claude Code no centro e o painel do Git à direita, listando três arquivos alterados" fetchpriority="high" decoding="async" />
+              <span class="lp-tour-clip" aria-hidden="true"><span class="lp-tour-spot"></span></span>
+              <div class="lp-tour-tip" id="tour-tip" role="tabpanel" aria-live="polite">
+                <span class="lp-tour-count"></span>
+                <b class="lp-tour-title"></b>
+                <p class="lp-tour-text"></p>
+              </div>
+            </figure>
+          </div>
         </section>
 
-        <section class="section" id="workflow-mount"></section>
+        <div class="lp-marquee" aria-label="Agentes compatíveis">
+          ${[0, 1].map((copy) => `<ul class="lp-marquee-track"${copy ? ' aria-hidden="true"' : ''}>${AGENTS.map((agent) => `<li><img src="/logos/${agent.logo}.svg" alt="" width="22" height="22" decoding="async" />${agent.name}</li>`).join('')}</ul>`).join('')}
+        </div>
 
-        <section class="section" id="produto"><div id="modes-mount"></div></section>
-
-        <section class="section workflow-section" id="como-funciona"><div class="workflow-copy"><span class="eyebrow">FLUXO DE TRABALHO</span><h2>Da ideia ao diff.<br /><em>Com rastreabilidade.</em></h2><p>Você define o fluxo. A Cactos valida capacidades reais, protege arquivos concorrentes e pausa quando uma decisão precisa ser sua.</p><button class="button button-dark" data-action="download">Começar com a Cactos <span>→</span></button></div><div class="workflow-list"><div><span>01</span><b>Defina o objetivo</b><small>Projeto, workspace, contexto e critério de sucesso.</small></div><div><span>02</span><b>Escolha os agentes</b><small>Apenas CLIs detectados e habilitados por você.</small></div><div><span>03</span><b>Revise o resultado</b><small>Diffs, artefatos, aprovações e histórico local.</small></div></div></section>
-
-        <section class="section privacy-section download-platforms-section" id="plataformas">
-          <div>
-            <span class="eyebrow">INSTALADORES AUTORIZADOS · DESKTOP</span>
-            <h2>Disponível para<br /><em>o seu sistema.</em></h2>
-            <p>Construída para alta performance nativa com acesso total ao hardware, PTY local sem emulação e zero latência. Baixe a versão para a sua máquina:</p>
+        <section class="lp-grow" id="ramos" aria-labelledby="ramos-title">
+          <div class="lp-grow-sticky">
+            <div class="lp-head lp-head-center">
+              <h2 id="ramos-title">Um cacto, seis ramos.</h2>
+              <p>Tudo o que você usa para trabalhar com agentes nasce do mesmo projeto.</p>
+            </div>
+            <div class="lp-cx lp-cx-grow">${cactusSvg({ pulses: true, idPrefix: 'grow' })}${branchNodes(true)}</div>
           </div>
-          <div class="platform-downloads-grid">
-            ${sortedPlatforms
-              .map(
-                (p) => `
-              <button class="platform-download-card ${p.isDetected ? 'is-detected' : ''}" data-action="public-download" type="button">
-                <div class="platform-card-left">
-                  <div class="platform-card-icon">${p.icon}</div>
-                  <div class="platform-card-text">
-                    <b>${p.title}</b>
-                    <small>${p.desc}</small>
+        </section>
+
+        <section class="lp-section lp-agents" id="agentes">
+          <div class="lp-head" data-reveal>
+            <h2>Traga os agentes que você já assina.</h2>
+            <p>A Cactos encontra os CLIs instalados no seu computador e usa o login de cada um. Sem chave nova e sem revenda de tokens.</p>
+          </div>
+          <ul class="lp-agent-grid" data-stagger>
+            ${AGENTS.map((agent) => `<li class="lp-agent"><span class="lp-agent-logo"><img src="/logos/${agent.logo}.svg" alt="" width="24" height="24" loading="lazy" decoding="async" /></span><span class="lp-agent-text"><b>${agent.name}</b><code>${agent.cli}</code></span></li>`).join('')}
+            <li class="lp-agent lp-agent-any"><span class="lp-agent-logo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span><span class="lp-agent-text"><b>Qualquer CLI</b><code>seu-agente</code></span></li>
+          </ul>
+        </section>
+
+        <section class="lp-section lp-modes" id="produto">
+          <div class="lp-modes-layout">
+            <div class="lp-modes-side">
+              <div class="lp-head" data-reveal>
+                <h2>Três jeitos de trabalhar, no mesmo projeto.</h2>
+                <p>Troque de modo sem perder o contexto. O projeto, os agentes e o histórico continuam os mesmos.</p>
+              </div>
+              <div class="lp-mode-list" role="tablist" aria-orientation="vertical" aria-label="Modos da Cactos" data-reveal>
+                ${MODES.map((mode, index) => `<button class="lp-mode-tab" role="tab" type="button" id="tab-${mode.id}" aria-controls="panel-${mode.id}" aria-selected="${index === 0}" data-mode-tab="${mode.id}"><span class="lp-mode-icon">${featureIcon(mode.id)}</span><span class="lp-mode-text"><b>${mode.title}</b><span>${mode.text}</span></span><span class="lp-tab-progress" aria-hidden="true"></span></button>`).join('')}
+              </div>
+            </div>
+            <div class="lp-window" data-reveal>
+              <div class="lp-window-bar" aria-hidden="true"><i></i><i></i><i></i><span>acme-checkout</span></div>
+              <div class="lp-mode" role="tabpanel" id="panel-canvas" aria-labelledby="tab-canvas" data-mode-panel="canvas">
+                <div class="lp-cvs" data-canvas aria-label="Canvas com uma nota de objetivo ligada aos agentes Claude Code e Codex, que trabalham ao mesmo tempo, e a um terminal com o servidor de desenvolvimento">
+                  <div class="lp-cvs-stage">
+                    <svg class="lp-cvs-edges" viewBox="0 0 760 470" aria-hidden="true">
+                      <path id="cvs-e1" d="M214 118 C240 118 236 92 262 92" />
+                      <path id="cvs-e2" d="M214 150 C246 150 232 318 262 318" />
+                      <path id="cvs-e3" d="M512 104 C536 104 532 168 556 168" />
+                      <circle r="3"><animateMotion dur="1.8s" repeatCount="indefinite"><mpath href="#cvs-e1" /></animateMotion></circle>
+                      <circle r="3"><animateMotion dur="2.4s" begin="0.6s" repeatCount="indefinite"><mpath href="#cvs-e2" /></animateMotion></circle>
+                      <circle r="3"><animateMotion dur="1.6s" begin="0.3s" repeatCount="indefinite"><mpath href="#cvs-e3" /></animateMotion></circle>
+                    </svg>
+                    <div class="lp-cvs-node lp-cvs-note" style="left:14px;top:62px;width:200px">
+                      <header><span class="lp-cvs-glyph">${featureIcon('tarefas')}</span><b>Objetivo</b><small>salvo</small></header>
+                      <div class="lp-cvs-body"><p>Refatorar o checkout para suportar CEP internacional.</p><ul><li>Validar endereço no cliente</li><li>Manter os testes passando</li><li>Pedir aprovação antes do commit</li></ul></div>
+                      <footer>23 palavras</footer>
+                    </div>
+                    <div class="lp-cvs-node" style="left:262px;top:20px;width:250px;height:196px">
+                      <header><img src="/logos/claude-ai-icon.svg" alt="" width="14" height="14" /><b>Claude Code</b><small><i class="is-live"></i>rodando</small></header>
+                      <div class="lp-cvs-log" data-live="claude"></div>
+                    </div>
+                    <div class="lp-cvs-node" style="left:262px;top:244px;width:250px;height:196px">
+                      <header><img src="/logos/openai_dark.svg" alt="" width="14" height="14" /><b>Codex</b><small><i class="is-live"></i>revisando</small></header>
+                      <div class="lp-cvs-log" data-live="codex"></div>
+                    </div>
+                    <div class="lp-cvs-node lp-cvs-term" style="left:556px;top:96px;width:190px;height:220px">
+                      <header><span class="lp-cvs-glyph">${featureIcon('terminal')}</span><b>pnpm dev</b><small><i class="is-live"></i>rodando</small></header>
+                      <div class="lp-cvs-log" data-live="term"></div>
+                    </div>
+                    <div class="lp-cvs-status"><i class="is-live"></i>Local Mac<span>4 nós / 3 conexões</span></div>
                   </div>
                 </div>
-                <div class="platform-card-right">
-                  ${p.isDetected ? '<span class="platform-badge-active">Seu Sistema</span>' : `<span class="platform-badge-tag">${p.tag}</span>`}
-                  <span class="platform-card-arrow">↓</span>
+              </div>
+              <div class="lp-mode" role="tabpanel" id="panel-chat" aria-labelledby="tab-chat" data-mode-panel="chat" hidden>
+                <div class="lp-chat">
+                  <img class="lp-mode-shot" src="/shots/chat.webp" width="1530" height="780" alt="Conversa com o Claude Code: o pedido, o plano em três passos e o resumo das alterações" loading="lazy" decoding="async" />
+                  <div class="lp-chat-composer" aria-hidden="true"><span class="lp-chat-placeholder">Descreva a tarefa ou faça uma pergunta…</span><span class="lp-chat-tools"><span class="lp-chat-agent"><img src="/logos/claude-ai-icon.svg" alt="" width="12" height="12" />Claude Code</span><span class="lp-chat-model">Modelo: padrão</span><span class="lp-chat-send"><svg viewBox="0 0 24 24"><path d="M5 12h13M13 6l6 6-6 6"/></svg></span></span></div>
                 </div>
-              </button>
-            `,
-              )
-              .join('')}
+              </div>
+              <div class="lp-mode" role="tabpanel" id="panel-terminal" aria-labelledby="tab-terminal" data-mode-panel="terminal" hidden>
+                <div class="lp-terminal" data-terminal aria-label="Exemplo de sessão de terminal"></div>
+              </div>
+            </div>
           </div>
-          <div class="public-release-panel" id="release-downloads" aria-live="polite">${renderPublicRelease()}</div>
         </section>
 
-        <div id="faq-mount"></div>
+        <section class="lp-section lp-steps" id="como-funciona">
+          <div class="lp-head" data-reveal>
+            <h2>Do zero ao primeiro diff em três passos.</h2>
+          </div>
+          <ol class="lp-step-list" data-reveal>
+            <li><span class="lp-step-icon">${ICONS.folder}</span><b>Abra uma pasta</b><p>Um projeto local, um repositório Git ou uma pasta num servidor via SSH.</p></li>
+            <li><span class="lp-step-icon">${ICONS.agents}</span><b>Escolha os agentes</b><p>A Cactos mostra os CLIs que já estão instalados. Use um ou vários ao mesmo tempo.</p></li>
+            <li><span class="lp-step-icon">${ICONS.commit}</span><b>Revise e faça o commit</b><p>Veja cada arquivo alterado, coloque em stage e faça o commit sem sair do app.</p></li>
+          </ol>
+        </section>
 
-        <div id="cta-mount"></div>
+        <section class="lp-section lp-split lp-review">
+          <div class="lp-review-visual" data-reveal>
+            <figure class="lp-shot lp-shot-git">
+              <img src="/shots/git.webp" width="800" height="930" alt="Painel do Git na branch feat/checkout-cep com dois arquivos modificados e um novo arquivo de teste" loading="lazy" decoding="async" />
+            </figure>
+            <div class="lp-diff" aria-hidden="true">
+              <div class="lp-diff-head"><span>src/checkout/validators.ts</span><span><em>+12</em> <s>−3</s></span></div>
+              <code class="is-del">− export const isCep = (v: string) =&gt;</code>
+              <code class="is-del">−   /^\\d{5}-?\\d{3}$/.test(v);</code>
+              <code class="is-add">+ export function validatePostalCode(</code>
+              <code class="is-add">+   country: Country, value: string,</code>
+              <code class="is-add">+ ) {</code>
+              <code class="is-add">+   return POSTAL[country].test(value);</code>
+              <code class="is-add">+ }</code>
+            </div>
+          </div>
+          <div class="lp-copy" data-reveal>
+            <h2>Você revisa antes de qualquer commit.</h2>
+            <p>O agente propõe as mudanças. O painel do Git mostra cada arquivo alterado, e você decide o que entra.</p>
+            <ul class="lp-checks">
+              <li>Diff por arquivo, stage e commit no próprio app</li>
+              <li>Branch, upstream e commits à frente sempre à vista</li>
+              <li>Pull request aberto direto do painel</li>
+            </ul>
+          </div>
+        </section>
+
+        <section class="lp-section lp-local">
+          <div class="lp-head" data-reveal>
+            <h2>Seu código fica onde está.</h2>
+            <p>A Cactos é um app desktop. Projetos, terminais e canvas rodam na sua máquina.</p>
+          </div>
+          <div class="lp-bento" data-stagger>
+            <article class="lp-card">
+              <div class="lp-card-visual"><span class="lp-status"><span class="lp-status-dot"></span>Local Mac</span><span class="lp-status lp-status-muted">acme-checkout</span></div>
+              <h3>Roda no seu computador</h3>
+              <p>O app abre pastas, roda agentes e executa comandos direto no seu sistema.</p>
+            </article>
+            <article class="lp-card">
+              <div class="lp-card-visual"><code class="lp-ssh">ssh dev@build-01<span class="lp-caret"></span></code></div>
+              <h3>Também em servidores</h3>
+              <p>Abra uma pasta remota via SSH e use agentes e terminais como se fosse local.</p>
+            </article>
+            <article class="lp-card">
+              <div class="lp-card-visual lp-redacted"><span>código</span><span>prompts</span><span>chats</span><span>comandos</span></div>
+              <h3>Fora da telemetria</h3>
+              <p>Código, prompts, chats e comandos não entram nas métricas do produto.</p>
+            </article>
+          </div>
+        </section>
+
+        <section class="lp-section lp-download" id="downloads">
+          <div class="lp-copy" data-reveal>
+            <h2>Baixe para o seu sistema.</h2>
+            <p>Gratuita para macOS, Windows e Linux. Instale, abra uma pasta e escolha um agente.</p>
+          </div>
+          <div class="public-release-panel" id="release-downloads" aria-live="polite" data-reveal>${renderPublicRelease()}</div>
+        </section>
+
+        <section class="lp-section lp-faq" id="faq">
+          <h2 data-reveal>Perguntas frequentes</h2>
+          <div class="lp-faq-list" data-stagger>${FAQ_ITEMS.map((item) => `<details><summary>${item.question}</summary><p>${item.answer}</p></details>`).join('')}</div>
+        </section>
+
+        <section class="lp-final" data-reveal>
+          <div class="lp-final-mark" aria-hidden="true"><span></span><span></span><span></span><img src="/brand/cactos-mark-green.png" alt="" width="72" height="72" /></div>
+          <h2>Abra uma pasta e comece.</h2>
+          <p>Seus agentes já estão instalados. Falta o lugar para trabalhar com eles.</p>
+          <button class="lp-button lp-button-primary" type="button" data-action="download">${platform ? `Baixar para ${PLATFORM_LABELS[platform]}` : 'Escolher meu sistema'}</button>
+        </section>
       </main>
-      <footer class="footer"><span class="brand"><img class="brand-mark-image" src="/brand/cactos-mark-green.png" alt="" aria-hidden="true" /><span>cactos</span></span><span>© 2026 Cactos IDE · Software proprietário</span><span><a href="/privacy">Privacidade</a> · <a href="/terms">Termos</a> · ${configuredWhatsAppUrl ? `<a href="${escapeHtml(configuredWhatsAppUrl)}" target="_blank" rel="noreferrer">WhatsApp</a>` : '<span title="Configure VITE_CACTOS_WHATSAPP_URL no deploy da landing">WhatsApp não configurado</span>'}</span></footer>
+
+      <footer class="lp-footer" data-footer>
+        <div class="lp-footer-top">
+          <div class="lp-footer-brand" data-reveal>
+            <a class="lp-brand" href="/" aria-label="Cactos IDE, início"><span class="lp-wordmark" aria-hidden="true"></span></a>
+            <p>A IDE para trabalhar com vários agentes de código, no seu computador.</p>
+            <span class="lp-footer-status"><span class="lp-status-dot"></span>Disponível para macOS, Windows e Linux</span>
+          </div>
+          <nav class="lp-footer-cols" aria-label="Rodapé" data-stagger>
+            <div><h3>Produto</h3><a href="#agentes">Agentes</a><a href="#ramos">Funções</a><a href="#produto">Modos</a><a href="#como-funciona">Como funciona</a></div>
+            <div><h3>Recursos</h3><a href="#downloads">Download</a><a href="/docs">Documentação</a><a href="#faq">Perguntas</a></div>
+            <div><h3>Legal</h3><a href="/privacy">Privacidade</a><a href="/terms">Termos</a>${configuredWhatsAppUrl ? `<a href="${escapeHtml(configuredWhatsAppUrl)}" target="_blank" rel="noreferrer">WhatsApp</a>` : ''}</div>
+          </nav>
+        </div>
+        <div class="lp-footer-mark" aria-hidden="true" data-reveal><span class="lp-footer-word">cactos</span><span class="lp-footer-word lp-footer-word-lit">cactos</span></div>
+        <div class="lp-footer-bottom"><span>© 2026 Cactos IDE</span><span>Software proprietário</span></div>
+      </footer>
     </div>
     ${state.message || state.error ? `<div class="toast ${state.error ? 'toast-error' : ''}" role="status">${escapeHtml(state.error || state.message)}<button data-action="clear-toast" aria-label="Fechar">×</button></div>` : ''}
-    <dialog id="auth-dialog"><form method="dialog" class="auth-card" id="auth-form" data-mode="login"><button class="dialog-close" value="cancel" aria-label="Fechar">×</button>${state.user ? `<span class="eyebrow">CONTA CACTOS</span><h2>Sua conta</h2><p>Você está conectado como <strong>${escapeHtml(state.user.email)}</strong>.</p>${accountMethodsHtml()}<button class="button button-quiet" type="button" data-action="logout-all">Sair de todos os dispositivos</button><button class="button button-dark" data-action="logout">Sair</button>` : authDialogGuestHtml()}</form></dialog>
+    <dialog id="auth-dialog"><form method="dialog" class="auth-card" id="auth-form" data-mode="login"><button class="dialog-close" type="button" aria-label="Fechar">×</button>${state.user ? `<span class="eyebrow">CONTA CACTOS</span><h2>Sua conta</h2><p>Você está conectado como <strong>${escapeHtml(state.user.email)}</strong>.</p>${accountMethodsHtml()}<button class="button button-quiet" type="button" data-action="logout-all">Sair de todos os dispositivos</button><button class="button button-dark" data-action="logout">Sair</button>` : authDialogGuestHtml()}</form></dialog>
   `;
   bindEvents();
-  mountReactSections();
-}
-
-let navbarRoot: Root | null = null;
-let heroRoot: Root | null = null;
-let workflowRoot: Root | null = null;
-let modesRoot: Root | null = null;
-let faqRoot: Root | null = null;
-let ctaRoot: Root | null = null;
-
-function mountReactSections() {
-  const navbarEl = document.querySelector<HTMLDivElement>('#navbar-mount');
-  if (navbarEl) {
-    if (navbarRoot) {
-      try {
-        navbarRoot.unmount();
-      } catch {
-        // Ignora erro se já desmontado
-      }
-    }
-    navbarRoot = createRoot(navbarEl);
-    navbarRoot.render(
-      React.createElement(CactosNavbar, {
-        onLogin: () => showAuth(),
-        onDownload: () => document.querySelector('#release-downloads')?.scrollIntoView({ behavior: 'smooth' }),
-      }),
-    );
-  }
-
-  const mountEl = document.querySelector<HTMLDivElement>('#hero-mount');
-  if (mountEl) {
-    if (heroRoot) {
-      try {
-        heroRoot.unmount();
-      } catch {
-        // Ignora erro se já desmontado
-      }
-    }
-    heroRoot = createRoot(mountEl);
-    heroRoot.render(
-      React.createElement(CactosShaderHero, {
-        onDownload: () => document.querySelector('#release-downloads')?.scrollIntoView({ behavior: 'smooth' }),
-        onLearn: () => {
-          document.querySelector('#produto')?.scrollIntoView({ behavior: 'smooth' });
-        },
-      }),
-    );
-  }
-
-  const workflowEl = document.querySelector<HTMLDivElement>('#workflow-mount');
-  if (workflowEl) {
-    if (workflowRoot) {
-      try {
-        workflowRoot.unmount();
-      } catch {
-        // Ignora erro se já desmontado
-      }
-    }
-    workflowRoot = createRoot(workflowEl);
-    workflowRoot.render(React.createElement(WorkflowShowcase));
-  }
-
-  const modesEl = document.querySelector<HTMLDivElement>('#modes-mount');
-  if (modesEl) {
-    if (modesRoot) {
-      try {
-        modesRoot.unmount();
-      } catch {
-        // Ignora erro se já desmontado
-      }
-    }
-    modesRoot = createRoot(modesEl);
-    modesRoot.render(React.createElement(CactosModesShowcase));
-  }
-
-  const faqEl = document.querySelector<HTMLDivElement>('#faq-mount');
-  if (faqEl) {
-    if (faqRoot) {
-      try {
-        faqRoot.unmount();
-      } catch {
-        // Ignora erro se já desmontado
-      }
-    }
-    faqRoot = createRoot(faqEl);
-    faqRoot.render(
-      React.createElement(Faq, {
-        id: 'faq',
-      }),
-    );
-  }
-
-  const ctaEl = document.querySelector<HTMLDivElement>('#cta-mount');
-  if (ctaEl) {
-    if (ctaRoot) {
-      try {
-        ctaRoot.unmount();
-      } catch {
-        // Ignora erro se já desmontado
-      }
-    }
-    ctaRoot = createRoot(ctaEl);
-    ctaRoot.render(
-      React.createElement(FinalCtaBanner, {
-        eyebrow: state.user
-          ? `SESSÃO ATIVA · ${state.user.name.toUpperCase()}`
-          : 'DOWNLOADS · VERSÃO DESKTOP',
-        heading: 'Pronto para abrir um novo workspace?',
-        headingEmphasis: 'Com clareza visual.',
-        body: 'Escolha o canal e o instalador para o seu sistema na seção de downloads.',
-        primaryLabel: 'Ver instaladores',
-        onPrimaryClick: () => document.querySelector('#release-downloads')?.scrollIntoView({ behavior: 'smooth' }),
-        secondaryLabel: 'Conhecer a documentação',
-        secondaryHref: '/docs',
-        artifacts: [],
-        onArtifactDownload: () => undefined,
-      }),
-    );
-  }
+  disposeLandingMotion = initLandingMotion(root);
 }
 
 function escapeHtml(value: string) {
@@ -483,25 +631,35 @@ function escapeHtml(value: string) {
 
 function renderPublicRelease(): string {
   const channelButtons = `<div class="release-channels" role="group" aria-label="Canal de distribuição"><button type="button" data-release-channel="stable" aria-pressed="${selectedReleaseChannel === 'stable'}">Stable</button><button type="button" data-release-channel="alpha" aria-pressed="${selectedReleaseChannel === 'alpha'}">Alpha</button></div>`;
-  if (publicReleaseStatus === 'loading') return `${channelButtons}<p>Consultando releases…</p>`;
-  if (!publicRelease || publicReleaseStatus === 'unavailable')
-    return `${channelButtons}<p>Nenhum instalador completo disponível no canal ${selectedReleaseChannel}. Tente novamente mais tarde.</p><button type="button" data-retry-release>Atualizar lista</button>`;
-  const labels: Record<string, string> = {
-    'macos:arm64': 'macOS Apple Silicon',
-    'macos:x64': 'macOS Intel',
-    'windows:x64': 'Windows x64',
-    'linux:x64': 'Linux x64',
-  };
+  const release = publicReleaseStatus === 'ready' ? publicRelease : null;
+  const channelName = selectedReleaseChannel === 'stable' ? 'Stable' : 'Alpha';
+  const status =
+    publicReleaseStatus === 'loading'
+      ? '<p class="release-status">Consultando a versão mais recente…</p>'
+      : release
+        ? `<p class="release-status"><strong>Versão ${escapeHtml(release.version)}</strong>, publicada em ${new Date(release.publishedAt).toLocaleDateString('pt-BR')}</p>`
+        : `<p class="release-status">Ainda não há instaladores publicados no canal ${channelName}. Os formatos de cada sistema estão abaixo.</p><button type="button" data-retry-release>Atualizar lista</button>`;
   const detected = detectedPlatform();
-  const sorted = [...publicRelease.artifacts].sort((a, b) =>
-    Number(b.platform === detected) - Number(a.platform === detected) || Number(b.arch === detectedArchitecture) - Number(a.arch === detectedArchitecture),
-  );
-  const links = sorted.map((artifact) => {
-    const label = labels[`${artifact.platform}:${artifact.arch}`] ?? `${artifact.platform} ${artifact.arch}`;
-    const recommended = artifact.platform === detected && detectedArchitecture === artifact.arch ? ' · Recomendado' : '';
-    return `<a href="${escapeHtml(artifact.url)}" rel="noopener noreferrer" download>${escapeHtml(label)}${recommended} <span>↓</span></a>`;
-  }).join('');
-  return `${channelButtons}<p><strong>Versão ${escapeHtml(publicRelease.version)}</strong> · Publicada em ${new Date(publicRelease.publishedAt).toLocaleDateString('pt-BR')}</p><div class="release-download-grid">${links}</div><details><summary>Notas da versão</summary><p>${escapeHtml(publicRelease.notes || 'Sem notas publicadas.')}</p></details><p class="release-arch-hint">No macOS, escolha Apple Silicon para chips M1 ou posteriores; escolha Intel para processadores Intel.</p>`;
+  const order = detected ? [detected, ...PLATFORM_ORDER.filter((id) => id !== detected)] : PLATFORM_ORDER;
+  const cards = order
+    .map((platform) => {
+      const { kind, variants } = INSTALLERS[platform];
+      const files = variants
+        .map((variant) => {
+          const artifact = release ? release.artifacts.find((item) => item.platform === platform && item.arch === variant.arch) : undefined;
+          if (artifact) {
+            const recommended = platform === detected && (variants.length === 1 || artifact.arch === detectedArchitecture);
+            const size = formatSize(artifact.size);
+            return `<a class="release-file${recommended ? ' is-recommended' : ''}" href="${escapeHtml(artifact.url)}" rel="noopener noreferrer" download><span><b>${variant.label}</b><small>Arquivo .${kind}${size ? `, ${size}` : ''}</small></span><span class="release-get">${recommended ? 'Recomendado' : 'Baixar'}</span></a>`;
+          }
+          return `<div class="release-file is-pending"><span><b>${variant.label}</b><small>Arquivo .${kind}</small></span><span class="release-get">${publicReleaseStatus === 'loading' ? 'Carregando' : 'Em breve'}</span></div>`;
+        })
+        .join('');
+      return `<section class="release-os${platform === detected ? ' is-current' : ''}" id="download-${platform}"><header>${OS_ICONS[platform]}<b>${PLATFORM_LABELS[platform]}</b>${platform === detected ? '<span class="release-badge">Seu sistema</span>' : ''}</header>${files}</section>`;
+    })
+    .join('');
+  const notes = release ? `<details><summary>Notas da versão</summary><p>${escapeHtml(release.notes || 'Sem notas publicadas.')}</p></details>` : '';
+  return `${channelButtons}${status}<div class="release-os-grid">${cards}</div>${notes}<p class="release-arch-hint">No Mac, escolha Apple Silicon para chips M1 ou mais novos e Intel para processadores Intel. O chip aparece em Sobre este Mac.</p>`;
 }
 
 function refreshReleasePanel(): void {
@@ -519,6 +677,7 @@ function refreshReleasePanel(): void {
   panel
     .querySelector<HTMLButtonElement>('[data-retry-release]')
     ?.addEventListener('click', () => void loadPublicRelease());
+  refreshHeroDownload();
 }
 
 async function loadPublicRelease(): Promise<void> {
@@ -528,6 +687,8 @@ async function loadPublicRelease(): Promise<void> {
   try {
     const result = await request<PublicRelease>(`/api/releases/${channel}`);
     if (channel !== selectedReleaseChannel) return;
+    // Sem API (dev local), a resposta chega vazia: trata como indisponível em vez de quebrar o render.
+    if (!Array.isArray(result?.artifacts)) throw new Error('release inválida');
     publicRelease = result;
     publicReleaseStatus = 'ready';
   } catch {
@@ -590,9 +751,6 @@ function renderPasswordReset() {
   });
 }
 
-function renderDocs() {
-  root.innerHTML = `<div class="legal-page"><header class="topbar"><a class="brand" href="/"><img class="brand-mark-image" src="/brand/cactos-mark-green.png" alt="" aria-hidden="true" /><span>cactos</span></a><a class="link-button" href="/">Voltar à landing</a></header><main class="legal-content"><span class="eyebrow">CACTOS IDE · DOCUMENTAÇÃO</span><h1>Trabalhe no ambiente certo</h1><p>A Cactos IDE é uma aplicação desktop local-first. Projetos, arquivos, sessões de terminal e histórico de agentes permanecem no ambiente escolhido, salvo quando você aciona uma integração específica.</p><h2>Canvas, Terminal e Chat</h2><p>O Canvas organiza etapas e dependências; o Terminal usa PTY real local ou SSH; o Chat inicia CLIs detectados com as permissões escolhidas. Trocar de modo preserva o contexto do projeto e as sessões enquanto o processo existir.</p><h2>Agentes e compatibilidade</h2><p>Codex CLI, Claude Code e Gemini CLI possuem adapters testados no runtime. OpenCode, GitHub Copilot CLI, Cursor Agent e Kiro podem ser detectados, mas continuam sem execução automatizada até que um protocolo oficial seja validado. A presença de um executável não comprova autenticação.</p><h2>Ambientes e Remote SSH</h2><p>Em Configurações → Ambiente &amp; Ferramentas, a IDE detecta runtimes, SDKs, shells, manifestos e servidores LSP/DAP sem instalar nada. O Remote SSH executa o shell, Git, agentes e detecção no host remoto; o caminho e o host aparecem no contexto antes de executar ações.</p><h2>Permissões e privacidade</h2><p>Escrita, comandos sensíveis, publicação externa e ações de agentes exigem escopo ou confirmação conforme a política do projeto. A telemetria consentida mede somente adoção e saúde; código-fonte, prompts, chats, comandos, saída de terminal, tokens e chaves SSH não são analytics.</p><p><a class="button button-dark" href="/terms">Ler os Termos</a> <a class="button button-quiet" href="/privacy">Ler a Política de Privacidade</a></p></main></div>`;
-}
 
 type AdminFilters = { periodDays: number; platform: string; version: string };
 type AdminMetrics = {
@@ -995,27 +1153,13 @@ function renderLegal(kind: 'terms' | 'privacy') {
   root.innerHTML = `<div class="legal-page"><header class="topbar"><a class="brand" href="/"><img class="brand-mark-image" src="/brand/cactos-mark-green.png" alt="" aria-hidden="true" /><span>cactos</span></a><a class="link-button" href="/">Voltar à landing</a></header><main class="legal-content"><span class="eyebrow">CACTOS IDE · VERSÃO 2026-10-24</span><h1>${privacy ? 'Política de Privacidade' : 'Termos de Uso'}</h1>${privacy ? '<p>Esta política explica quais dados a Cactos trata para operar a conta, a landing e a IDE. Código-fonte, prompts, chats, nomes de arquivos, comandos, saída de terminal, tokens e chaves SSH não são coletados para analytics.</p><h2>Dados tratados</h2><p>Nome, e-mail, sessões, dispositivos, downloads e eventos mínimos consentidos de saúde e adoção. Tokens de integrações ficam cifrados no backend e não são enviados ao desktop.</p><h2>Direitos e retenção</h2><p>Você pode solicitar acesso, correção ou exclusão dos dados da conta pelos canais de contato. Métricas são agregadas e mantidas pelo período operacional necessário; conteúdo privado permanece no ambiente escolhido por você.</p><h2>Integrações</h2><p>GitHub, Trello, Notion e outros provedores só recebem dados quando você conecta a conta e aciona a função correspondente. A Cactos não captura cookies de outros aplicativos.</p>' : '<p>A Cactos IDE é software gratuito em condições autorizadas, com código-fonte privado e proprietário. Estes termos regem o uso da landing, da conta e dos instaladores.</p><h2>Conta e downloads</h2><p>Você é responsável por manter suas credenciais seguras e por usar os instaladores obtidos por canais autorizados. O login controla o acesso, mas não impede a redistribuição técnica de um instalador já obtido.</p><h2>Ambientes e agentes</h2><p>A IDE executa processos, agentes e comandos no ambiente selecionado pelo usuário. Revise permissões, diffs e destinos antes de confirmar ações sensíveis; não trate resultados de agentes como aprovação humana.</p><h2>Uso aceitável</h2><p>Não use a Cactos para contornar autenticação, capturar credenciais de terceiros ou executar ações sem autorização. Integrações seguem as permissões e os termos de cada provedor.</p>'}<p class="legal-updated">Versão vigente: 2026-10-24 · Contato: ${configuredWhatsAppUrl ? `<a href="${escapeHtml(configuredWhatsAppUrl)}" target="_blank" rel="noreferrer">WhatsApp configurado</a>` : 'canal de contato não configurado neste deploy'}</p></main></div>`;
 }
 
-/**
- * Desmonta as ilhas React ANTES de qualquer re-render que troque `root.innerHTML`. Desmontar depois (com os nós já
- * removidos) faz o React lançar `removeChild` não capturável a cada login/logout/aviso.
- */
-function unmountReactSections() {
-  for (const island of [navbarRoot, heroRoot, workflowRoot, modesRoot, faqRoot, ctaRoot]) {
-    try {
-      island?.unmount();
-    } catch {
-      // já desmontada
-    }
-  }
-  navbarRoot = heroRoot = workflowRoot = modesRoot = faqRoot = ctaRoot = null;
-}
-
 function renderRoute() {
-  unmountReactSections();
+  disposeLandingMotion?.();
+  disposeLandingMotion = null;
   if (window.location.pathname.startsWith('/admin')) renderAdmin();
   else if (window.location.pathname === '/verify') renderVerify();
   else if (window.location.pathname === '/reset-password') renderPasswordReset();
-  else if (window.location.pathname === '/docs') renderDocs();
+  else if (window.location.pathname === '/docs' || window.location.pathname.startsWith('/docs/')) renderDocsRoute(root, renderRoute);
   else if (window.location.pathname === '/terms') renderLegal('terms');
   else if (window.location.pathname === '/privacy') renderLegal('privacy');
   else render();
@@ -1023,6 +1167,12 @@ function renderRoute() {
 
 function bindEvents() {
   refreshReleasePanel();
+  // O × não é botão de envio: fecha sem validar nem enviar o formulário. Clicar fora do card também fecha.
+  const authDialog = document.querySelector<HTMLDialogElement>('#auth-dialog');
+  authDialog?.querySelector('.dialog-close')?.addEventListener('click', () => authDialog.close());
+  authDialog?.addEventListener('click', (event) => {
+    if (event.target === authDialog) authDialog.close();
+  });
   document
     .querySelectorAll<HTMLElement>('[data-action="public-download"]')
     .forEach((element) =>
