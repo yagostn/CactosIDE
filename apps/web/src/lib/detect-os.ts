@@ -1,7 +1,21 @@
 export type OperatingSystem = 'macOS' | 'Windows' | 'Linux';
 
-export function detectOS(): OperatingSystem {
-  if (typeof window === 'undefined') return 'macOS';
+/** Celular ou tablet: a Cactos é um app de computador, então não há instalador a sugerir. */
+export function isMobileDevice(): boolean {
+  if (typeof window === 'undefined') return false;
+  const nav = window.navigator as Navigator & { userAgentData?: { mobile?: boolean } };
+  if (nav.userAgentData?.mobile) return true;
+  if (/android|iphone|ipad|ipod|mobile/i.test(nav.userAgent || '')) return true;
+  // iPadOS se apresenta como "MacIntel", mas tem tela de toque.
+  return nav.platform === 'MacIntel' && nav.maxTouchPoints > 1;
+}
+
+/**
+ * Sistema de computador da pessoa, ou null quando não dá para saber (celular, tablet
+ * ou navegador que esconde a plataforma). Nunca chuta: a landing mostra as três opções.
+ */
+export function detectDesktopOS(): OperatingSystem | null {
+  if (typeof window === 'undefined' || isMobileDevice()) return null;
 
   const nav = window.navigator as {
     userAgentData?: { platform?: string };
@@ -9,25 +23,30 @@ export function detectOS(): OperatingSystem {
     userAgent?: string;
   };
 
-  // 1. Modern User-Agent Client Hints (Chromium, Brave, Chrome, Edge)
+  // 1. Client Hints (Chromium, Brave, Chrome, Edge)
   const platformData = (nav?.userAgentData?.platform || '').toLowerCase();
   if (platformData.includes('win')) return 'Windows';
   if (platformData.includes('mac')) return 'macOS';
-  if (platformData.includes('linux')) return 'Linux';
+  if (platformData.includes('linux') || platformData.includes('chrome os')) return 'Linux';
 
-  // 2. Legacy navigator.platform (Safari, Firefox, old browsers)
+  // 2. navigator.platform (Safari, Firefox)
   const plat = (nav?.platform || '').toLowerCase();
   if (plat.includes('win')) return 'Windows';
-  if (plat.includes('mac') || plat.includes('iphone') || plat.includes('ipad')) return 'macOS';
+  if (plat.includes('mac')) return 'macOS';
   if (plat.includes('linux') || plat.includes('x11')) return 'Linux';
 
-  // 3. UserAgent fallback string
+  // 3. User-Agent
   const ua = (nav?.userAgent || '').toLowerCase();
-  if (ua.includes('win')) return 'Windows';
-  if (ua.includes('mac') || ua.includes('darwin')) return 'macOS';
+  if (ua.includes('windows')) return 'Windows';
+  if (ua.includes('mac os') || ua.includes('macintosh')) return 'macOS';
   if (ua.includes('linux') || ua.includes('x11')) return 'Linux';
 
-  return 'macOS';
+  return null;
+}
+
+/** Versão antiga, que assume macOS quando não reconhece. Prefira `detectDesktopOS`. */
+export function detectOS(): OperatingSystem {
+  return detectDesktopOS() ?? 'macOS';
 }
 
 /** Retorna null quando o navegador não expõe arquitetura confiável. */
