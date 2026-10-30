@@ -63,7 +63,7 @@ Codex, Claude Code e Gemini CLI, com o seu código sempre na sua máquina.
 - [Contribuindo](#-contribuindo)
 - [Licença](#-licença)
 
----
+----
 
 ## 🌵 Sobre
 
