@@ -247,7 +247,7 @@ export async function checkForUpdates(
   }
   if (
     (channel === 'stable' && update.version.includes('-')) ||
-    (channel === 'alpha' && !/^(?:\d+\.){2}\d+(?:-alpha\.\d+)?$/.test(update.version))
+    (channel === 'alpha' && !/^(?:\d+\.){2}\d+-alpha\.\d+$/.test(update.version))
   ) {
     await update.close().catch(() => undefined);
     pendingUpdate = null;

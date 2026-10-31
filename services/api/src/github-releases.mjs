@@ -102,10 +102,21 @@ export function selectGithubRelease(releases, channel, repository) {
   const candidates = releases
     .filter((release) => {
       const parsed = parseReleaseVersion(release?.tag_name);
-      return parsed && !release.draft && release.published_at && (channel === 'alpha' ? parsed.alpha !== null && release.prerelease : parsed.alpha === null && !release.prerelease);
+      return (
+        parsed &&
+        !release.draft &&
+        release.published_at &&
+        (channel === 'alpha'
+          ? parsed.alpha !== null && release.prerelease
+          : parsed.alpha === null && !release.prerelease)
+      );
     })
     .sort((a, b) => compareReleaseVersions(b.tag_name, a.tag_name));
-  return candidates.length ? inspectGithubRelease(candidates[0], channel, repository) : null;
+  for (const candidate of candidates) {
+    const inspected = inspectGithubRelease(candidate, channel, repository);
+    if (inspected) return inspected;
+  }
+  return null;
 }
 
 export function verifyGithubUpdaterManifest(value, selected, repository) {
@@ -148,23 +159,28 @@ export function createGithubReleaseSource(repository, fetcher = fetch) {
   };
   return async (channel) => {
     if (!['alpha', 'stable'].includes(channel)) return null;
-    const selected = selectGithubRelease(await getReleases(), channel, repository);
-    if (!selected) return null;
-    const response = await fetcher(selected.latestUrl, {
-      headers: { 'User-Agent': 'Cactos-IDE-release-catalog' },
-      signal: AbortSignal.timeout(10000),
-    });
-    if (!response.ok) return null;
-    const raw = await response.text();
-    if (`sha256:${createHash('sha256').update(raw).digest('hex')}` !== selected.latestDigest)
-      return null;
-    let body;
-    try {
-      body = JSON.parse(raw);
-    } catch {
-      return null;
+    let candidates = await getReleases();
+    while (candidates.length) {
+      const selected = selectGithubRelease(candidates, channel, repository);
+      if (!selected) return null;
+      candidates = candidates.filter((release) => release.tag_name !== `v${selected.version}`);
+      const response = await fetcher(selected.latestUrl, {
+        headers: { 'User-Agent': 'Cactos-IDE-release-catalog' },
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!response.ok) continue;
+      const raw = await response.text();
+      if (`sha256:${createHash('sha256').update(raw).digest('hex')}` !== selected.latestDigest)
+        continue;
+      let body;
+      try {
+        body = JSON.parse(raw);
+      } catch {
+        continue;
+      }
+      const updater = verifyGithubUpdaterManifest(body, selected, repository);
+      if (updater) return { catalog: selected, updater };
     }
-    const updater = verifyGithubUpdaterManifest(body, selected, repository);
-    return updater ? { catalog: selected, updater } : null;
+    return null;
   };
 }

@@ -659,7 +659,7 @@ function renderPublicRelease(): string {
     })
     .join('');
   const notes = release ? `<details><summary>Notas da versão</summary><p>${escapeHtml(release.notes || 'Sem notas publicadas.')}</p></details>` : '';
-  return `${channelButtons}${status}<div class="release-os-grid">${cards}</div>${notes}<p class="release-arch-hint">No Mac, escolha Apple Silicon para chips M1 ou mais novos e Intel para processadores Intel. O chip aparece em Sobre este Mac.</p>`;
+  return `${channelButtons}${status}<div class="release-os-grid">${cards}</div>${notes}<p class="release-arch-hint">No Mac, escolha Apple Silicon para chips M1 ou mais novos e Intel para processadores Intel. O chip aparece em Sobre este Mac.</p><p class="release-arch-hint">Na primeira abertura, o macOS e o Windows pedem uma confirmação, porque os instaladores ainda não têm certificado da Apple nem da Microsoft. <a href="/docs/instalacao#liberar-o-app-na-primeira-abertura">Veja como liberar o app</a>.</p>`;
 }
 
 function refreshReleasePanel(): void {
@@ -680,7 +680,7 @@ function refreshReleasePanel(): void {
   refreshHeroDownload();
 }
 
-async function loadPublicRelease(): Promise<void> {
+async function loadPublicRelease(options: { fallbackToAlpha?: boolean } = {}): Promise<void> {
   const channel = selectedReleaseChannel;
   publicReleaseStatus = 'loading';
   refreshReleasePanel();
@@ -693,6 +693,11 @@ async function loadPublicRelease(): Promise<void> {
     publicReleaseStatus = 'ready';
   } catch {
     if (channel !== selectedReleaseChannel) return;
+    if (channel === 'stable' && options.fallbackToAlpha) {
+      selectedReleaseChannel = 'alpha';
+      await loadPublicRelease();
+      return;
+    }
     publicRelease = null;
     publicReleaseStatus = 'unavailable';
   }
@@ -1463,7 +1468,7 @@ async function loadDownloads() {
 }
 
 renderRoute();
-void loadPublicRelease();
+void loadPublicRelease({ fallbackToAlpha: true });
 void detectArchitecture().then((architecture) => {
   detectedArchitecture = architecture;
   refreshReleasePanel();

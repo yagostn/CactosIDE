@@ -2,9 +2,9 @@
 
 ## Estado e limites
 
-O código permanece no repositório **privado** `yagostn/CactosIDE`. Em 2026-10-28, esse repositório não tinha secrets nem variables de Actions configurados; a única release existente era `v0.1.2-qa.1`, parcial e sem updater. Nenhum arquivo deste fluxo publica uma release automaticamente. O workflow `release.yml` prepara um artefato `cactos-ide-release-stage` para revisão.
+O código permanece no repositório **privado** `yagostn/CactosIDE`. Na auditoria de 2026-10-31, o repositório não tinha secrets nem variables de Actions configurados. O workflow `release.yml` prepara `cactos-ide-release-stage`; o workflow `publish-release.yml`, sempre manual e protegido pelo environment `cactos-releases`, cria o rascunho e somente publica um rascunho já revisado após confirmação explícita.
 
-Use um **segundo repositório público que contenha somente binários e documentação de distribuição**. Um GitHub Release sempre oferece arquivos fonte gerados a partir do repositório que o hospeda; por isso não publique releases binárias no repositório privado se a intenção for acesso público, nem torne o repositório do código público. Escolha o nome do repositório público antes de configurar `CACTOS_PUBLIC_RELEASE_REPO=owner/repo` no ambiente da API e nas variables do GitHub Actions. O repositório público ainda não foi criado por este trabalho.
+O segundo repositório público de distribuição é `yagostn/cactos-ide-releases` e deve conter somente binários e documentação de distribuição. Um GitHub Release sempre oferece arquivos fonte gerados a partir do repositório que o hospeda; por isso não publique releases binárias no repositório privado se a intenção for acesso público, nem torne o repositório do código público.
 
 ## Versionamento e canais
 
@@ -16,20 +16,32 @@ Alpha aceita somente `x.y.z-alpha.N` marcada como prerelease. Stable aceita some
 
 No repositório privado, configure:
 
-- Variables `CACTOS_API_URL` (HTTPS do ambiente de autenticação de destino) e `CACTOS_PUBLIC_RELEASE_REPO` (`owner/repo` público de binários).
-- Secrets `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, `CACTOS_UPDATER_PUBLIC_KEY`, `CACTOS_UPDATER_ENDPOINT`.
-- Para macOS, `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID`.
-- Para Windows público, certificado Authenticode em `WINDOWS_CERTIFICATE`, `WINDOWS_CERTIFICATE_PASSWORD` e variable HTTPS `WINDOWS_CERTIFICATE_TIMESTAMP_URL`.
+- Variables de repositório `CACTOS_API_URL`, `CACTOS_PUBLIC_RELEASE_REPO`, `CACTOS_UPDATER_PUBLIC_KEY` e `CACTOS_UPDATER_ENDPOINT`. Esses valores entram no bundle e não são segredos.
+- Secrets de repositório `TAURI_SIGNING_PRIVATE_KEY` e `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. A chave privada nunca deve ser gravada no repositório, artefatos ou logs.
+- Opcional, para macOS notarizado: `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID`. Configure os cinco ou nenhum.
+- Opcional, para Windows sem aviso do SmartScreen: `WINDOWS_CERTIFICATE`, `WINDOWS_CERTIFICATE_PASSWORD` e a variable HTTPS `WINDOWS_CERTIFICATE_TIMESTAMP_URL`.
 
-O endpoint deve terminar em `/api/updates/alpha` para versão Alpha e `/api/updates/stable` para Stable. A checagem de configuração rejeita canal divergente. Use a mesma chave pública no build e a chave privada de assinatura no CI. A chave privada nunca entra no repositório nem no frontend. A chave pública pode ser divulgada. **Não existe chave de assinatura configurada atualmente; peça autorização ao proprietário antes de gerar uma nova.** Quando autorizada, use o procedimento oficial do Tauri (`pnpm --filter @cactos-ide/desktop tauri signer generate`), guarde o arquivo privado em cofre seguro e envie somente os valores necessários aos secrets. Preserve a chave privada existente caso alguma instalação já confie nela; trocar a chave sem migração impede atualizações.
+Valores Alpha esperados:
 
-Execute o workflow manual `Release signed artifacts` informando a tag exata. Ele roda testes, valida a versão, compila nos runners macOS ARM64, macOS Intel, Windows x64 e Ubuntu x64, exige assinatura Apple e assinatura dos pacotes Tauri, prepara checksums e gera `latest.json`. A etapa final usa `minisign` com a chave pública para verificar cada pacote assinado e a versão vinculada ao comentário confiável da assinatura. O arquivo `release-stage` padroniza nomes como `Cactos-IDE_0.3.0_macos-arm64.dmg` e `Cactos-IDE_0.3.0_darwin-aarch64_updater.tar.gz`. Se um job falhar, a etapa de preparação não roda. Se faltar qualquer artefato ou assinatura, ela falha. O instalador Windows sem Authenticode não deve ser distribuído publicamente; configure o certificado antes da aprovação.
+- `CACTOS_API_URL=https://cactos-ide-api-staging-d4322b88bc0d.herokuapp.com`
+- `CACTOS_PUBLIC_RELEASE_REPO=yagostn/cactos-ide-releases`
+- `CACTOS_UPDATER_ENDPOINT=https://cactos-ide-api-staging-d4322b88bc0d.herokuapp.com/api/updates/alpha`
+
+### Distribuição sem custo
+
+Por decisão do projeto (issue #6), a Cactos é distribuída sem conta Apple Developer e sem certificado Authenticode. Sem os secrets `APPLE_*`, o workflow assina o bundle macOS de forma ad-hoc (`signingIdentity: "-"`); sem `WINDOWS_CERTIFICATE`, o instalador Windows funciona e o SmartScreen pede confirmação. As instruções para o usuário liberar o app estão em `/docs/instalacao` e na landing. A assinatura minisign do updater continua obrigatória e não tem custo.
+
+O endpoint deve terminar em `/api/updates/alpha` para versão Alpha e `/api/updates/stable` para Stable. A checagem de configuração rejeita canal divergente. Use a mesma chave pública no build e a chave privada de assinatura no CI. A chave privada nunca entra no repositório nem no frontend. A chave pública pode ser divulgada. **Não existe chave de assinatura configurada atualmente; peça autorização ao proprietário antes de gerar uma nova.** Quando autorizada, use o procedimento oficial do Tauri (`pnpm --filter @cactos-ide/desktop tauri signer generate`), guarde o arquivo privado em cofre seguro, configure privada e senha como secrets e a pública como variable. Preserve a chave privada existente caso alguma instalação já confie nela; trocar a chave sem migração impede atualizações.
+
+Execute o workflow manual `Release artifacts` informando a tag exata. Ele roda testes, valida a versão, compila macOS ARM64, macOS Intel, Windows x64 e Ubuntu x64, assina o macOS com Developer ID ou ad-hoc, exige a assinatura dos pacotes Tauri, prepara checksums e gera `latest.json`. A etapa final usa `minisign` com a chave pública para verificar cada pacote e a versão vinculada à assinatura. Se um job falhar ou faltar qualquer artefato, o stage não é produzido.
 
 ## Revisão e publicação autorizada
 
-Baixe `cactos-ide-release-stage` do workflow aprovado. Confira `SHA256SUMS.txt`, os binários, a versão de cada bundle, a notarização Apple, a assinatura Windows, as notas da versão e os quatro targets de `latest.json`. Instale a versão anterior em máquinas de teste das três plataformas e valide atualização, preservação de dados e reinício. Crie uma release **rascunho** no repositório público de binários com a tag `v<versão>` e faça upload dos arquivos do stage. Revise todos os links e arquivos antes de publicar o rascunho. A publicação exige autorização explícita do proprietário; este projeto não automatiza esse último passo.
+Configure o environment `cactos-releases` restrito à branch `main`. Quando o plano do GitHub permitir, habilite também required reviewers; no plano atual essa protection rule não está disponível, portanto o fluxo mantém rascunho, revalidação criptográfica e confirmação textual exata antes da publicação. Crie um GitHub App instalado somente em `yagostn/cactos-ide-releases`, com permissão **Contents: Read and write** e nenhuma permissão administrativa. Guarde `CACTOS_RELEASES_APP_PRIVATE_KEY` como secret do environment e `CACTOS_RELEASES_APP_ID` como variable do environment. O `GITHUB_TOKEN` do repositório principal continua apenas com leitura e não é usado para escrever no repositório externo.
 
-Depois da publicação, execute `CACTOS_PUBLIC_RELEASE_REPO=owner/repo node scripts/validate-published-release.mjs alpha|stable VERSAO`. O script verifica seleção SemVer, digest do manifesto, presença dos quatro instaladores e quatro pacotes assinados e disponibilidade HTTP dos links. Configure `CACTOS_PUBLIC_RELEASE_REPO` na API para ativar `/api/releases/alpha`, `/api/releases/stable` e `/api/updates/<canal>`. A landing consulta os endpoints de catálogo em cada abertura. A API envia `Cache-Control: no-store` e armazena a lista do GitHub em memória por no máximo 60 segundos; falhas deixam o canal indisponível, sem servir um manifesto antigo indefinidamente.
+Após revisar `cactos-ide-release-stage`, execute manualmente `Publish release` no modo `create-draft`, informando o ID da execução e a tag. O workflow baixa o stage da execução bem-sucedida na `main`, revalida lista de arquivos, checksums, manifesto e assinaturas, e cria somente um rascunho. Faça os testes de instalação e updater usando o rascunho revisado. Para publicar, obtenha autorização explícita e execute novamente no modo `publish-existing`, digitando `PUBLICAR <tag>`. O workflow baixa os assets remotos, revalida-os e recusa sobrescrever uma release existente.
+
+Depois da publicação, execute `CACTOS_PUBLIC_RELEASE_REPO=yagostn/cactos-ide-releases node scripts/validate-published-release.mjs alpha|stable VERSAO`. O script verifica seleção SemVer, digest do manifesto, presença dos quatro instaladores e quatro pacotes assinados e disponibilidade HTTP dos links. Configure a Config Var `CACTOS_PUBLIC_RELEASE_REPO=yagostn/cactos-ide-releases` na API Heroku para ativar `/api/releases/alpha`, `/api/releases/stable` e `/api/updates/<canal>`. A landing consulta os endpoints de catálogo em cada abertura. A API envia `Cache-Control: no-store` e armazena a lista do GitHub em memória por no máximo 60 segundos; falhas deixam o canal indisponível, sem servir um manifesto antigo indefinidamente.
 
 ## Teste do updater e recuperação
 

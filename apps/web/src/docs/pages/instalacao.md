@@ -37,6 +37,36 @@ chmod +x Cactos-IDE_*_linux-x64.AppImage
 ./Cactos-IDE_*_linux-x64.AppImage
 ```
 
+## Liberar o app na primeira abertura
+
+Os instaladores da Cactos ainda não têm certificado da Apple nem da Microsoft. Os arquivos são verificados por checksum e as atualizações são assinadas, mas, na primeira vez, o sistema pede que você confirme que quer abrir o app.
+
+### macOS
+
+1. Abra a **Cactos IDE**. O macOS avisa que não pode verificar o desenvolvedor. Clique em **Concluído**.
+2. Abra **Ajustes do Sistema → Privacidade e Segurança**.
+3. Role até a mensagem sobre a Cactos IDE e clique em **Abrir mesmo assim**.
+4. Confirme com a senha do Mac.
+
+Se o macOS disser que o app "está danificado", remova a marca de quarentena pelo Terminal e abra de novo:
+
+```bash
+xattr -dr com.apple.quarantine "/Applications/Cactos IDE.app"
+```
+
+### Windows
+
+1. Execute o instalador. O Windows mostra **O Windows protegeu o computador**.
+2. Clique em **Mais informações**.
+3. Clique em **Executar assim mesmo**.
+
+### Linux
+
+Não há passo extra além da permissão de execução mostrada acima.
+
+> [!NOTE]
+> Esse passo só é necessário na primeira instalação. As atualizações seguintes são instaladas pelo próprio app.
+
 ## Stable ou Alpha
 
 A página de download oferece dois canais:

@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Os instaladores só são gerados sob demanda: cada execução gasta muitos minutos
+  # de macOS, que esgotam a cota gratuita do Actions em repositório privado.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -78,6 +81,7 @@ jobs:
         working-directory: apps/desktop/src-tauri
 
   tauri-bundles:
+    if: github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:

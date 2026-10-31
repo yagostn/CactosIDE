@@ -1,0 +1,124 @@
+name: Publish release
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Ação explícita: criar rascunho ou publicar um rascunho já revisado'
+        required: true
+        type: choice
+        options:
+          - create-draft
+          - publish-existing
+      source_run_id:
+        description: 'ID de uma execução bem-sucedida do workflow Release artifacts na main'
+        required: true
+        type: string
+      version_tag:
+        description: 'Tag exata, por exemplo v0.2.0-alpha.1'
+        required: true
+        type: string
+      release_notes:
+        description: 'Notas usadas somente na criação do rascunho'
+        required: false
+        type: string
+      confirmation:
+        description: 'Para publicar, digite PUBLICAR seguido da tag (ex.: PUBLICAR v0.2.0-alpha.1)'
+        required: false
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: cactos-public-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: cactos-releases
+    env:
+      CACTOS_PUBLIC_RELEASE_REPO: ${{ vars.CACTOS_PUBLIC_RELEASE_REPO }}
+      CACTOS_UPDATER_PUBLIC_KEY: ${{ vars.CACTOS_UPDATER_PUBLIC_KEY }}
+      CACTOS_VERIFY_SIGNATURES: 'true'
+      SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+      VERSION_TAG: ${{ inputs.version_tag }}
+      RELEASE_MODE: ${{ inputs.mode }}
+      RELEASE_NOTES: ${{ inputs.release_notes }}
+      RELEASE_CONFIRMATION: ${{ inputs.confirmation }}
+    steps:
+      - name: Exigir execução a partir da main
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" != 'refs/heads/main' ]]; then
+            echo '::error::Este workflow só pode ser executado a partir da branch main.'
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+      - name: Validar origem e destino sem usar credenciais externas
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          test "$CACTOS_PUBLIC_RELEASE_REPO" = 'yagostn/cactos-ide-releases'
+          run_json="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID")"
+          jq -e '.conclusion == "success" and .event == "workflow_dispatch" and .head_branch == "main" and .path == ".github/workflows/release.yml"' <<<"$run_json" >/dev/null
+          node scripts/check-release-version.mjs "$VERSION_TAG"
+      - name: Baixar o stage imutável da execução aprovada
+        uses: actions/download-artifact@v4
+        with:
+          name: cactos-ide-release-stage
+          path: release-stage
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.source_run_id }}
+      - name: Instalar verificador criptográfico
+        run: sudo apt-get update && sudo apt-get install -y minisign
+      - name: Validar checksums, manifesto, versão e assinaturas
+        run: node scripts/validate-release-stage.mjs release-stage "$VERSION_TAG"
+      - name: Obter token de escopo mínimo para o repositório público
+        id: release-token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.CACTOS_RELEASES_APP_ID }}
+          private-key: ${{ secrets.CACTOS_RELEASES_APP_PRIVATE_KEY }}
+          owner: yagostn
+          repositories: cactos-ide-releases
+      - name: Criar release como rascunho
+        if: inputs.mode == 'create-draft'
+        env:
+          GH_TOKEN: ${{ steps.release-token.outputs.token }}
+        shell: bash
+        run: |
+          if gh release view "$VERSION_TAG" --repo "$CACTOS_PUBLIC_RELEASE_REPO" >/dev/null 2>&1; then
+            echo "::error::A release $VERSION_TAG já existe; nada foi sobrescrito."
+            exit 1
+          fi
+          prerelease=()
+          [[ "$VERSION_TAG" == *-alpha.* ]] && prerelease+=(--prerelease)
+          gh release create "$VERSION_TAG" release-stage/* \
+            --repo "$CACTOS_PUBLIC_RELEASE_REPO" \
+            --target main \
+            --draft \
+            "${prerelease[@]}" \
+            --title "Cactos IDE $VERSION_TAG" \
+            --notes "${RELEASE_NOTES:-Release candidata para revisão.}"
+      - name: Validar o rascunho remoto e publicar
+        if: inputs.mode == 'publish-existing'
+        env:
+          GH_TOKEN: ${{ steps.release-token.outputs.token }}
+        shell: bash
+        run: |
+          expected="PUBLICAR $VERSION_TAG"
+          if [[ "$RELEASE_CONFIRMATION" != "$expected" ]]; then
+            echo "::error::Confirmação inválida. Informe exatamente: $expected"
+            exit 1
+          fi
+          release_json="$(gh release view "$VERSION_TAG" --repo "$CACTOS_PUBLIC_RELEASE_REPO" --json isDraft,isPrerelease,tagName)"
+          jq -e --arg tag "$VERSION_TAG" '.isDraft == true and .tagName == $tag' <<<"$release_json" >/dev/null
+          mkdir remote-stage
+          gh release download "$VERSION_TAG" --repo "$CACTOS_PUBLIC_RELEASE_REPO" --dir remote-stage
+          node scripts/validate-release-stage.mjs remote-stage "$VERSION_TAG"
+          cmp release-stage/SHA256SUMS.txt remote-stage/SHA256SUMS.txt
+          gh release edit "$VERSION_TAG" --repo "$CACTOS_PUBLIC_RELEASE_REPO" --draft=false

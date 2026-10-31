@@ -74,6 +74,23 @@ describe('updater', () => {
     expect(candidate.close).toHaveBeenCalledOnce();
   });
 
+  it('aceita somente uma Alpha superior para uma instalação Alpha', async () => {
+    mocks.getVersion.mockResolvedValue('0.2.0-alpha.1');
+    const candidate = { version: '0.2.0-alpha.2', close: vi.fn(async () => undefined) };
+    mocks.check.mockResolvedValue(candidate);
+    const result = await updater.checkForUpdates();
+    expect(result).toMatchObject({ available: true, version: '0.2.0-alpha.2', channel: 'alpha' });
+  });
+
+  it('ignora Stable retornada indevidamente pelo endpoint Alpha', async () => {
+    mocks.getVersion.mockResolvedValue('0.2.0-alpha.1');
+    const candidate = { version: '0.2.0', close: vi.fn(async () => undefined) };
+    mocks.check.mockResolvedValue(candidate);
+    const result = await updater.checkForUpdates();
+    expect(result).toMatchObject({ available: false, reason: 'canal_remoto_incorreto' });
+    expect(candidate.close).toHaveBeenCalledOnce();
+  });
+
   it('normaliza notas externas como texto limitado', () => {
     expect(updater.sanitizeReleaseNotes('<script>alert(1)</script><b>Correção</b>\u0000')).toBe(
       'alert(1)Correção',
@@ -168,7 +185,9 @@ describe('updater', () => {
   it('falha de download ou assinatura não marca a versão como instalada nem reinicia', async () => {
     const candidate = {
       version: '0.5.0',
-      downloadAndInstall: vi.fn(async () => { throw new Error('signature invalid'); }),
+      downloadAndInstall: vi.fn(async () => {
+        throw new Error('signature invalid');
+      }),
       close: vi.fn(async () => undefined),
     };
     mocks.check.mockResolvedValue(candidate);

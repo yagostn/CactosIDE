@@ -107,7 +107,7 @@ Variáveis reais: `CACTOS_RESEND_API_KEY` (secreta) **e** `CACTOS_EMAIL_FROM` (`
 | `CACTOS_TEST_*` | Só testes (`NODE_ENV=test`) | — | — | — |
 
 ### 9.3 Build, release e QA (não fazem parte do desenvolvimento diário)
-`CACTOS_UPDATER_PUBLIC_KEY`, `CACTOS_UPDATER_ENDPOINT` (Rust `option_env!`, só compilação); `TAURI_SIGNING_PRIVATE_KEY[_PASSWORD]`, `APPLE_*`, `WINDOWS_CERTIFICATE*`, `CACTOS_RELEASE_BASE_URL` (somente no CI/GitHub Secrets); `CACTOS_QA_DATA_STORE`, `CACTOS_QA_PROJECT_ROOT` (builds de QA); `CACTOS_MCP_HOME` (caminho dos MCPs em runtime). O desktop em runtime também lê `HOME`, `USERPROFILE`, `APPDATA`, `PATH`, `SHELL`, `COMSPEC`, `CODEX_HOME` do sistema.
+Variables públicas do CI: `CACTOS_API_URL`, `CACTOS_PUBLIC_RELEASE_REPO`, `CACTOS_UPDATER_PUBLIC_KEY` e `CACTOS_UPDATER_ENDPOINT` (as duas últimas entram no bundle em compilação). Secrets do CI: `TAURI_SIGNING_PRIVATE_KEY[_PASSWORD]` e, quando usados, `APPLE_*` e `WINDOWS_CERTIFICATE*`. `CACTOS_QA_DATA_STORE` e `CACTOS_QA_PROJECT_ROOT` servem aos builds de QA; `CACTOS_MCP_HOME` é caminho dos MCPs em runtime. O desktop em runtime também lê `HOME`, `USERPROFILE`, `APPDATA`, `PATH`, `SHELL`, `COMSPEC`, `CODEX_HOME` do sistema.
 
 ## 10. Segurança
 - `.gitignore` ignora `.env` e `.env.*` (exceto `.env.example`). Nenhum `.env` real está rastreado (conferido por `pnpm env:check`, que **não** altera o Git).

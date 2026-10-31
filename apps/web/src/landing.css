@@ -1911,6 +1911,12 @@ body:has(.lp) #auth-dialog .lp-wordmark {
   color: var(--lp-muted);
   cursor: pointer;
 }
+.lp .release-arch-hint a {
+  color: #7ef0c0;
+  text-decoration: underline;
+  text-decoration-color: rgba(126, 240, 192, 0.35);
+  text-underline-offset: 3px;
+}
 .lp .release-arch-hint {
   margin-top: 12px;
   color: var(--lp-faint);
