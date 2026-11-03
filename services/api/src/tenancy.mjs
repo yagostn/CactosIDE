@@ -64,6 +64,12 @@ export const TENANCY_SCHEMA = `
     created_at TEXT NOT NULL,
     PRIMARY KEY (team_id, user_id)
   );
+  CREATE TABLE IF NOT EXISTS workspace_policies (
+    organization_id TEXT PRIMARY KEY NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    policy_json TEXT NOT NULL,
+    updated_by TEXT,
+    updated_at TEXT NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS workspace_audit_logs (
     id TEXT PRIMARY KEY NOT NULL,
     organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
@@ -416,6 +422,66 @@ export async function deleteOrganization(db, userId, organizationId, confirmName
   return { deleted: true };
 }
 
+const AGENT_ID = /^[a-z0-9][a-z0-9_.-]{0,39}$/;
+export const DEFAULT_POLICY = Object.freeze({
+  allowedAgents: [],
+  maxConcurrency: null,
+  requireApprovalForSensitive: true,
+  restrictedDirs: [],
+});
+
+/** Valida e normaliza a política (lista vazia de agentes = todos permitidos). */
+export function normalizePolicy(input) {
+  const raw = input && typeof input === 'object' ? input : {};
+  const list = (value, check, max) => {
+    if (value === undefined) return [];
+    if (!Array.isArray(value) || value.length > max)
+      throw new TenancyError(400, 'invalid_policy', 'Política inválida.');
+    const out = value.map((v) => String(v).trim());
+    if (!out.every(check)) throw new TenancyError(400, 'invalid_policy', 'Política inválida.');
+    return [...new Set(out)];
+  };
+  let maxConcurrency = null;
+  if (raw.maxConcurrency !== undefined && raw.maxConcurrency !== null) {
+    maxConcurrency = Number(raw.maxConcurrency);
+    if (!Number.isInteger(maxConcurrency) || maxConcurrency < 1 || maxConcurrency > 16)
+      throw new TenancyError(400, 'invalid_policy', 'maxConcurrency deve ser de 1 a 16.');
+  }
+  return {
+    allowedAgents: list(raw.allowedAgents, (v) => AGENT_ID.test(v), 32),
+    maxConcurrency,
+    requireApprovalForSensitive: raw.requireApprovalForSensitive !== false,
+    restrictedDirs: list(
+      raw.restrictedDirs,
+      (v) => v.length > 0 && v.length < 300 && !v.includes('\0'),
+      64,
+    ),
+  };
+}
+
+export async function getPolicy(db, userId, organizationId) {
+  await requireRole(db, userId, organizationId, 'VIEWER');
+  const row = await db
+    .prepare('SELECT policy_json FROM workspace_policies WHERE organization_id = ?')
+    .get(organizationId);
+  return row ? JSON.parse(row.policy_json) : { ...DEFAULT_POLICY };
+}
+
+/** Política da organização: só ADMIN+ altera; clientes aplicam como PISO (configuração local só restringe mais). */
+export async function setPolicy(db, userId, organizationId, input) {
+  await requireRole(db, userId, organizationId, 'ADMIN');
+  const policy = normalizePolicy(input);
+  const json = JSON.stringify(policy);
+  const now = iso();
+  await db
+    .prepare(
+      'INSERT INTO workspace_policies (organization_id, policy_json, updated_by, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(organization_id) DO UPDATE SET policy_json = excluded.policy_json, updated_by = excluded.updated_by, updated_at = excluded.updated_at',
+    )
+    .run(organizationId, json, userId, now);
+  await audit(db, organizationId, userId, 'policy.updated', organizationId, policy);
+  return policy;
+}
+
 export async function createTeam(db, userId, organizationId, name) {
   await requireRole(db, userId, organizationId, 'ADMIN');
   const clean = String(name ?? '').trim();
@@ -524,7 +590,7 @@ export async function handleTenancyRoute(ctx) {
       return true;
     }
     const match = path.match(
-      /^\/api\/orgs\/([\w-]+)\/(members|invites|teams|audit)(?:\/([\w-]+)(?:\/(members))?)?$/,
+      /^\/api\/orgs\/([\w-]+)\/(members|invites|teams|audit|policy)(?:\/([\w-]+)(?:\/(members))?)?$/,
     );
     if (!match) {
       send(response, 404, { error: 'not_found', message: 'Rota não encontrada.' });

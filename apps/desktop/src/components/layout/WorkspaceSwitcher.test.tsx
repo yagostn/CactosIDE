@@ -20,6 +20,8 @@ const mocks = vi.hoisted(() => ({
   activeTenant: vi.fn(),
   setActiveTenant: vi.fn(),
   createOrganization: vi.fn(),
+  syncOrganizationPolicies: vi.fn(),
+  acceptInvite: vi.fn(),
 }));
 vi.mock('../../lib/tenancy', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/tenancy')>()),

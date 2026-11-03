@@ -11,7 +11,10 @@ import {
   ensureTenancySchema,
   getMembership,
   deleteOrganization,
+  getPolicy,
   inviteMember,
+  normalizePolicy,
+  setPolicy,
   listInvites,
   renameOrganization,
   revokeInvite,
@@ -211,4 +214,31 @@ test('organização: renomear (ADMIN) e excluir (só OWNER, com confirmação pe
     ['personal'],
   );
   assert.equal(await getMembership(db, 'u-bob', org.id), null);
+});
+
+test('política da organização: ADMIN define, todos os membros leem, entradas inválidas são recusadas', async () => {
+  const { db, user } = await setup();
+  const org = await createOrganization(db, 'u-alice', 'Org');
+  const inv = await inviteMember(db, 'u-alice', org.id, 'bob@x.com', 'DEVELOPER');
+  await acceptInvite(db, user('u-bob'), inv.token);
+  assert.deepEqual((await getPolicy(db, 'u-bob', org.id)).allowedAgents, []);
+  const saved = await setPolicy(db, 'u-alice', org.id, {
+    allowedAgents: ['claude', 'codex'],
+    maxConcurrency: 2,
+  });
+  assert.equal(saved.requireApprovalForSensitive, true);
+  assert.deepEqual((await getPolicy(db, 'u-bob', org.id)).allowedAgents, ['claude', 'codex']);
+  await rejects(setPolicy(db, 'u-bob', org.id, {}), 403, 'forbidden');
+  await rejects(getPolicy(db, 'u-eve', org.id), 404, 'not_found');
+  for (const bad of [
+    { maxConcurrency: 0 },
+    { maxConcurrency: 99 },
+    { allowedAgents: ['../x'] },
+    { allowedAgents: 'claude' },
+  ])
+    assert.throws(
+      () => normalizePolicy(bad),
+      (e) => e instanceof TenancyError && e.code === 'invalid_policy',
+    );
+  assert.ok((await listAudit(db, 'u-alice', org.id)).some((e) => e.action === 'policy.updated'));
 });

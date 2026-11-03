@@ -71,3 +71,24 @@ export async function acceptInvite(token: string): Promise<void> {
     throw new Error(body.message ?? 'Convite inválido ou expirado.');
   }
 }
+
+/** Busca a política de cada organização na API e guarda o piso localmente para os executores Rust. */
+export async function syncOrganizationPolicies(workspaces: RemoteWorkspace[]): Promise<void> {
+  if (!isTauriRuntime || !cactosAuthConfigured) return;
+  for (const workspace of workspaces.filter((item) => item.kind === 'organization')) {
+    try {
+      const response = await fetch(
+        `${cactosApiUrl}/api/orgs/${encodeURIComponent(workspace.id)}/policy`,
+        {
+          credentials: 'include',
+          headers: { 'content-type': 'application/json', ...cactosSessionHeaders() },
+        },
+      );
+      if (!response.ok) continue;
+      const { policy } = (await response.json()) as { policy: Record<string, unknown> };
+      await invoke('org_policy_cache', { remoteOrgId: workspace.id, policy });
+    } catch {
+      // Sem rede, vale a última política em cache (ou o padrão seguro, se nunca houve).
+    }
+  }
+}

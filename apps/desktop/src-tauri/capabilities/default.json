@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "Capacidades mínimas da janela principal.",
   "windows": ["main"],
-  "permissions": ["core:default", "core:window:allow-start-dragging", "core:window:allow-toggle-maximize", "dialog:default", "process:default", "shell:allow-open", "updater:default"]
+  "permissions": ["core:default", "core:window:allow-start-dragging", "core:window:allow-toggle-maximize", "dialog:default", "notification:default", "process:default", "shell:allow-open", "updater:default"]
 }

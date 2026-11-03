@@ -11,6 +11,7 @@ import {
   fetchRemoteWorkspaces,
   listTenants,
   setActiveTenant,
+  syncOrganizationPolicies,
   syncTenants,
   type RemoteWorkspace,
 } from '../../lib/tenancy';
@@ -44,6 +45,7 @@ export function WorkspaceSwitcher() {
     }
     const before = useTenancyStore.getState().active?.id;
     const all = await syncTenants(remote);
+    await syncOrganizationPolicies(remote);
     const current = await activeTenant();
     set(current, all);
     if (before && before !== current.id) bump();

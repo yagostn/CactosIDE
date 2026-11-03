@@ -7,10 +7,12 @@ mod host_processes;
 mod mcp_hub;
 mod mcp_inject;
 mod media;
+mod notifications;
 mod orch_commands;
 mod orch_engine;
 mod orch_model;
 mod orch_store;
+mod profiles;
 mod tenancy;
 mod workspace_tools;
 
@@ -5191,6 +5193,7 @@ async fn start_agent_runtime(
     agents: Arc<Mutex<HashMap<String, AgentSession>>>,
 ) -> Result<AgentSessionRecord, AppError> {
     tenancy::require_project_access(&database, &project_path, "DEVELOPER").await?;
+    profiles::require_agent_allowed(&database, &project_path, &provider).await?;
     let remote_project = parse_remote_project_path(&project_path)?;
     let root = remote_project
         .as_ref()
@@ -14134,7 +14137,8 @@ pub fn run() {
     let mut builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_process::init())
-        .plugin(tauri_plugin_shell::init());
+        .plugin(tauri_plugin_shell::init())
+        .plugin(tauri_plugin_notification::init());
     if let (Some(public_key), Some(_endpoint)) = (
         option_env!("CACTOS_UPDATER_PUBLIC_KEY"),
         option_env!("CACTOS_UPDATER_ENDPOINT"),
@@ -14156,6 +14160,7 @@ pub fn run() {
     }
     builder
         .setup(|app| {
+            notifications::install(app.handle());
             let Some(window) = app.get_webview_window("main") else {
                 info!(target: "cactos::boot", "main webview window was not created");
                 return Ok(());
@@ -14257,6 +14262,11 @@ pub fn run() {
             tenancy::tenancy_active,
             tenancy::tenancy_set_active,
             tenancy::tenancy_sync,
+            notifications::notification_prefs_get,
+            profiles::profile_get,
+            profiles::profile_set,
+            profiles::org_policy_cache,
+            notifications::notification_pref_set,
             setup_git_status,
             setup_github_login,
             updater_status,
