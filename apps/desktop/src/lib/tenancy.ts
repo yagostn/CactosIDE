@@ -92,3 +92,18 @@ export async function syncOrganizationPolicies(workspaces: RemoteWorkspace[]): P
     }
   }
 }
+
+export type NotificationPref = { event: string; enabled: boolean };
+export const NOTIFICATION_LABELS: Record<string, string> = {
+  run_completed: 'Execução ou fluxo concluído',
+  agent_error: 'Erro em agente ou fluxo',
+  approval_needed: 'Aprovação necessária',
+  task_blocked: 'Tarefa bloqueada por conflito',
+  run_cancelled: 'Execução cancelada',
+};
+export const notifications = {
+  prefs: (tenantId: string) => invoke<NotificationPref[]>('notification_prefs_get', { tenantId }),
+  set: (tenantId: string, event: string, enabled: boolean) =>
+    invoke<void>('notification_pref_set', { tenantId, event, enabled }),
+  sendTest: () => invoke<void>('notification_send_test'),
+};

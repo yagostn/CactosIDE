@@ -82,7 +82,10 @@ pub fn dispatch(db: SqlitePool, project_path: String, event_kind: String, messag
         return;
     };
     tauri::async_runtime::spawn(async move {
-        let _ = deliver(&app, &db, &project_path, kind, &event_kind, &message).await;
+        if let Err(error) = deliver(&app, &db, &project_path, kind, &event_kind, &message).await {
+            // Notificações podem estar indisponíveis (permissão negada, sem daemon no Linux): nunca derrubam a orquestração.
+            tracing::warn!(%error, kind, "notificação nativa não enviada");
+        }
     });
 }
 
@@ -141,6 +144,19 @@ async fn deliver(
 pub struct NotificationPref {
     event: String,
     enabled: bool,
+}
+
+/// Envia uma notificação de teste e devolve o erro REAL do sistema quando não for possível (permissão, daemon ausente…).
+#[tauri::command]
+pub(crate) async fn notification_send_test(app: AppHandle) -> Result<(), AppError> {
+    app.notification()
+        .builder()
+        .title("Cactos IDE")
+        .body("Notificações nativas funcionando.")
+        .show()
+        .map_err(|error| {
+            AppError::Terminal(format!("o sistema não aceitou a notificação: {error}"))
+        })
 }
 
 #[tauri::command]

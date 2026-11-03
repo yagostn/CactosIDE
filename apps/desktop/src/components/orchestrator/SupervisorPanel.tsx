@@ -9,6 +9,8 @@ import { isTauriRuntime } from '../../lib/runtime';
 import { askConfirm } from '../shared/dialogs';
 import { Button } from '../ui/Button';
 import { FlowBuilder } from './FlowBuilder';
+import { NOTIFICATION_LABELS, notifications, type NotificationPref } from '../../lib/tenancy';
+import { useTenancyStore } from '../../stores/tenancy-store';
 import { Badge, SegmentedControl, Switch } from '../ui/Controls';
 import { Input, Select, Textarea } from '../ui/Inputs';
 
@@ -235,6 +237,7 @@ function OptionsSection({ projectPath, settings, act }: { projectPath: string; s
       <label>Sessões simultâneas no projeto<Input type="number" min={1} max={16} aria-label="Sessões simultâneas" value={value.maxConcurrent} onChange={(event) => setValue({ ...value, maxConcurrent: Number(event.target.value) || 1 })} onBlur={() => save(value)} /></label>
       <label>Sessões simultâneas por agente<Input type="number" min={1} max={8} aria-label="Sessões por agente" value={value.maxPerAgent} onChange={(event) => setValue({ ...value, maxPerAgent: Number(event.target.value) || 1 })} onBlur={() => save(value)} /></label>
       <label className="ck-switch"><Switch checked={value.autoDispatch} onChange={(autoDispatch) => save({ ...value, autoDispatch })} label="Despacho automático" /> <span>Iniciar sozinho as tarefas planejadas com dependências atendidas (respeita limites, aprovações e conflitos)</span></label>
+      <NotificationPrefs />
       <p className="ag-muted">Os limites protegem a máquina e as cotas dos provedores; não existe teto fixo de três agentes. Agentes diferentes (ou várias sessões do mesmo) rodam em paralelo até esses limites.</p>
     </div>
   );
@@ -255,5 +258,38 @@ function ReportSection({ projectPath, version }: { projectPath: string; version:
       <div className="orch-actions"><Button type="button" onClick={() => void copy()} disabled={!text}><ClipboardCopy size={12} aria-hidden /> {copied ? 'Copiado' : 'Copiar relatório'}</Button></div>
       <p className="ag-muted">O relatório lista apenas fatos registrados (status, arquivos alterados, critérios com evidência). Textos escritos pelos agentes aparecem marcados como informados pelo agente.</p>
     </div>
+  );
+}
+
+/** Preferências de notificação nativa do Workspace ativo (por tipo de evento) e teste real do sistema. */
+function NotificationPrefs() {
+  const tenant = useTenancyStore((state) => state.active);
+  const revision = useTenancyStore((state) => state.revision);
+  const [prefs, setPrefs] = useState<NotificationPref[]>([]);
+  const [message, setMessage] = useState('');
+  useEffect(() => {
+    if (!tenant) return;
+    void notifications.prefs(tenant.id).then(setPrefs).catch((caught: unknown) => setMessage(String(caught)));
+  }, [tenant, revision]);
+  if (!tenant) return null;
+  const toggle = (event: string, enabled: boolean) => {
+    setPrefs((current) => current.map((p) => (p.event === event ? { ...p, enabled } : p)));
+    void notifications.set(tenant.id, event, enabled).catch((caught: unknown) => setMessage(String(caught)));
+  };
+  const test = async () => {
+    setMessage('');
+    try { await notifications.sendTest(); setMessage('Notificação de teste enviada. Se não apareceu, verifique as permissões de notificação do sistema para o Cactos.'); }
+    catch (caught) { setMessage(`Não foi possível notificar: ${String(caught)}`); }
+  };
+  return (
+    <fieldset className="orch-section" aria-label={`Notificações do Workspace ${tenant.name}`}>
+      <legend>Notificações nativas — {tenant.name}</legend>
+      {prefs.map((pref) => (
+        <label key={pref.event} className="ck-switch"><Switch checked={pref.enabled} onChange={(on) => toggle(pref.event, on)} label={NOTIFICATION_LABELS[pref.event] ?? pref.event} /> <span>{NOTIFICATION_LABELS[pref.event] ?? pref.event}</span></label>
+      ))}
+      <div><Button variant="ghost" onClick={() => void test()}>Enviar notificação de teste</Button></div>
+      {message && <p className="ag-muted" role="status">{message}</p>}
+      <p className="ag-muted">Não notifica enquanto a janela está em foco (exceto aprovações). Cada Workspace tem suas próprias preferências.</p>
+    </fieldset>
   );
 }

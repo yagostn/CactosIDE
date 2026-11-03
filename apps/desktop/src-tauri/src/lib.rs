@@ -14592,6 +14592,7 @@ pub fn run() {
             tenancy::tenancy_forget,
             tenancy::tenancy_orphans,
             notifications::notification_prefs_get,
+            notifications::notification_send_test,
             profiles::profile_get,
             orch_commands::flow_templates,
             orch_commands::flow_list,
