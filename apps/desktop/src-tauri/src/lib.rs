@@ -16,6 +16,7 @@ mod orch_fallback;
 mod orch_model;
 mod orch_store;
 mod profiles;
+mod qa;
 mod router;
 mod secrets;
 mod tenancy;
@@ -14488,6 +14489,7 @@ pub fn run() {
     builder
         .setup(|app| {
             notifications::install(app.handle());
+            qa::start(app.handle());
             let Some(window) = app.get_webview_window("main") else {
                 info!(target: "cactos::boot", "main webview window was not created");
                 return Ok(());
@@ -14585,6 +14587,7 @@ pub fn run() {
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
             log_frontend_boot,
+            qa::qa_report,
             tenancy::tenancy_list,
             tenancy::tenancy_active,
             tenancy::tenancy_set_active,

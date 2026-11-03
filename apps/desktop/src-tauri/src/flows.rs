@@ -671,19 +671,79 @@ pub async fn tick<R: AgentRunner>(
                 changed = true;
             }
             "blocked" if task.approval_id.is_some() => {
-                if state.status != "waiting_approval" {
-                    set_node(
-                        db,
-                        run_id,
-                        &node.id,
-                        "waiting_approval",
-                        None,
-                        None,
-                        None,
-                        None,
-                    )
-                    .await?;
-                    changed = true;
+                // Escrita pede aprovação do Permission Engine: pendente → o nó espera; aprovada → retoma a tarefa; negada → falha.
+                let approval_id = task.approval_id.clone().unwrap_or_default();
+                let decision: Option<String> =
+                    sqlx::query_scalar("SELECT status FROM approvals WHERE id = ?")
+                        .bind(&approval_id)
+                        .fetch_optional(db)
+                        .await?;
+                match decision.as_deref() {
+                    Some("approved") => {
+                        let options = StartOptions {
+                            approval_id: Some(approval_id),
+                            ..StartOptions::default()
+                        };
+                        if let Err(error) =
+                            start_task(db, runner, &task.id, options, "supervisor").await
+                        {
+                            set_node(
+                                db,
+                                run_id,
+                                &node.id,
+                                "failed",
+                                None,
+                                None,
+                                None,
+                                Some(&error.to_string()),
+                            )
+                            .await?;
+                        } else {
+                            set_node(db, run_id, &node.id, "running", None, None, None, None)
+                                .await?;
+                        }
+                        changed = true;
+                    }
+                    Some("denied" | "expired" | "revoked") => {
+                        set_node(
+                            db,
+                            run_id,
+                            &node.id,
+                            "failed",
+                            None,
+                            None,
+                            None,
+                            Some("a aprovação de escrita foi negada"),
+                        )
+                        .await?;
+                        changed = true;
+                    }
+                    _ => {
+                        if state.status != "waiting_approval" {
+                            set_node(
+                                db,
+                                run_id,
+                                &node.id,
+                                "waiting_approval",
+                                None,
+                                None,
+                                None,
+                                None,
+                            )
+                            .await?;
+                            add_event(
+                                db,
+                                &run.project_path,
+                                Some(&task.id),
+                                "flow.approval",
+                                "supervisor",
+                                &format!("Aprovação de escrita necessária: {}", node.title),
+                                serde_json::json!({ "runId": run_id, "nodeId": node.id }),
+                            )
+                            .await?;
+                            changed = true;
+                        }
+                    }
                 }
             }
             _ => {
