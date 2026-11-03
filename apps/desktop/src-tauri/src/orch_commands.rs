@@ -778,6 +778,43 @@ pub(crate) async fn flow_run_decide(
     Ok(out)
 }
 
+/// Chat → orquestrador: adota a sessão já aberta pelo Chat como tarefa (uma sessão, uma tarefa).
+#[tauri::command]
+pub(crate) async fn orch_adopt_session(
+    app: AppHandle,
+    project_path: String,
+    session_id: String,
+    prompt: String,
+    state: State<'_, AppState>,
+) -> Result<Task, AppError> {
+    let project = scope(&project_path)?;
+    let db = pool(&state)?;
+    crate::tenancy::require_project_access(&db, &project, "DEVELOPER").await?;
+    let task = crate::exec_link::adopt_session(&db, &project, &session_id, &prompt).await?;
+    changed(&app, &project);
+    Ok(task)
+}
+
+/// Histórico da sessão de uma tarefa (inclui sessões em worktree, cujo `project_path` é o do worktree).
+#[tauri::command]
+pub(crate) async fn orch_task_session_history(
+    task_id: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<AgentHistoryRecord>, AppError> {
+    let db = pool(&state)?;
+    let task = get_task(&db, &task_id).await?;
+    crate::tenancy::require_project_access(&db, &task.project_path, "VIEWER").await?;
+    let Some(session_id) = task.session_id else {
+        return Ok(Vec::new());
+    };
+    Ok(sqlx::query_as::<_, AgentHistoryRecord>(
+        "SELECT id, session_id, role, event_type, content, created_at FROM agent_messages WHERE session_id = ? AND content IS NOT NULL ORDER BY created_at ASC, rowid ASC LIMIT 1000",
+    )
+    .bind(session_id)
+    .fetch_all(&db)
+    .await?)
+}
+
 /// Ciclo de fundo: acompanha as sessões reais, atualiza tarefas/planos e avisa a interface. Só toca projetos com atividade.
 pub(crate) fn spawn_background(
     app: AppHandle,

@@ -11,6 +11,8 @@ import { askChoice, askConfirm } from '../shared/dialogs';
 import { Button } from '../ui/Button';
 import { Badge, SegmentedControl } from '../ui/Controls';
 import { Input, Select, Textarea } from '../ui/Inputs';
+import { useExecFocus } from '../../stores/exec-focus-store';
+import { openExecInChat, openExecLog } from '../../lib/exec-nav';
 
 type View = 'list' | 'kanban' | 'deps';
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—');
@@ -24,6 +26,8 @@ export function TasksPanel({ projectPath, unavailableReason = null }: Props) {
   const { snapshot, agents, error, loading, act } = useOrchestrator(enabled ? projectPath : null);
   const [view, setView] = useState<View>('list');
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const focusedExec = useExecFocus((state) => state.taskId);
+  useEffect(() => { if (focusedExec) setSelectedId(focusedExec); }, [focusedExec]);
   const [creating, setCreating] = useState(false);
   const [filter, setFilter] = useState('');
   const tasks = snapshot?.tasks ?? [];
@@ -255,6 +259,8 @@ function TaskDetail({ task, tasks, agents, act, onClose }: DetailProps) {
       </div>
 
       <div className="orch-actions">
+        {task.sessionId && <Button type="button" onClick={() => openExecInChat(task)}>Abrir conversa</Button>}
+        {task.sessionId && <Button type="button" onClick={() => openExecLog(task)}>Logs no Terminal</Button>}
         {task.status === 'blocked' && task.approvalId && <Button type="button" variant="primary" onClick={() => void approveAndStart()}><UserCheck size={12} aria-hidden /> Aprovar escrita e iniciar</Button>}
         {actions.start && !(task.status === 'blocked' && task.approvalId) && <Button type="button" variant="primary" onClick={() => void act(() => orch.start(task.id))}><Play size={12} aria-hidden /> {task.status === 'failed' || task.status === 'review' ? 'Retomar' : 'Iniciar'}</Button>}
         {actions.start && task.isolation === 'none' && <Button type="button" onClick={() => void startAnyway()} title="Ignora a checagem de arquivos em comum com tarefas em execução">Iniciar mesmo com risco</Button>}

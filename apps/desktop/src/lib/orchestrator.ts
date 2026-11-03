@@ -111,6 +111,8 @@ export const orch = {
   startPlan: (projectPath: string, goal: string, agentId: string) => call<PlanRecord>('orch_plan_start', { projectPath, goal, agentId }),
   commitPlan: (planId: string, tasks: PlanTaskCommit[]) => call<OrchTask[]>('orch_plan_commit', { planId, tasks }),
   discardPlan: (planId: string) => call<PlanRecord>('orch_plan_discard', { planId }),
+  adoptSession: (projectPath: string, sessionId: string, prompt: string) => call<OrchTask>('orch_adopt_session', { projectPath, sessionId, prompt }),
+  sessionHistory: (taskId: string) => call<{ id: string; sessionId: string; role: string; eventType: string | null; content: string | null; createdAt: string }[]>('orch_task_session_history', { taskId }),
   report: (projectPath: string) => call<string>('orch_report', { projectPath }),
 };
 

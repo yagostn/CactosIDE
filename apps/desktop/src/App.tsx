@@ -53,6 +53,7 @@ import { GlobalTerminalWindow } from './components/global-terminal/GlobalTermina
 import { AgentsPanel } from './components/AgentsPanel';
 import { BrowserPane } from './components/BrowserPane';
 import { DebugPanel } from './components/DebugPanel';
+import { ExecutionLogPane } from './components/ExecutionLogPane';
 import { LogsPane } from './components/LogsPane';
 import { NotesPane } from './components/NotesPane';
 import { useRestoreTerminals } from './components/terminal/use-restore-terminals';
@@ -132,6 +133,7 @@ const TOOL_TITLES: Record<ToolKind, string> = {
   browser: 'Navegador',
   notes: 'Notas',
   logs: 'Logs dos agentes',
+  exec: 'Execução',
 };
 
 function getCanvasPreferences(): CanvasPreferences {
@@ -1029,6 +1031,7 @@ export function App() {
           {tab.tool === 'browser' && <BrowserPane project={toolProject} />}
           {tab.tool === 'notes' && <NotesPane project={toolProject} />}
           {tab.tool === 'logs' && <LogsPane project={toolProject} />}
+          {tab.tool === 'exec' && <ExecutionLogPane project={toolProject} taskId={tab.taskId ?? null} />}
           {tab.tool === 'debug' && <DebugPanel project={toolProject} activeFile={activeFile} onOpenFile={(filePath, line) => openEditorFile(filePath, null, line)} />}
         </div>
       );

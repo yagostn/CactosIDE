@@ -35,6 +35,8 @@ import { useVoiceMessage } from './chat/use-voice-message';
 import { readMediaSettings } from '../lib/media-settings';
 import { autoCheckpoint, autoCheckpointNotice } from '../lib/checkpoints';
 import { agentMediaSupport, imageSupport, pickImages, type AgentMediaSupport, type MediaFile } from '../lib/media';
+import { orch, statusTone, STATUS_LABEL, useOrchestrator } from '../lib/orchestrator';
+import { openExecLog, showExecOnCanvas } from '../lib/exec-nav';
 import { Menu } from './shared/Menu';
 import { Badge } from './ui/Controls';
 
@@ -197,6 +199,8 @@ export function ChatWorkspace({ project, workspace, initialProvider, initialProm
     };
   }, [refresh]);
 
+  const { snapshot: orchSnapshot } = useOrchestrator(project && isTauriRuntime ? project.path : null);
+  const linkedTask = selectedSessionId ? (orchSnapshot?.tasks.find((task) => task.sessionId === selectedSessionId) ?? null) : null;
   const selectedSession = useMemo(() => sessions.find((session) => session.id === selectedSessionId) ?? null, [sessions, selectedSessionId]);
   const chatLines = selectedSessionId ? (linesBySession[selectedSessionId] ?? []) : [];
   const activeAgentId = selectedSession?.agentId ?? provider;
@@ -308,6 +312,8 @@ export function ChatWorkspace({ project, workspace, initialProvider, initialProm
         });
       setSelectedSessionId(session.id);
       setProvider(session.agentId);
+      // Mesma sessão, vista pelo orquestrador: Canvas e Terminal passam a acompanhar esta execução.
+      void orch.adoptSession(project.path, session.id, text).then((task) => showExecOnCanvas(task, false)).catch(() => undefined);
       await refresh();
     } catch (caught) {
       const message = runtimeErrorMessage(caught, 'Não foi possível iniciar a sessão do agente.');
@@ -410,6 +416,13 @@ export function ChatWorkspace({ project, workspace, initialProvider, initialProm
           <small>{workspace?.name ?? 'Workspace'}{selectedAdapter?.version ? ` · ${selectedAdapter.version}` : ''}{hostId !== 'local' ? ' · SSH' : ''}</small>
         </div>
         {selectedSession && <Badge tone={selectedSession.status === 'running' ? 'success' : 'neutral'}>{agentStatusLabel(selectedSession.status)}</Badge>}
+        {linkedTask && (
+          <span className="chat-exec-link" data-testid="chat-exec-link">
+            <Badge tone={statusTone(linkedTask.status)}>Execução: {STATUS_LABEL[linkedTask.status]}</Badge>
+            <button type="button" className="chat-icon-button" title="Mostrar esta execução no Canvas" onClick={() => showExecOnCanvas(linkedTask)}>Canvas</button>
+            <button type="button" className="chat-icon-button" title="Acompanhar logs desta execução" onClick={() => openExecLog(linkedTask)}>Terminal</button>
+          </span>
+        )}
         <span className="ds-spacer" />
         <Menu
           label="Histórico de conversas"

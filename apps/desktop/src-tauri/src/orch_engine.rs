@@ -787,7 +787,11 @@ pub(crate) async fn reconcile<R: AgentRunner>(
         match runner.session(&session_id).await? {
             Some(info) if info.status == "running" => {}
             Some(info) if info.status == "completed" => {
-                finalize_success(db, &task, info.final_message).await?;
+                if task.created_by == crate::exec_link::CHAT_ORIGIN {
+                    crate::exec_link::finish_chat_task(db, &task, info.final_message).await?;
+                } else {
+                    finalize_success(db, &task, info.final_message).await?;
+                }
                 report.finished += 1;
             }
             Some(info) if info.status == "cancelled" => {
@@ -826,13 +830,16 @@ pub(crate) async fn reconcile<R: AgentRunner>(
                 .await?;
                 report.failed += 1;
                 let failed = get_task(db, &task.id).await?;
-                let _ = crate::orch_fallback::try_fallback(
-                    db,
-                    runner,
-                    &failed,
-                    &failed.error.clone().unwrap_or_default(),
-                )
-                .await;
+                // Conversa do Chat não troca de agente sozinha: o usuário está olhando para ela.
+                if failed.created_by != crate::exec_link::CHAT_ORIGIN {
+                    let _ = crate::orch_fallback::try_fallback(
+                        db,
+                        runner,
+                        &failed,
+                        &failed.error.clone().unwrap_or_default(),
+                    )
+                    .await;
+                }
             }
         }
     }
@@ -2100,6 +2107,83 @@ mod tests {
             "a sessão em execução foi cancelada"
         );
         cleanup(&d);
+    }
+
+    async fn chat_session(db: &SqlitePool, runner: &FakeRunner, project: &str) -> String {
+        let id = runner
+            .start(StartRequest {
+                project_path: project.into(),
+                agent_id: "claude".into(),
+                prompt: "oi".into(),
+                sandbox: "read-only".into(),
+                model: None,
+                approval_id: None,
+            })
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO agent_sessions (id, agent_id, project_path, cwd, status, sandbox, created_at, started_at) VALUES (?, 'claude', ?, ?, 'running', 'read-only', 't', 't')")
+            .bind(&id).bind(project).bind(project).execute(db).await.unwrap();
+        id
+    }
+
+    #[tokio::test]
+    async fn sessao_do_chat_adotada_conclui_direto_sem_revisao_nem_memoria() {
+        let db = memory_db().await;
+        let runner = FakeRunner::new();
+        runner.behave(
+            "claude",
+            Behavior::Complete {
+                after: 1,
+                message: "resposta final".into(),
+            },
+        );
+        let session = chat_session(&db, &runner, "/work/chat").await;
+        let task = crate::exec_link::adopt_session(&db, "/work/chat", &session, "oi")
+            .await
+            .unwrap();
+        let report = reconcile(&db, &runner, "/work/chat").await.unwrap();
+        assert_eq!(report.finished, 1);
+        let done = get_task(&db, &task.id).await.unwrap();
+        assert_eq!(done.status, "done");
+        assert_eq!(done.result.as_deref(), Some("resposta final"));
+        let kinds: Vec<String> = list_events(&db, "/work/chat", Some(&task.id), 50)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|e| e.kind)
+            .collect();
+        assert!(kinds.contains(&"task.done".to_string()));
+        assert!(!kinds.contains(&"task.review".to_string()));
+        let memories: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM orch_memory")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        assert_eq!(memories, 0);
+    }
+
+    #[tokio::test]
+    async fn sessao_do_chat_que_falha_nao_aciona_fallback_para_outro_agente() {
+        let db = memory_db().await;
+        let runner = FakeRunner::new();
+        runner.behave(
+            "claude",
+            Behavior::Fail {
+                after: 1,
+                error: "quebrou".into(),
+            },
+        );
+        let session = chat_session(&db, &runner, "/work/chat").await;
+        let task = crate::exec_link::adopt_session(&db, "/work/chat", &session, "oi")
+            .await
+            .unwrap();
+        let before = runner.started().len();
+        reconcile(&db, &runner, "/work/chat").await.unwrap();
+        assert_eq!(get_task(&db, &task.id).await.unwrap().status, "failed");
+        assert_eq!(
+            runner.started().len(),
+            before,
+            "nenhum agente novo iniciado"
+        );
     }
 
     #[tokio::test]

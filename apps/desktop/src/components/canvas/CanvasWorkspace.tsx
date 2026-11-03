@@ -212,6 +212,9 @@ export function CanvasWorkspace({ project, workspace, snapToGrid, minimap, onOpe
           const id = `external-task-${task.id}`;
           if (nodes.some((node) => node.id === id)) continue;
           canvas.addPanel('external-task', { id, title: task.title, data: { provider: task.provider, connectionId: task.connectionId, externalId: task.externalId, externalUrl: task.externalUrl, containerId: task.containerId, description: task.description, status: task.status, taskId: task.id }, select: false });
+        } else if (command.type === 'orch-task') {
+          // Uma única vez por Canvas: o nó mostra TODAS as tarefas e destaca a que está em foco.
+          if (!nodes.some((node) => node.id === 'orch-tasks-live' || node.data?.kind === 'orch-tasks')) canvas.addPanel('orch-tasks', { id: 'orch-tasks-live', select: false });
         } else if (command.preset !== 'empty') {
           if (nodes.length > 0) {
             const accepted = await askConfirm({ title: 'Substituir o conteúdo deste canvas pelo modelo?', description: 'Os painéis atuais serão removidos (você pode desfazer logo em seguida).', confirmLabel: 'Substituir', destructive: true });

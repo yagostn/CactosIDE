@@ -3,6 +3,7 @@ mod agent_models;
 mod agent_usage;
 mod browser;
 mod checkpoints;
+mod exec_link;
 mod flow_templates;
 mod flows;
 mod host_processes;
@@ -14792,6 +14793,8 @@ pub fn run() {
             orch_commands::orch_task_delete,
             orch_commands::orch_task_start,
             orch_commands::orch_task_cancel,
+            orch_commands::orch_adopt_session,
+            orch_commands::orch_task_session_history,
             orch_commands::orch_task_replan,
             orch_commands::orch_task_message,
             orch_commands::orch_task_verify,

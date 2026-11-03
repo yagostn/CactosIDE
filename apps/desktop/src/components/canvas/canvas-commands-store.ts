@@ -6,7 +6,11 @@ import type { TemplatePreset } from '../HomeView';
  * Fila de comandos para o Canvas. O Canvas pode ainda não estar montado quando o usuário pede
  * "aplicar modelo" (Home) ou arrasta uma tarefa; o comando espera aqui até ser consumido.
  */
-export type CanvasCommand = { id: string; type: 'template'; preset: TemplatePreset } | { id: string; type: 'external-task'; task: ExternalTask };
+export type CanvasCommand =
+  | { id: string; type: 'template'; preset: TemplatePreset }
+  | { id: string; type: 'external-task'; task: ExternalTask }
+  /** Execução do orquestrador: garante o Gerenciador de tarefas no Canvas (o nó lê a tarefa do backend). */
+  | { id: string; type: 'orch-task'; taskId: string };
 
 type NewCommand = CanvasCommand extends infer C ? (C extends { id: string } ? Omit<C, 'id'> : never) : never;
 

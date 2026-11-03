@@ -6,7 +6,7 @@ export const TABS_STORAGE_KEY = 'cactos-ide.tabs.v1';
 
 export type TabKind = 'home' | 'canvas' | 'terminal' | 'chat' | 'file' | 'tool';
 /** Ferramentas que viviam no painel direito e agora abrem como aba central. */
-export type ToolKind = 'tasks' | 'agents' | 'workflows' | 'debug' | 'browser' | 'notes' | 'logs';
+export type ToolKind = 'tasks' | 'agents' | 'workflows' | 'debug' | 'browser' | 'notes' | 'logs' | 'exec';
 
 export type WorkspaceTab = {
   id: string;
@@ -20,6 +20,8 @@ export type WorkspaceTab = {
   path?: string;
   /** Ferramenta (kind = tool). */
   tool?: ToolKind;
+  /** Execução (tarefa do orquestrador) mostrada em uma aba de ferramenta "exec". */
+  taskId?: string | null;
   /** Sessão PTY associada (kind = terminal), usada para reanexar. */
   sessionId?: string | null;
   sshConnectionId?: string | null;
