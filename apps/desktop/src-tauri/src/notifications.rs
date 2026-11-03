@@ -75,7 +75,13 @@ async fn project_has_active_tasks(db: &SqlitePool, project_path: &str) -> Result
 }
 
 pub fn dispatch(db: SqlitePool, project_path: String, event_kind: String, message: String) {
-    let Some(kind) = kind_for_event(&event_kind) else {
+    // Tarefa bloqueada esperando aprovação de escrita (Permission Engine) também pede a decisão do usuário.
+    let kind = if event_kind == "task.blocked" && message.contains("aprovação") {
+        Some("approval_needed")
+    } else {
+        kind_for_event(&event_kind)
+    };
+    let Some(kind) = kind else {
         return;
     };
     let Some(app) = APP.get().cloned() else {
