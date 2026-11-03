@@ -2262,6 +2262,8 @@ async fn detect_agents(
     project_path: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<Vec<AgentAdapterInfo>, AppError> {
+    tenancy::require_optional_project(&pool(&state)?, project_path.as_deref(), "VIEWER", false)
+        .await?;
     let database = pool(&state)?;
     let mut adapters = vec![codex_adapter(), claude_adapter(), gemini_adapter()];
     adapters.extend(
@@ -3431,8 +3433,12 @@ async fn start_language_server(
     project_path: String,
     state: State<'_, AppState>,
 ) -> Result<LanguageServerInfo, AppError> {
-    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "DEVELOPER")
-        .await?;
+    crate::tenancy::require_project_access_sensitive(
+        &crate::pool(&state)?,
+        &project_path,
+        "DEVELOPER",
+    )
+    .await?;
     let (executable, arguments) = language_server_spec(&language_id).ok_or_else(|| {
         AppError::Terminal(format!("nenhum adapter LSP configurado para {language_id}"))
     })?;
@@ -3512,6 +3518,21 @@ fn send_language_server_message(
     message: serde_json::Value,
     state: State<'_, AppState>,
 ) -> Result<(), AppError> {
+    {
+        // A sessão pertence ao projeto (e portanto ao Workspace) que a criou: reautoriza a cada mensagem.
+        let owner = state
+            .language_servers
+            .lock()
+            .map_err(|_| AppError::Terminal("sessão indisponível".into()))?
+            .get(&session_id)
+            .map(|session| session.project_path.clone())
+            .ok_or_else(|| AppError::Terminal("sessão não encontrada".into()))?;
+        tauri::async_runtime::block_on(tenancy::require_project_access(
+            &pool(&state)?,
+            &owner,
+            "DEVELOPER",
+        ))?;
+    }
     let object = message
         .as_object()
         .ok_or_else(|| AppError::Terminal("mensagem LSP deve ser um objeto JSON".into()))?;
@@ -3548,6 +3569,21 @@ fn stop_language_server(
     project_path: String,
     state: State<'_, AppState>,
 ) -> Result<(), AppError> {
+    {
+        // A sessão pertence ao projeto (e portanto ao Workspace) que a criou: reautoriza a cada mensagem.
+        let owner = state
+            .language_servers
+            .lock()
+            .map_err(|_| AppError::Terminal("sessão indisponível".into()))?
+            .get(&session_id)
+            .map(|session| session.project_path.clone())
+            .ok_or_else(|| AppError::Terminal("sessão não encontrada".into()))?;
+        tauri::async_runtime::block_on(tenancy::require_project_access(
+            &pool(&state)?,
+            &owner,
+            "DEVELOPER",
+        ))?;
+    }
     let mut sessions = state
         .language_servers
         .lock()
@@ -3745,8 +3781,12 @@ async fn start_debug_adapter(
     project_path: String,
     state: State<'_, AppState>,
 ) -> Result<DebugAdapterInfo, AppError> {
-    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "DEVELOPER")
-        .await?;
+    crate::tenancy::require_project_access_sensitive(
+        &crate::pool(&state)?,
+        &project_path,
+        "DEVELOPER",
+    )
+    .await?;
     let remote_project = parse_remote_project_path(&project_path)?;
     let (project_scope, executable, arguments, mut command) =
         if let Some((connection_id, _)) = remote_project.as_ref() {
@@ -3831,6 +3871,21 @@ fn send_debug_adapter_message(
     message: serde_json::Value,
     state: State<'_, AppState>,
 ) -> Result<(), AppError> {
+    {
+        // A sessão pertence ao projeto (e portanto ao Workspace) que a criou: reautoriza a cada mensagem.
+        let owner = state
+            .debug_adapters
+            .lock()
+            .map_err(|_| AppError::Terminal("sessão indisponível".into()))?
+            .get(&session_id)
+            .map(|session| session.project_path.clone())
+            .ok_or_else(|| AppError::Terminal("sessão não encontrada".into()))?;
+        tauri::async_runtime::block_on(tenancy::require_project_access(
+            &pool(&state)?,
+            &owner,
+            "DEVELOPER",
+        ))?;
+    }
     let object = message
         .as_object()
         .ok_or_else(|| AppError::Terminal("mensagem DAP deve ser um objeto JSON".into()))?;
@@ -3870,6 +3925,21 @@ fn stop_debug_adapter(
     project_path: String,
     state: State<'_, AppState>,
 ) -> Result<(), AppError> {
+    {
+        // A sessão pertence ao projeto (e portanto ao Workspace) que a criou: reautoriza a cada mensagem.
+        let owner = state
+            .debug_adapters
+            .lock()
+            .map_err(|_| AppError::Terminal("sessão indisponível".into()))?
+            .get(&session_id)
+            .map(|session| session.project_path.clone())
+            .ok_or_else(|| AppError::Terminal("sessão não encontrada".into()))?;
+        tauri::async_runtime::block_on(tenancy::require_project_access(
+            &pool(&state)?,
+            &owner,
+            "DEVELOPER",
+        ))?;
+    }
     let mut sessions = state
         .debug_adapters
         .lock()
@@ -4743,6 +4813,8 @@ async fn detect_environment(
     project_path: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<EnvironmentSnapshotRecord, AppError> {
+    tenancy::require_optional_project(&pool(&state)?, project_path.as_deref(), "VIEWER", false)
+        .await?;
     let database = pool(&state)?;
     let (environment_key, canonical_project) =
         environment_key_for_project(project_path.as_deref())?;
@@ -4839,6 +4911,8 @@ async fn set_environment_item_status(
     status: String,
     state: State<'_, AppState>,
 ) -> Result<(), AppError> {
+    tenancy::require_optional_project(&pool(&state)?, project_path.as_deref(), "DEVELOPER", true)
+        .await?;
     if !matches!(
         status.as_str(),
         "detected" | "active" | "ignored" | "configure"
@@ -4871,6 +4945,8 @@ async fn configure_environment_item(
     arguments: Vec<String>,
     state: State<'_, AppState>,
 ) -> Result<(), AppError> {
+    tenancy::require_optional_project(&pool(&state)?, project_path.as_deref(), "DEVELOPER", true)
+        .await?;
     if item_id.trim().is_empty() || item_id.len() > 160 || item_id.chars().any(char::is_control) {
         return Err(AppError::Permission(
             "item de ambiente inválido para configuração manual".into(),
@@ -5221,7 +5297,7 @@ async fn start_agent_runtime(
     database: SqlitePool,
     agents: Arc<Mutex<HashMap<String, AgentSession>>>,
 ) -> Result<AgentSessionRecord, AppError> {
-    tenancy::require_project_access(&database, &project_path, "DEVELOPER").await?;
+    tenancy::require_project_access_sensitive(&database, &project_path, "DEVELOPER").await?;
     profiles::require_agent_allowed(&database, &project_path, &provider).await?;
     let remote_project = parse_remote_project_path(&project_path)?;
     let root = remote_project
@@ -8725,8 +8801,12 @@ async fn create_terminal(
     workspace_id: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<TerminalInfo, AppError> {
-    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "DEVELOPER")
-        .await?;
+    crate::tenancy::require_project_access_sensitive(
+        &crate::pool(&state)?,
+        &project_path,
+        "DEVELOPER",
+    )
+    .await?;
     if let Some((connection_id, remote_path)) = parse_remote_project_path(&project_path)? {
         return spawn_ssh_terminal(
             app,
@@ -9555,8 +9635,12 @@ async fn start_process(
     command: String,
     state: State<'_, AppState>,
 ) -> Result<ProcessRecord, AppError> {
-    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "DEVELOPER")
-        .await?;
+    crate::tenancy::require_project_access_sensitive(
+        &crate::pool(&state)?,
+        &project_path,
+        "DEVELOPER",
+    )
+    .await?;
     let database = pool(&state)?;
     let record = start_process_runtime(
         app,
@@ -9587,8 +9671,12 @@ async fn agent_execute_command(
     approval_id: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<ProcessRecord, AppError> {
-    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "DEVELOPER")
-        .await?;
+    crate::tenancy::require_project_access_sensitive(
+        &crate::pool(&state)?,
+        &project_path,
+        "DEVELOPER",
+    )
+    .await?;
     let (_, _) = parse_process_command(&command)?;
     let database = pool(&state)?;
     let authorization = authorize_agent_action(
@@ -9670,8 +9758,12 @@ async fn restart_process(
     process_id: String,
     state: State<'_, AppState>,
 ) -> Result<ProcessRecord, AppError> {
-    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "DEVELOPER")
-        .await?;
+    crate::tenancy::require_project_access_sensitive(
+        &crate::pool(&state)?,
+        &project_path,
+        "DEVELOPER",
+    )
+    .await?;
     let database = pool(&state)?;
     let record = sqlx::query_as::<_, ProcessRecord>("SELECT id, project_path, cwd, command, status, pid, detected_port, agent_session_id, created_at, ended_at FROM processes WHERE id = ? AND project_path = ?")
         .bind(&process_id)
@@ -11498,8 +11590,12 @@ async fn git_pull(project_path: String, state: State<'_, AppState>) -> Result<St
 
 #[tauri::command]
 async fn git_push(project_path: String, state: State<'_, AppState>) -> Result<String, AppError> {
-    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "DEVELOPER")
-        .await?;
+    crate::tenancy::require_project_access_sensitive(
+        &crate::pool(&state)?,
+        &project_path,
+        "DEVELOPER",
+    )
+    .await?;
     let status = parse_git_status(&run_git(
         &project_path,
         &["status", "--porcelain=v1", "-z", "-b"],
@@ -17594,5 +17690,77 @@ mod tests {
         );
         assert!(remote_command_path("\n", "netcoredbg").is_err());
         assert!(remote_command_path("/tmp/adapter\u{0}\n", "netcoredbg").is_err());
+    }
+
+    /// Tentativas de acesso entre Workspaces pelos comandos Tauri reais (com o gate de verdade).
+    #[test]
+    fn comandos_recusam_acesso_entre_workspaces_e_papeis_insuficientes() {
+        let state = gate_state();
+        let db = pool(&state).unwrap();
+        tauri::async_runtime::block_on(async {
+            tenancy::sync(
+                &db,
+                &[
+                    tenancy::RemoteWorkspace {
+                        id: "v".into(),
+                        kind: "organization".into(),
+                        name: "Viewer".into(),
+                        role: "VIEWER".into(),
+                    },
+                    tenancy::RemoteWorkspace {
+                        id: "d".into(),
+                        kind: "organization".into(),
+                        name: "Dev".into(),
+                        role: "DEVELOPER".into(),
+                    },
+                ],
+            )
+            .await
+            .unwrap();
+            for (path, tenant) in [("/qa/viewer-proj", "org:v"), ("/qa/dev-proj", "org:d")] {
+                sqlx::query("INSERT INTO projects (id, name, path, created_at, updated_at, tenant_id) VALUES (?, ?, ?, 'x', 'x', ?)")
+                    .bind(path).bind(path).bind(path).bind(tenant).execute(&db).await.unwrap();
+            }
+            sqlx::query("INSERT INTO ssh_connections (id, name, host, username, created_at, updated_at, tenant_id) VALUES ('s-v','s','h','u','x','x','org:v')")
+                .execute(&db).await.unwrap();
+        });
+        let denied = |r: Result<(), AppError>| matches!(r, Err(AppError::Permission(_)));
+        // VIEWER não escreve, não cria arquivo nem executa.
+        assert!(denied(tauri::async_runtime::block_on(write_file(
+            "/qa/viewer-proj".into(),
+            "a.txt".into(),
+            "x".into(),
+            None,
+            state.clone()
+        ))));
+        assert!(denied(tauri::async_runtime::block_on(create_file(
+            "/qa/viewer-proj".into(),
+            "b.txt".into(),
+            state.clone()
+        ))));
+        assert!(denied(tauri::async_runtime::block_on(
+            workspace_tools::delete_path("/qa/viewer-proj".into(), "a.txt".into(), state.clone())
+        )));
+        // Em um Workspace de DEVELOPER, a escrita passa pelo gate (falha depois, por o diretório não existir — não por permissão).
+        let r = tauri::async_runtime::block_on(write_file(
+            "/qa/dev-proj".into(),
+            "a.txt".into(),
+            "x".into(),
+            None,
+            state.clone(),
+        ));
+        assert!(
+            !matches!(r, Err(AppError::Permission(ref m)) if m.contains("papel")),
+            "{r:?}"
+        );
+        // Caminho de projeto que não está em nenhum Workspace do usuário cai no Pessoal e não herda papel de organização.
+        // Conexão SSH de outro Workspace não pode ser usada por um projeto de DEVELOPER.
+        let conn = tauri::async_runtime::block_on(tenancy::require_connection_access(
+            &db,
+            "s-v",
+            "DEVELOPER",
+            Some("/qa/dev-proj"),
+        ));
+        assert!(conn.is_err());
     }
 }

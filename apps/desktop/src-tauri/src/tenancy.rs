@@ -157,10 +157,17 @@ pub async fn project_tenant(db: &SqlitePool, project_path: &str) -> Result<Tenan
     }
 }
 
-pub fn is_stale(synced_at: &str) -> bool {
+/// Operações sensíveis (executar processos/agentes, push, apagar, restaurar) exigem confirmação bem mais recente.
+pub const SENSITIVE_TTL_SECS: i64 = 300;
+
+pub fn is_stale_after(synced_at: &str, max_age_secs: i64) -> bool {
     chrono::DateTime::parse_from_rfc3339(synced_at)
-        .map(|at| (Utc::now() - at.with_timezone(&Utc)).num_seconds() > ROLE_CACHE_TTL_SECS)
+        .map(|at| (Utc::now() - at.with_timezone(&Utc)).num_seconds() > max_age_secs)
         .unwrap_or(true)
+}
+
+pub fn is_stale(synced_at: &str) -> bool {
+    is_stale_after(synced_at, ROLE_CACHE_TTL_SECS)
 }
 
 /// Esquece os dados LOCAIS de um Workspace de organização do qual o usuário não faz mais parte: apaga só linhas do
@@ -241,6 +248,51 @@ pub async fn require_project_access(
     project_path: &str,
     minimum: &str,
 ) -> Result<Tenant, AppError> {
+    require_project_access_within(db, project_path, minimum, ROLE_CACHE_TTL_SECS).await
+}
+
+/// Operação sensível: mesma checagem, mas o papel precisa ter sido confirmado pela API nos últimos 5 minutos.
+/// Projetos pessoais não dependem da API e seguem funcionando offline.
+pub async fn require_project_access_sensitive(
+    db: &SqlitePool,
+    project_path: &str,
+    minimum: &str,
+) -> Result<Tenant, AppError> {
+    require_project_access_within(db, project_path, minimum, SENSITIVE_TTL_SECS).await
+}
+
+/// Comandos com `project_path` opcional. Com caminho: igual a `require_project_access`. Sem caminho (escopo global da
+/// máquina): leitura é livre, mas ALTERAR exige papel ADMIN ou maior no Workspace ativo, para que um VIEWER/DEVELOPER de
+/// organização não mude executáveis que afetam todos os Workspaces.
+pub async fn require_optional_project(
+    db: &SqlitePool,
+    project_path: Option<&str>,
+    minimum: &str,
+    mutating: bool,
+) -> Result<(), AppError> {
+    match project_path {
+        Some(path) => require_project_access(db, path, minimum).await.map(|_| ()),
+        None if !mutating => Ok(()),
+        None => {
+            let active = active(db).await?;
+            if role_rank(&active.role).unwrap_or(0) < role_rank("ADMIN").unwrap_or(2)
+                && active.kind == "organization"
+            {
+                return Err(AppError::Permission(
+                    "alterar a configuração global exige papel ADMIN no Workspace ativo".into(),
+                ));
+            }
+            Ok(())
+        }
+    }
+}
+
+async fn require_project_access_within(
+    db: &SqlitePool,
+    project_path: &str,
+    minimum: &str,
+    max_age_secs: i64,
+) -> Result<Tenant, AppError> {
     let tenant = project_tenant(db, project_path).await?;
     let available = sqlx::query_scalar::<_, i64>("SELECT available FROM tenants WHERE id = ?")
         .bind(&tenant.id)
@@ -254,14 +306,21 @@ pub async fn require_project_access(
     }
     let have = role_rank(&tenant.role).unwrap_or(0);
     let need = role_rank(minimum).unwrap_or(3);
-    if tenant.kind == "organization" && need >= 1 {
+    if tenant.kind == "organization" && (need >= 1 || max_age_secs < ROLE_CACHE_TTL_SECS) {
         let synced: String = sqlx::query_scalar("SELECT updated_at FROM tenants WHERE id = ?")
             .bind(&tenant.id)
             .fetch_one(db)
             .await?;
-        if is_stale(&synced) {
+        if is_stale_after(
+            &synced,
+            if need >= 1 {
+                max_age_secs
+            } else {
+                ROLE_CACHE_TTL_SECS
+            },
+        ) {
             return Err(AppError::Permission(format!(
-                "as permissões do Workspace {} não foram confirmadas pela conta Cactos na última hora; conecte-se para continuar",
+                "as permissões do Workspace {} não foram confirmadas recentemente pela conta Cactos; conecte-se para continuar esta ação",
                 tenant.name
             )));
         }
@@ -577,5 +636,70 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(list(&db).await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn operacao_sensivel_exige_confirmacao_recente_mas_projeto_pessoal_segue_offline() {
+        let db = db().await;
+        sync(&db, &[org("a", "OWNER")]).await.unwrap();
+        add_project(&db, "/orgA", "org:a").await;
+        add_project(&db, "/pessoal", PERSONAL).await;
+        let ten_min_ago = (Utc::now() - chrono::Duration::seconds(600)).to_rfc3339();
+        sqlx::query("UPDATE tenants SET updated_at = ? WHERE id = 'org:a'")
+            .bind(ten_min_ago)
+            .execute(&db)
+            .await
+            .unwrap();
+        assert!(
+            require_project_access(&db, "/orgA", "DEVELOPER")
+                .await
+                .is_ok(),
+            "escrita comum vale por 1 h"
+        );
+        assert!(
+            require_project_access_sensitive(&db, "/orgA", "DEVELOPER")
+                .await
+                .is_err(),
+            "sensível exige < 5 min"
+        );
+        // O Pessoal nunca depende de confirmação da API (offline).
+        sqlx::query("UPDATE tenants SET updated_at = '2000-01-01T00:00:00Z' WHERE id = 'personal'")
+            .execute(&db)
+            .await
+            .unwrap();
+        assert!(require_project_access_sensitive(&db, "/pessoal", "OWNER")
+            .await
+            .is_ok());
+    }
+
+    #[tokio::test]
+    async fn escopo_global_so_e_alteravel_por_admin_em_organizacao() {
+        let db = db().await;
+        sync(&db, &[org("a", "DEVELOPER"), org("b", "ADMIN")])
+            .await
+            .unwrap();
+        // Leitura global sempre liberada; alteração global no Pessoal liberada.
+        assert!(require_optional_project(&db, None, "VIEWER", false)
+            .await
+            .is_ok());
+        assert!(require_optional_project(&db, None, "DEVELOPER", true)
+            .await
+            .is_ok());
+        set_active(&db, "org:a").await.unwrap();
+        assert!(require_optional_project(&db, None, "DEVELOPER", false)
+            .await
+            .is_ok());
+        assert!(require_optional_project(&db, None, "DEVELOPER", true)
+            .await
+            .is_err());
+        set_active(&db, "org:b").await.unwrap();
+        assert!(require_optional_project(&db, None, "DEVELOPER", true)
+            .await
+            .is_ok());
+        // Com caminho, vale o papel do projeto, não o do ativo.
+        add_project(&db, "/orgA", "org:a").await;
+        assert!(require_optional_project(&db, Some("/orgA"), "ADMIN", true)
+            .await
+            .is_err());
     }
 }

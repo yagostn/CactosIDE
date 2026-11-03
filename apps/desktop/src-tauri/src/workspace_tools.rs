@@ -780,8 +780,12 @@ pub(crate) async fn delete_path(
     relative_path: String,
     state: State<'_, AppState>,
 ) -> Result<(), AppError> {
-    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "DEVELOPER")
-        .await?;
+    crate::tenancy::require_project_access_sensitive(
+        &crate::pool(&state)?,
+        &project_path,
+        "DEVELOPER",
+    )
+    .await?;
     if parse_remote_project_path(&project_path)?.is_some() {
         if is_git_internal(&relative_path) || relative_path.trim_matches('/').is_empty() {
             return Err(AppError::Permission(
@@ -1003,8 +1007,12 @@ pub(crate) async fn git_discard(
     untracked: bool,
     state: State<'_, AppState>,
 ) -> Result<(), AppError> {
-    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "DEVELOPER")
-        .await?;
+    crate::tenancy::require_project_access_sensitive(
+        &crate::pool(&state)?,
+        &project_path,
+        "DEVELOPER",
+    )
+    .await?;
     ensure_local_git(&project_path)?;
     let path = validate_git_path(&path)?;
     if untracked {
