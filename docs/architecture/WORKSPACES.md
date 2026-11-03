@@ -52,6 +52,10 @@ Implementado em `services/api/src/tenancy.mjs`; roteado em `server.mjs` por `han
 - **Contexto do Workspace** (`workspace_context.rs`) reaproveita `orch_memory` com o escopo `workspace:<tenant>`.
 - **Revalidação**: escrita em organização vale com papel confirmado há até 1 h; operações sensíveis, até 5 min; o seletor reconfirma a cada 60 s e ao focar. Offline por mais tempo bloqueia escrita/ações sensíveis em organização (o Pessoal nunca depende disso).
 
+## QA desktop (ponte de debug)
+
+`qa.rs` abre, só em build de debug e com `CACTOS_QA=1` + porta + token (≥16 caracteres), um servidor em `127.0.0.1` que avalia JS na webview. É uma ferramenta de teste: nada nela contorna permissões (o JS usa os mesmos comandos Tauri da UI) e ela não existe em release. Use sempre `scripts/qa/qa-app.mjs`, que isola o app (`dev.cactoside.qa.*`), zera a URL da API e nunca controla o app de uso pessoal. Limite conhecido: a ponte NÃO substitui um WebDriver (não há captura de tela nem arrasto confiável).
+
 ## Evidência de teste
 
 Rust: `tenancy` (5), `profiles` (4), `notifications` (3), `router` (2), `secrets` (1). API: `tenancy.test.mjs` (11) + integração HTTP (SQLite e Postgres/PGlite). Vitest: `WorkspaceSwitcher.test.tsx` (3).
