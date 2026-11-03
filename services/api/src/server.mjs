@@ -50,6 +50,7 @@ import {
   trelloBoardDetailsEndpoint,
   trelloMemberBoardsEndpoint,
 } from './taskhub-trello.mjs';
+import { ensureTenancySchema, handleTenancyRoute } from './tenancy.mjs';
 
 // Heroku (e similares) injeta PORT e exige escutar em todas as interfaces.
 const port = Number(process.env.CACTOS_API_PORT ?? process.env.PORT ?? 8787);
@@ -267,6 +268,8 @@ await db.exec(`
   CREATE INDEX IF NOT EXISTS idx_events_type ON telemetry_events(event_type, created_at);
   CREATE INDEX IF NOT EXISTS idx_taskhub_connections_user ON taskhub_connections(user_id, provider, status);
 `);
+
+await ensureTenancySchema(db);
 
 // Acompanhamento do fluxo OAuth do Task Hub (cliente consulta o resultado real em vez de presumir).
 async function ensureColumn(table, column, definition) {
@@ -2519,6 +2522,8 @@ async function handle(request, response) {
     return send(response, 200, { termsVersion, privacyVersion });
 
   try {
+    if (await handleTenancyRoute({ request, response, path, db, send, readBody, requireAuth })) return;
+
     if (request.method === 'POST' && path === '/api/auth/register') {
       const body = await readBody(request);
       const name = String(body.name ?? '')

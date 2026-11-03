@@ -2509,3 +2509,76 @@ test('Task Hub e login são independentes: clientes GitHub distintos e sem reapr
     'entrar no Cactos não cria conexão do Task Hub',
   );
 });
+
+test('organizações via HTTP: papéis aplicados no servidor e isolamento entre usuários', async (t) => {
+  const api = await startApi('http://localhost:5173');
+  t.after(async () => {
+    await stopApi(api);
+    await rm(api.temporaryDirectory, { recursive: true, force: true });
+  });
+  const database = await testDb(api);
+  const login = async (email) => {
+    assert.equal((await registerUser(api, email, 'senha-teste-1234')).status, 201);
+    await database.prepare('UPDATE users SET email_verified = 1 WHERE email = ?').run(email);
+    const res = await fetch(`${api.baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: jsonHeaders(),
+      body: JSON.stringify({ email, password: 'senha-teste-1234' }),
+    });
+    assert.equal(res.status, 200);
+    const { sessionToken } = await res.json();
+    assert.ok(sessionToken, 'login desktop devolve token Bearer');
+    return jsonHeaders({ authorization: `Bearer ${sessionToken}` });
+  };
+  const call = async (headers, method, path, body) => {
+    const res = await fetch(`${api.baseUrl}${path}`, {
+      method,
+      headers,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    return { status: res.status, body: await res.json() };
+  };
+  const alice = await login('alice-org@example.test');
+  const eve = await login('eve-org@example.test');
+
+  assert.equal((await fetch(`${api.baseUrl}/api/workspaces`)).status, 401);
+  const created = await call(alice, 'POST', '/api/orgs', { name: 'Aja Sistemas' });
+  assert.equal(created.status, 201);
+  const orgId = created.body.organization.id;
+
+  const aliceSpaces = await call(alice, 'GET', '/api/workspaces');
+  assert.deepEqual(aliceSpaces.body.workspaces.map((w) => w.kind), ['personal', 'organization']);
+  const eveSpaces = await call(eve, 'GET', '/api/workspaces');
+  assert.deepEqual(eveSpaces.body.workspaces.map((w) => w.kind), ['personal']);
+
+  // Cenário 12: quem não é membro não lê, não convida, não se autopromove.
+  for (const [method, path, body] of [
+    ['GET', `/api/orgs/${orgId}/members`],
+    ['GET', `/api/orgs/${orgId}/audit`],
+    ['GET', `/api/orgs/${orgId}/teams`],
+    ['POST', `/api/orgs/${orgId}/invites`, { email: 'eve-org@example.test', role: 'OWNER' }],
+  ]) {
+    const res = await call(eve, method, path, body);
+    assert.equal(res.status, 404, `${method} ${path}`);
+  }
+
+  // Convite → aceite pelo e-mail correto → papel aplicado no servidor.
+  const invite = await call(alice, 'POST', `/api/orgs/${orgId}/invites`, {
+    email: 'eve-org@example.test',
+    role: 'VIEWER',
+  });
+  assert.equal(invite.status, 201);
+  const accepted = await call(eve, 'POST', '/api/invites/accept', { token: invite.body.invite.token });
+  assert.equal(accepted.body.role, 'VIEWER');
+  assert.equal((await call(eve, 'GET', `/api/orgs/${orgId}/members`)).status, 200);
+  assert.equal((await call(eve, 'GET', `/api/orgs/${orgId}/audit`)).status, 403);
+  assert.equal(
+    (await call(eve, 'POST', `/api/orgs/${orgId}/invites`, { email: 'x@example.test', role: 'VIEWER' })).status,
+    403,
+  );
+  const members = (await call(alice, 'GET', `/api/orgs/${orgId}/members`)).body.members;
+  const evesId = members.find((m) => m.email === 'eve-org@example.test').userId;
+  assert.equal((await call(eve, 'PATCH', `/api/orgs/${orgId}/members/${evesId}`, { role: 'OWNER' })).status, 403);
+  const audit = await call(alice, 'GET', `/api/orgs/${orgId}/audit`);
+  assert.ok(audit.body.entries.some((e) => e.action === 'member.joined'));
+});
