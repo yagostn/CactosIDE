@@ -3,6 +3,8 @@ mod agent_models;
 mod agent_usage;
 mod browser;
 mod checkpoints;
+mod flow_templates;
+mod flows;
 mod host_processes;
 mod mcp_hub;
 mod mcp_inject;
@@ -14591,6 +14593,18 @@ pub fn run() {
             tenancy::tenancy_orphans,
             notifications::notification_prefs_get,
             profiles::profile_get,
+            orch_commands::flow_templates,
+            orch_commands::flow_list,
+            orch_commands::flow_save,
+            orch_commands::flow_from_template,
+            orch_commands::flow_delete,
+            orch_commands::flow_duplicate,
+            orch_commands::flow_export,
+            orch_commands::flow_import,
+            orch_commands::flow_run_start,
+            orch_commands::flow_runs,
+            orch_commands::flow_run_cancel,
+            orch_commands::flow_run_decide,
             workspace_context::workspace_memory_list,
             workspace_context::workspace_memory_save,
             workspace_context::workspace_memory_archive,

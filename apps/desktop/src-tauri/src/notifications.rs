@@ -34,7 +34,10 @@ pub fn kind_for_event(event_kind: &str) -> Option<&'static str> {
         "task.failed" | "task.start_failed" => Some("agent_error"),
         "task.review" => Some("approval_needed"),
         "conflict.detected" => Some("task_blocked"),
-        "task.cancelled" => Some("run_cancelled"),
+        "task.cancelled" | "flow.cancelled" => Some("run_cancelled"),
+        "flow.done" => Some("run_completed"),
+        "flow.failed" => Some("agent_error"),
+        "flow.approval" => Some("approval_needed"),
         _ => None,
     }
 }

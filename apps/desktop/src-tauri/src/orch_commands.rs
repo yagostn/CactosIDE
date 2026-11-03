@@ -618,6 +618,166 @@ pub(crate) async fn orch_report(
     ))
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// Workflow Builder (definições por Workspace; execução = tarefas do orquestrador)
+// ---------------------------------------------------------------------------------------------------------------
+
+#[tauri::command]
+pub(crate) async fn flow_templates() -> Result<Vec<crate::flow_templates::Template>, AppError> {
+    Ok(crate::flow_templates::templates())
+}
+
+#[tauri::command]
+pub(crate) async fn flow_list(
+    state: State<'_, AppState>,
+) -> Result<Vec<crate::flows::FlowRecord>, AppError> {
+    let db = pool(&state)?;
+    let tenant = crate::tenancy::active(&db).await?;
+    crate::flows::list_flows(&db, &tenant.id).await
+}
+
+#[tauri::command]
+pub(crate) async fn flow_save(
+    id: Option<String>,
+    name: String,
+    description: String,
+    definition: crate::flows::FlowDef,
+    state: State<'_, AppState>,
+) -> Result<crate::flows::FlowRecord, AppError> {
+    let db = pool(&state)?;
+    let tenant = crate::tenancy::active(&db).await?;
+    crate::flows::save_flow(
+        &db,
+        &tenant.id,
+        id.as_deref(),
+        &name,
+        &description,
+        definition,
+        None,
+    )
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn flow_from_template(
+    key: String,
+    state: State<'_, AppState>,
+) -> Result<crate::flows::FlowRecord, AppError> {
+    let db = pool(&state)?;
+    let tenant = crate::tenancy::active(&db).await?;
+    let template = crate::flow_templates::templates()
+        .into_iter()
+        .find(|t| t.key == key)
+        .ok_or_else(|| AppError::Permission("template desconhecido".into()))?;
+    crate::flows::save_flow(
+        &db,
+        &tenant.id,
+        None,
+        template.name,
+        template.description,
+        template.definition,
+        Some(template.key),
+    )
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn flow_delete(id: String, state: State<'_, AppState>) -> Result<(), AppError> {
+    crate::flows::delete_flow(&pool(&state)?, &id).await
+}
+
+#[tauri::command]
+pub(crate) async fn flow_duplicate(
+    id: String,
+    state: State<'_, AppState>,
+) -> Result<crate::flows::FlowRecord, AppError> {
+    crate::flows::duplicate_flow(&pool(&state)?, &id).await
+}
+
+#[tauri::command]
+pub(crate) async fn flow_export(
+    id: String,
+    state: State<'_, AppState>,
+) -> Result<String, AppError> {
+    crate::flows::export_flow(&pool(&state)?, &id).await
+}
+
+#[tauri::command]
+pub(crate) async fn flow_import(
+    text: String,
+    state: State<'_, AppState>,
+) -> Result<crate::flows::FlowRecord, AppError> {
+    let db = pool(&state)?;
+    let tenant = crate::tenancy::active(&db).await?;
+    crate::flows::import_flow(&db, &tenant.id, &text).await
+}
+
+#[tauri::command]
+pub(crate) async fn flow_run_start(
+    app: AppHandle,
+    flow_id: String,
+    project_path: String,
+    state: State<'_, AppState>,
+) -> Result<crate::flows::RunRecord, AppError> {
+    let project = scope(&project_path)?;
+    let db = pool(&state)?;
+    // Executar um fluxo inicia agentes: mesma exigência (papel e confirmação recente) de iniciar um agente.
+    crate::tenancy::require_project_access_sensitive(&db, &project, "DEVELOPER").await?;
+    let run = crate::flows::start_run(&db, &flow_id, &project).await?;
+    let runner = runner(&app, &state)?;
+    crate::flows::tick(&db, &runner, &run.id).await?;
+    changed(&app, &project);
+    crate::flows::get_run(&db, &run.id).await
+}
+
+#[tauri::command]
+pub(crate) async fn flow_runs(
+    project_path: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<crate::flows::RunRecord>, AppError> {
+    let project = scope(&project_path)?;
+    let db = pool(&state)?;
+    crate::tenancy::require_project_access(&db, &project, "VIEWER").await?;
+    crate::flows::list_runs(&db, &project, 30).await
+}
+
+async fn run_project(db: &SqlitePool, run_id: &str, minimum: &str) -> Result<String, AppError> {
+    let run = crate::flows::get_run(db, run_id).await?;
+    crate::tenancy::require_project_access(db, &run.project_path, minimum).await?;
+    Ok(run.project_path)
+}
+
+#[tauri::command]
+pub(crate) async fn flow_run_cancel(
+    app: AppHandle,
+    run_id: String,
+    state: State<'_, AppState>,
+) -> Result<crate::flows::RunRecord, AppError> {
+    let db = pool(&state)?;
+    let project = run_project(&db, &run_id, "DEVELOPER").await?;
+    let out = crate::flows::cancel_run(&db, &runner(&app, &state)?, &run_id).await?;
+    changed(&app, &project);
+    Ok(out)
+}
+
+#[tauri::command]
+pub(crate) async fn flow_run_decide(
+    app: AppHandle,
+    run_id: String,
+    node_id: String,
+    approve: bool,
+    state: State<'_, AppState>,
+) -> Result<crate::flows::RunRecord, AppError> {
+    let db = pool(&state)?;
+    // Aprovar libera integração/continuação: exige ADMIN em organização? Não: o papel de quem executa (DEVELOPER) basta.
+    let project = run_project(&db, &run_id, "DEVELOPER").await?;
+    let out =
+        crate::flows::decide_approval(&db, &runner(&app, &state)?, &run_id, &node_id, approve)
+            .await?;
+    changed(&app, &project);
+    Ok(out)
+}
+
 /// Ciclo de fundo: acompanha as sessões reais, atualiza tarefas/planos e avisa a interface. Só toca projetos com atividade.
 pub(crate) fn spawn_background(
     app: AppHandle,
@@ -632,13 +792,19 @@ pub(crate) fn spawn_background(
         };
         loop {
             tokio::time::sleep(Duration::from_secs(2)).await;
-            let projects: Vec<String> = sqlx::query_scalar("SELECT DISTINCT project_path FROM orch_tasks WHERE status IN ('running', 'planned', 'blocked') UNION SELECT DISTINCT project_path FROM orch_plans WHERE status = 'running'").fetch_all(&db).await.unwrap_or_default();
+            let projects: Vec<String> = sqlx::query_scalar("SELECT DISTINCT project_path FROM orch_tasks WHERE status IN ('running', 'planned', 'blocked') UNION SELECT DISTINCT project_path FROM flow_runs WHERE status = 'running' UNION SELECT DISTINCT project_path FROM orch_plans WHERE status = 'running'").fetch_all(&db).await.unwrap_or_default();
             for project in projects {
                 let mut touched = false;
                 match reconcile(&db, &runner, &project).await {
                     Ok(report) => touched |= report.changed(),
                     Err(error) => {
                         tracing::warn!(%error, project = %project, "falha ao reconciliar a orquestração")
+                    }
+                }
+                match crate::flows::tick_project(&db, &runner, &project).await {
+                    Ok(flow_changed) => touched |= flow_changed,
+                    Err(error) => {
+                        tracing::warn!(%error, project = %project, "falha ao coordenar fluxos")
                     }
                 }
                 for plan in list_plans(&db, &project)

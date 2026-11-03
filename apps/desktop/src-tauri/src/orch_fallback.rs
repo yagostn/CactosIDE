@@ -106,7 +106,7 @@ pub async fn try_fallback<R: AgentRunner>(
     if let Err(why) = precheck(
         settings.auto_fallback,
         &task.sandbox,
-        i64::from(task.attempts),
+        task.attempts,
         irreversible,
     ) {
         return refuse(why).await;
