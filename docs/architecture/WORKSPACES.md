@@ -45,6 +45,13 @@ Implementado em `services/api/src/tenancy.mjs`; roteado em `server.mjs` por `han
 - **Notificações**: `notifications.rs` + `tauri-plugin-notification`, ligadas a `orch_events`: execução concluída (só quando não resta tarefa ativa), erro de agente, aprovação necessária e tarefa bloqueada por conflito. Preferência por Workspace e tipo (comandos `notification_prefs_get/set`, sem tela ainda). Não notifica com a janela em foco, exceto aprovação. Cancelamento não gera notificação (não há evento próprio).
 - **SSH**: conexões são por Workspace; o _upsert_ não sobrescreve conexão de outro Workspace. A busca por id agora exige Workspace dono, papel DEVELOPER+ e, quando há projeto registrado, o mesmo Workspace do projeto.
 
+## Orquestrador e Workflow Builder
+
+- **Fluxo = grafo + coordenação, não um motor.** `flows.rs` guarda a definição (por Workspace, versionada, exportável como `cactos-flow` v1) e, ao executar, cria uma TAREFA do orquestrador por nó de trabalho somente quando o nó se torna alcançável. Retentativas, fallback, cancelamento, critérios por evidência, limites/políticas e notificações são os do orquestrador. O coordenador só resolve condição, aprovação, integração e resultado, e é idempotente (retoma após reiniciar o app). O contexto das etapas anteriores vai no texto da tarefa, marcado como dado não confiável.
+- **Fallback** (`orch_fallback.rs`): opcional (`autoFallback`), só para tarefa somente leitura, nunca para tarefa marcada como irreversível (a integração marca), máximo de 3 tentativas, nunca repete agente, respeita a política do Workspace e abre sessão nova (não retoma a do agente que falhou).
+- **Contexto do Workspace** (`workspace_context.rs`) reaproveita `orch_memory` com o escopo `workspace:<tenant>`.
+- **Revalidação**: escrita em organização vale com papel confirmado há até 1 h; operações sensíveis, até 5 min; o seletor reconfirma a cada 60 s e ao focar. Offline por mais tempo bloqueia escrita/ações sensíveis em organização (o Pessoal nunca depende disso).
+
 ## Evidência de teste
 
 Rust: `tenancy` (5), `profiles` (4), `notifications` (3), `router` (2), `secrets` (1). API: `tenancy.test.mjs` (11) + integração HTTP (SQLite e Postgres/PGlite). Vitest: `WorkspaceSwitcher.test.tsx` (3).
