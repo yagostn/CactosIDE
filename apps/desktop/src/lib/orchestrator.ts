@@ -53,7 +53,7 @@ export type MemoryKind = 'objective' | 'decision' | 'convention' | 'architecture
 export type MemoryEntry = { id: string; key: string; kind: MemoryKind; title: string; content: string; tags: string[]; taskId: string | null; author: string; version: number; pinned: boolean; createdAt: string };
 export type TeamMember = { agentId: string; role: string };
 export type Team = { id: string; name: string; description: string; members: TeamMember[] };
-export type OrchSettings = { maxConcurrent: number; maxPerAgent: number; autoDispatch: boolean; autoAssign: boolean };
+export type OrchSettings = { maxConcurrent: number; maxPerAgent: number; autoDispatch: boolean; autoAssign: boolean; autoFallback?: boolean };
 
 export type PlanTask = { key: string; title: string; description: string; dependsOn: string[]; files: string[]; criteria: { text: string; command: string | null }[]; priority: Priority; sandbox: Sandbox; roleHint: string | null };
 export type PlanDraft = { tasks: PlanTask[]; warnings: string[] };
@@ -175,6 +175,7 @@ export const EVENT_LABEL: Record<string, string> = {
   'context.sent': 'Contexto enviado', 'files.changed': 'Arquivos alterados', 'conflict.risk': 'Risco de conflito', 'conflict.detected': 'Conflito', 'worktree.created': 'Worktree criado', 'worktree.removed': 'Worktree removido',
   'checkpoint.skipped': 'Sem checkpoint', 'criterion.met': 'Critério atendido', 'criterion.failed': 'Critério falhou', 'criterion.reopened': 'Critério reaberto', 'message.sent': 'Mensagem', 'review.requested': 'Revisão pedida',
   'memory.saved': 'Memória salva', 'memory.archived': 'Memória arquivada', 'plan.requested': 'Planejamento pedido', 'plan.ready': 'Plano proposto', 'plan.invalid': 'Plano recusado', 'plan.accepted': 'Plano aceito', 'settings.changed': 'Opções alteradas',
+  'task.fallback': 'Fallback de agente', 'task.fallback_refused': 'Sem fallback', 'flow.started': 'Fluxo iniciado', 'flow.done': 'Fluxo concluído', 'flow.failed': 'Fluxo falhou', 'flow.cancelled': 'Fluxo cancelado', 'flow.approval': 'Aprovação do fluxo',
 };
 
 // ───────────── hook ─────────────

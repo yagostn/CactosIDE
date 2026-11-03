@@ -8,10 +8,11 @@ import { agentDisplayName } from '../../lib/agent-meta';
 import { isTauriRuntime } from '../../lib/runtime';
 import { askConfirm } from '../shared/dialogs';
 import { Button } from '../ui/Button';
+import { FlowBuilder } from './FlowBuilder';
 import { Badge, SegmentedControl, Switch } from '../ui/Controls';
 import { Input, Select, Textarea } from '../ui/Inputs';
 
-type Tab = 'plan' | 'agents' | 'teams' | 'options' | 'activity' | 'report';
+type Tab = 'plan' | 'flows' | 'agents' | 'teams' | 'options' | 'activity' | 'report';
 const when = (iso: string) => new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' });
 const usable = (agents: OrchAgent[]) => agents.filter((agent) => agent.installed && agent.orchestrable);
 
@@ -34,10 +35,11 @@ export function SupervisorPanel({ projectPath, unavailableReason = null }: Props
         <div className="orch-progress" role="progressbar" aria-label="Progresso geral" aria-valuemin={0} aria-valuemax={100} aria-valuenow={stats.percent}><span style={{ width: `${stats.percent}%` }} /></div>
         <span className="ag-muted orch-progress-text">{stats.done}/{stats.total} concluídas · {stats.running} em execução{stats.failed ? ` · ${stats.failed} com falha` : ''}</span>
       </div>
-      <SegmentedControl<Tab> label="Seção do supervisor" value={tab} onChange={setTab} wide options={[{ id: 'plan', label: 'Plano' }, { id: 'agents', label: 'Agentes' }, { id: 'teams', label: 'Equipes' }, { id: 'options', label: 'Opções' }, { id: 'activity', label: 'Atividade' }, { id: 'report', label: 'Relatório' }]} />
+      <SegmentedControl<Tab> label="Seção do supervisor" value={tab} onChange={setTab} wide options={[{ id: 'plan', label: 'Plano' }, { id: 'flows', label: 'Fluxos' }, { id: 'agents', label: 'Agentes' }, { id: 'teams', label: 'Equipes' }, { id: 'options', label: 'Opções' }, { id: 'activity', label: 'Atividade' }, { id: 'report', label: 'Relatório' }]} />
       {error && <p role="alert" className="cx-form-error">{error}</p>}
       {!snapshot && <p className="ag-muted"><Loader2 size={12} className="fr-spin" aria-hidden /> Carregando…</p>}
       {snapshot && tab === 'plan' && <PlanSection projectPath={projectPath} agents={agents} plans={snapshot.plans} teams={snapshot.teams} act={act} />}
+      {snapshot && tab === 'flows' && <FlowBuilder projectPath={projectPath} agents={agents} />}
       {snapshot && tab === 'agents' && <AgentsSection agents={agents} snapshot={snapshot} />}
       {snapshot && tab === 'teams' && <TeamsSection agents={agents} teams={snapshot.teams} act={act} />}
       {snapshot && tab === 'options' && <OptionsSection projectPath={projectPath} settings={snapshot.settings} act={act} />}
