@@ -10,12 +10,14 @@ mod media;
 mod notifications;
 mod orch_commands;
 mod orch_engine;
+mod orch_fallback;
 mod orch_model;
 mod orch_store;
 mod profiles;
 mod router;
 mod secrets;
 mod tenancy;
+mod workspace_context;
 mod workspace_tools;
 
 use std::{
@@ -14589,6 +14591,9 @@ pub fn run() {
             tenancy::tenancy_orphans,
             notifications::notification_prefs_get,
             profiles::profile_get,
+            workspace_context::workspace_memory_list,
+            workspace_context::workspace_memory_save,
+            workspace_context::workspace_memory_archive,
             secrets::workspace_secret_set,
             secrets::workspace_secret_exists,
             secrets::workspace_secret_delete,

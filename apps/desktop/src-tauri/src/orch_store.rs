@@ -962,6 +962,10 @@ pub struct OrchSettings {
     pub auto_dispatch: bool,
     /// Sugerir responsável para tarefas sem responsável (nunca executa sem o usuário iniciar, a menos que auto_dispatch esteja ligado).
     pub auto_assign: bool,
+    /// Se uma tarefa SOMENTE LEITURA falhar, tenta outro agente compatível (limite de tentativas; nunca em tarefa de escrita
+    /// nem marcada como irreversível). Padrão: desligado.
+    #[serde(default)]
+    pub auto_fallback: bool,
 }
 
 impl Default for OrchSettings {
@@ -971,6 +975,7 @@ impl Default for OrchSettings {
             max_per_agent: 2,
             auto_dispatch: false,
             auto_assign: false,
+            auto_fallback: false,
         }
     }
 }
@@ -1721,7 +1726,8 @@ pub(crate) mod tests {
                 max_concurrent: 4,
                 max_per_agent: 2,
                 auto_dispatch: false,
-                auto_assign: false
+                auto_assign: false,
+                auto_fallback: false
             }
         );
         let saved = set_settings(
@@ -1732,6 +1738,7 @@ pub(crate) mod tests {
                 max_per_agent: 0,
                 auto_dispatch: true,
                 auto_assign: true,
+                auto_fallback: false,
             },
         )
         .await

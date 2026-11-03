@@ -166,10 +166,6 @@ pub fn is_stale_after(synced_at: &str, max_age_secs: i64) -> bool {
         .unwrap_or(true)
 }
 
-pub fn is_stale(synced_at: &str) -> bool {
-    is_stale_after(synced_at, ROLE_CACHE_TTL_SECS)
-}
-
 /// Esquece os dados LOCAIS de um Workspace de organização do qual o usuário não faz mais parte: apaga só linhas do
 /// banco (projetos, conexões, execuções, perfis). Nunca toca em arquivos do disco nem em dados do Pessoal.
 pub async fn forget_workspace(db: &SqlitePool, tenant_id: &str) -> Result<u64, AppError> {

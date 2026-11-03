@@ -490,7 +490,7 @@ pub(crate) async fn start_task<R: AgentRunner>(
     }
 
     // Contexto: só o necessário (memória relevante + resultados das dependências + mensagens pendentes).
-    let memory = list_memory(db, &task.project_path).await?;
+    let memory = crate::workspace_context::memory_for_task(db, &task.project_path).await?;
     let (selected, omitted) = select_memory(
         &memory,
         &format!("{} {}", task.title, task.description),
@@ -825,6 +825,14 @@ pub(crate) async fn reconcile<R: AgentRunner>(
                 )
                 .await?;
                 report.failed += 1;
+                let failed = get_task(db, &task.id).await?;
+                let _ = crate::orch_fallback::try_fallback(
+                    db,
+                    runner,
+                    &failed,
+                    &failed.error.clone().unwrap_or_default(),
+                )
+                .await;
             }
         }
     }
@@ -899,7 +907,7 @@ pub(crate) async fn cancel_task<R: AgentRunner>(
             runner.cancel(&task.project_path, session).await?;
         }
     }
-    transition(
+    let cancelled = transition(
         db,
         task_id,
         "cancelled",
@@ -910,7 +918,25 @@ pub(crate) async fn cancel_task<R: AgentRunner>(
             ..Default::default()
         },
     )
-    .await
+    .await?;
+    // Propagação: quem dependia desta tarefa fica bloqueado agora (com o motivo), sem esperar o próximo ciclo.
+    for (id, reason) in dependency_block_changes(&list_tasks(db, &task.project_path).await?) {
+        if let Some(reason) = reason {
+            transition(
+                db,
+                &id,
+                "blocked",
+                "supervisor",
+                &reason,
+                RuntimeUpdate {
+                    blocked_reason: Some(Some(reason.clone())),
+                    ..Default::default()
+                },
+            )
+            .await?;
+        }
+    }
+    Ok(cancelled)
 }
 
 /// Envia uma mensagem a uma tarefa (entregue no próximo início/retomada dela) e deixa o registro no histórico.
@@ -1400,7 +1426,7 @@ pub(crate) async fn start_plan<R: AgentRunner>(
         )));
     }
     let plan = create_plan(db, project_path, goal, agent_id).await?;
-    let memory = list_memory(db, project_path).await?;
+    let memory = crate::workspace_context::memory_for_task(db, project_path).await?;
     let (selected, _) = select_memory(&memory, goal, &[], 2500);
     let summary = selected
         .iter()
@@ -2037,6 +2063,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn cancelar_propaga_bloqueio_imediato_aos_dependentes() {
+        let db = memory_db().await;
+        let d = repo("cancel-prop");
+        let p = d.display().to_string();
+        let runner = FakeRunner::new();
+        runner.behave("claude", Behavior::Hang);
+        let a = task(&db, &p, "A", "claude").await;
+        let b = create_task(
+            &db,
+            &p,
+            TaskInput {
+                assignee: Some("codex".into()),
+                depends_on: vec![a.id.clone()],
+                ..input("B depende de A")
+            },
+            "task",
+            None,
+            "user",
+        )
+        .await
+        .unwrap();
+        start_task(&db, &runner, &a.id, StartOptions::default(), "user")
+            .await
+            .unwrap();
+        cancel_task(&db, &runner, &a.id, "user").await.unwrap();
+        assert_eq!(status(&db, &a.id).await, "cancelled");
+        let blocked = get_task(&db, &b.id).await.unwrap();
+        assert_eq!(blocked.status, "blocked", "dependente bloqueado na hora");
+        assert!(blocked
+            .blocked_reason
+            .unwrap_or_default()
+            .contains("dependência"));
+        assert!(
+            runner.state.lock().unwrap().cancelled.len() == 1,
+            "a sessão em execução foi cancelada"
+        );
+        cleanup(&d);
+    }
+
+    #[tokio::test]
     async fn agente_dizer_que_terminou_nao_conclui_a_tarefa_so_evidencia_conclui() {
         let db = memory_db().await;
         let d = repo("evidencia");
@@ -2480,6 +2546,7 @@ mod tests {
                 max_per_agent: 1,
                 auto_dispatch: true,
                 auto_assign: false,
+                auto_fallback: false,
             },
         )
         .await
@@ -2515,6 +2582,7 @@ mod tests {
                 max_per_agent: 3,
                 auto_dispatch: false,
                 auto_assign: false,
+                auto_fallback: false,
             },
         )
         .await
@@ -2538,6 +2606,7 @@ mod tests {
                 max_per_agent: 3,
                 auto_dispatch: true,
                 auto_assign: false,
+                auto_fallback: false,
             },
         )
         .await
@@ -2574,6 +2643,7 @@ mod tests {
                 max_per_agent: 2,
                 auto_dispatch: true,
                 auto_assign: false,
+                auto_fallback: false,
             },
         )
         .await

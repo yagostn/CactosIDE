@@ -302,6 +302,7 @@ mod tests {
                 max_per_agent: 4,
                 auto_dispatch: false,
                 auto_assign: false,
+                auto_fallback: false,
             },
         )
         .await

@@ -19,7 +19,8 @@ pub fn install(app: &AppHandle) {
 }
 
 /// Tipos configuráveis e se vêm ligados por padrão.
-pub const KINDS: [(&str, bool); 4] = [
+pub const KINDS: [(&str, bool); 5] = [
+    ("run_cancelled", true),
     ("run_completed", true),
     ("agent_error", true),
     ("approval_needed", true),
@@ -33,6 +34,7 @@ pub fn kind_for_event(event_kind: &str) -> Option<&'static str> {
         "task.failed" | "task.start_failed" => Some("agent_error"),
         "task.review" => Some("approval_needed"),
         "conflict.detected" => Some("task_blocked"),
+        "task.cancelled" => Some("run_cancelled"),
         _ => None,
     }
 }
@@ -110,6 +112,7 @@ async fn deliver(
         ),
         ("agent_error", _) => ("Erro em um agente", "Uma tarefa falhou."),
         ("approval_needed", _) => ("Aprovação necessária", "Uma tarefa aguarda revisão."),
+        ("run_cancelled", _) => ("Execução cancelada", "Uma tarefa foi cancelada."),
         _ => ("Tarefa bloqueada", "Foi detectado um conflito."),
     };
     let project = std::path::Path::new(project_path)
@@ -192,6 +195,7 @@ mod tests {
         assert_eq!(kind_for_event("task.failed"), Some("agent_error"));
         assert_eq!(kind_for_event("task.review"), Some("approval_needed"));
         assert_eq!(kind_for_event("conflict.detected"), Some("task_blocked"));
+        assert_eq!(kind_for_event("task.cancelled"), Some("run_cancelled"));
         for internal in [
             "context.sent",
             "memory.saved",
