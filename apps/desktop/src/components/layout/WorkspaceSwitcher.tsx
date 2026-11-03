@@ -5,6 +5,7 @@ import { Menu, MenuItem, MenuSeparator } from '../shared/Menu';
 import { Modal } from '../shared/Modal';
 import { Button } from '../ui/Button';
 import {
+  acceptInvite,
   activeTenant,
   createOrganization,
   fetchRemoteWorkspaces,
@@ -25,6 +26,8 @@ export function WorkspaceSwitcher() {
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [orgName, setOrgName] = useState('');
+  const [joining, setJoining] = useState(false);
+  const [inviteToken, setInviteToken] = useState('');
   const signedIn = Boolean(user);
 
   const refresh = useCallback(async () => {
@@ -67,6 +70,18 @@ export function WorkspaceSwitcher() {
       await refresh();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Não foi possível criar a organização.');
+    }
+  };
+
+  const join = async (event: FormEvent) => {
+    event.preventDefault();
+    try {
+      await acceptInvite(inviteToken);
+      setJoining(false);
+      setInviteToken('');
+      await refresh();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Convite inválido ou expirado.');
     }
   };
 
@@ -118,6 +133,14 @@ export function WorkspaceSwitcher() {
                 >
                   Criar organização
                 </MenuItem>
+                <MenuItem
+                  onSelect={() => {
+                    close();
+                    setJoining(true);
+                  }}
+                >
+                  Entrar com convite
+                </MenuItem>
               </>
             )}
             {error && <small className="cx-menu-note">{error}</small>}
@@ -140,6 +163,25 @@ export function WorkspaceSwitcher() {
           {error && <p role="alert">{error}</p>}
           <Button type="submit" disabled={orgName.trim().length < 2}>
             Criar
+          </Button>
+        </form>
+      </Modal>
+      <Modal open={joining} onOpenChange={setJoining} title="Entrar com convite" width={420}>
+        <form onSubmit={(event) => void join(event)}>
+          <label htmlFor="invite-token" className="cx-label">
+            Código do convite
+          </label>
+          <input
+            id="invite-token"
+            className="cx-input"
+            value={inviteToken}
+            autoFocus
+            autoComplete="off"
+            onChange={(event) => setInviteToken(event.target.value)}
+          />
+          {error && <p role="alert">{error}</p>}
+          <Button type="submit" disabled={inviteToken.trim().length < 8}>
+            Entrar
           </Button>
         </form>
       </Modal>

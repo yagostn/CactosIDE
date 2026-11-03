@@ -2547,9 +2547,15 @@ test('organizações via HTTP: papéis aplicados no servidor e isolamento entre 
   const orgId = created.body.organization.id;
 
   const aliceSpaces = await call(alice, 'GET', '/api/workspaces');
-  assert.deepEqual(aliceSpaces.body.workspaces.map((w) => w.kind), ['personal', 'organization']);
+  assert.deepEqual(
+    aliceSpaces.body.workspaces.map((w) => w.kind),
+    ['personal', 'organization'],
+  );
   const eveSpaces = await call(eve, 'GET', '/api/workspaces');
-  assert.deepEqual(eveSpaces.body.workspaces.map((w) => w.kind), ['personal']);
+  assert.deepEqual(
+    eveSpaces.body.workspaces.map((w) => w.kind),
+    ['personal'],
+  );
 
   // Cenário 12: quem não é membro não lê, não convida, não se autopromove.
   for (const [method, path, body] of [
@@ -2568,17 +2574,49 @@ test('organizações via HTTP: papéis aplicados no servidor e isolamento entre 
     role: 'VIEWER',
   });
   assert.equal(invite.status, 201);
-  const accepted = await call(eve, 'POST', '/api/invites/accept', { token: invite.body.invite.token });
+  const accepted = await call(eve, 'POST', '/api/invites/accept', {
+    token: invite.body.invite.token,
+  });
   assert.equal(accepted.body.role, 'VIEWER');
   assert.equal((await call(eve, 'GET', `/api/orgs/${orgId}/members`)).status, 200);
   assert.equal((await call(eve, 'GET', `/api/orgs/${orgId}/audit`)).status, 403);
   assert.equal(
-    (await call(eve, 'POST', `/api/orgs/${orgId}/invites`, { email: 'x@example.test', role: 'VIEWER' })).status,
+    (
+      await call(eve, 'POST', `/api/orgs/${orgId}/invites`, {
+        email: 'x@example.test',
+        role: 'VIEWER',
+      })
+    ).status,
     403,
   );
   const members = (await call(alice, 'GET', `/api/orgs/${orgId}/members`)).body.members;
   const evesId = members.find((m) => m.email === 'eve-org@example.test').userId;
-  assert.equal((await call(eve, 'PATCH', `/api/orgs/${orgId}/members/${evesId}`, { role: 'OWNER' })).status, 403);
+  assert.equal(
+    (await call(eve, 'PATCH', `/api/orgs/${orgId}/members/${evesId}`, { role: 'OWNER' })).status,
+    403,
+  );
   const audit = await call(alice, 'GET', `/api/orgs/${orgId}/audit`);
   assert.ok(audit.body.entries.some((e) => e.action === 'member.joined'));
+
+  // Revogação e exclusão via HTTP.
+  const second = await call(alice, 'POST', `/api/orgs/${orgId}/invites`, {
+    email: 'outro@example.test',
+    role: 'VIEWER',
+  });
+  assert.equal(second.body.emailSent, false, 'sem provedor de e-mail o token volta ao convidante');
+  assert.equal(
+    (await call(alice, 'DELETE', `/api/orgs/${orgId}/invites/${second.body.invite.id}`)).status,
+    200,
+  );
+  const invites = await call(alice, 'GET', `/api/orgs/${orgId}/invites`);
+  assert.ok(invites.body.invites.every((i) => !('token' in i)));
+  assert.equal(
+    (await call(eve, 'DELETE', `/api/orgs/${orgId}`, { confirmName: 'Aja Sistemas' })).status,
+    403,
+  );
+  assert.equal(
+    (await call(alice, 'DELETE', `/api/orgs/${orgId}`, { confirmName: 'Aja Sistemas' })).status,
+    200,
+  );
+  assert.equal((await call(eve, 'GET', `/api/orgs/${orgId}/members`)).status, 404);
 });

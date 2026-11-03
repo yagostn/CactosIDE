@@ -10,7 +10,11 @@ import {
   createTeam,
   ensureTenancySchema,
   getMembership,
+  deleteOrganization,
   inviteMember,
+  listInvites,
+  renameOrganization,
+  revokeInvite,
   listAudit,
   listMembers,
   listTeams,
@@ -168,4 +172,43 @@ test('auditoria registra as ações administrativas em ordem', async () => {
   ]);
   // o token do convite nunca vai para a auditoria
   assert.ok(!JSON.stringify(await listAudit(db, 'u-alice', org.id)).includes(inv.token));
+});
+
+test('convites: listar sem expor token, revogar impede o aceite e não revoga convite aceito', async () => {
+  const { db, user } = await setup();
+  const org = await createOrganization(db, 'u-alice', 'Org');
+  const pending = await inviteMember(db, 'u-alice', org.id, 'bob@x.com', 'DEVELOPER');
+  const listed = await listInvites(db, 'u-alice', org.id);
+  assert.equal(listed[0].status, 'pending');
+  assert.ok(!JSON.stringify(listed).includes(pending.token));
+  await rejects(listInvites(db, 'u-eve', org.id), 404, 'not_found');
+  await revokeInvite(db, 'u-alice', org.id, pending.id);
+  await rejects(acceptInvite(db, user('u-bob'), pending.token), 404, 'invite_invalid');
+  await rejects(revokeInvite(db, 'u-alice', org.id, pending.id), 404, 'not_found');
+  assert.equal((await listInvites(db, 'u-alice', org.id))[0].status, 'revoked');
+
+  const accepted = await inviteMember(db, 'u-alice', org.id, 'bob@x.com', 'VIEWER');
+  await acceptInvite(db, user('u-bob'), accepted.token);
+  await rejects(revokeInvite(db, 'u-alice', org.id, accepted.id), 404, 'not_found');
+  // convite de outra organização não pode ser revogado por esta
+  const other = await createOrganization(db, 'u-carol', 'Outra');
+  const foreign = await inviteMember(db, 'u-carol', other.id, 'eve@x.com', 'VIEWER');
+  await rejects(revokeInvite(db, 'u-alice', org.id, foreign.id), 404, 'not_found');
+});
+
+test('organização: renomear (ADMIN) e excluir (só OWNER, com confirmação pelo nome)', async () => {
+  const { db, user } = await setup();
+  const org = await createOrganization(db, 'u-alice', 'Org Velha');
+  const inv = await inviteMember(db, 'u-alice', org.id, 'bob@x.com', 'ADMIN');
+  await acceptInvite(db, user('u-bob'), inv.token);
+  assert.equal((await renameOrganization(db, 'u-bob', org.id, 'Org Nova')).name, 'Org Nova');
+  await rejects(renameOrganization(db, 'u-eve', org.id, 'Hack'), 404, 'not_found');
+  await rejects(deleteOrganization(db, 'u-bob', org.id, 'Org Nova'), 403, 'forbidden');
+  await rejects(deleteOrganization(db, 'u-alice', org.id, 'errado'), 400, 'confirmation_mismatch');
+  await deleteOrganization(db, 'u-alice', org.id, 'Org Nova');
+  assert.deepEqual(
+    (await listWorkspaces(db, 'u-alice')).map((w) => w.kind),
+    ['personal'],
+  );
+  assert.equal(await getMembership(db, 'u-bob', org.id), null);
 });

@@ -57,3 +57,17 @@ export async function createOrganization(name: string): Promise<void> {
     throw new Error(body.message ?? 'Não foi possível criar a organização.');
   }
 }
+
+/** Aceita um convite recebido por e-mail (ou repassado pelo administrador). */
+export async function acceptInvite(token: string): Promise<void> {
+  const response = await fetch(`${cactosApiUrl}/api/invites/accept`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'content-type': 'application/json', ...cactosSessionHeaders() },
+    body: JSON.stringify({ token: token.trim() }),
+  });
+  if (!response.ok) {
+    const body = (await response.json().catch(() => ({}))) as { message?: string };
+    throw new Error(body.message ?? 'Convite inválido ou expirado.');
+  }
+}

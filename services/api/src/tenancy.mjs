@@ -350,6 +350,72 @@ export async function removeMember(db, userId, organizationId, targetUserId) {
   });
 }
 
+export async function listInvites(db, userId, organizationId) {
+  await requireRole(db, userId, organizationId, 'ADMIN');
+  const rows = await db
+    .prepare(
+      'SELECT id, email, role, created_at, expires_at, accepted_at, revoked_at FROM organization_invites WHERE organization_id = ? ORDER BY created_at DESC LIMIT 200',
+    )
+    .all(organizationId);
+  const now = iso();
+  return rows.map((r) => ({
+    id: r.id,
+    email: r.email,
+    role: r.role,
+    createdAt: r.created_at,
+    expiresAt: r.expires_at,
+    status: r.accepted_at
+      ? 'accepted'
+      : r.revoked_at
+        ? 'revoked'
+        : r.expires_at <= now
+          ? 'expired'
+          : 'pending',
+  }));
+}
+
+/** Revoga um convite pendente (ADMIN+). Convite já aceito não pode ser revogado: remova o membro. */
+export async function revokeInvite(db, userId, organizationId, inviteId) {
+  await requireRole(db, userId, organizationId, 'ADMIN');
+  const result = await db
+    .prepare(
+      'UPDATE organization_invites SET revoked_at = ? WHERE id = ? AND organization_id = ? AND accepted_at IS NULL AND revoked_at IS NULL',
+    )
+    .run(iso(), inviteId, organizationId);
+  if (!result.changes) throw new TenancyError(404, 'not_found', 'Convite pendente não encontrado.');
+  await audit(db, organizationId, userId, 'invite.revoked', inviteId);
+  return { revoked: true };
+}
+
+export async function renameOrganization(db, userId, organizationId, name) {
+  await requireRole(db, userId, organizationId, 'ADMIN');
+  const clean = String(name ?? '').trim();
+  if (clean.length < 2 || clean.length > 80)
+    throw new TenancyError(400, 'invalid_name', 'Nome deve ter de 2 a 80 caracteres.');
+  await db.prepare('UPDATE organizations SET name = ? WHERE id = ?').run(clean, organizationId);
+  await audit(db, organizationId, userId, 'organization.renamed', organizationId, { name: clean });
+  return { id: organizationId, name: clean };
+}
+
+/** Exclusão irreversível: só OWNER e com o nome digitado de volta como confirmação. */
+export async function deleteOrganization(db, userId, organizationId, confirmName) {
+  await requireRole(db, userId, organizationId, 'OWNER');
+  const org = await db.prepare('SELECT name FROM organizations WHERE id = ?').get(organizationId);
+  if (!org || String(confirmName ?? '').trim() !== org.name)
+    throw new TenancyError(
+      400,
+      'confirmation_mismatch',
+      'Digite o nome da organização para confirmar.',
+    );
+  await db.transaction(async (tx) => {
+    await lockOrganization(tx, organizationId);
+    // A auditoria da organização some junto (ON DELETE CASCADE); o evento fica no log do servidor.
+    await tx.prepare('DELETE FROM organizations WHERE id = ?').run(organizationId);
+  });
+  console.warn('[cactos-api] organização excluída', organizationId, 'por', userId);
+  return { deleted: true };
+}
+
 export async function createTeam(db, userId, organizationId, name) {
   await requireRole(db, userId, organizationId, 'ADMIN');
   const clean = String(name ?? '').trim();
@@ -446,6 +512,17 @@ export async function handleTenancyRoute(ctx) {
       send(response, 200, await acceptInvite(db, auth.user, body.token));
       return true;
     }
+    const orgOnly = path.match(/^\/api\/orgs\/([\w-]+)$/);
+    if (orgOnly && method === 'PATCH') {
+      const body = await readBody(request);
+      send(response, 200, await renameOrganization(db, userId, orgOnly[1], body.name));
+      return true;
+    }
+    if (orgOnly && method === 'DELETE') {
+      const body = await readBody(request);
+      send(response, 200, await deleteOrganization(db, userId, orgOnly[1], body.confirmName));
+      return true;
+    }
     const match = path.match(
       /^\/api\/orgs\/([\w-]+)\/(members|invites|teams|audit)(?:\/([\w-]+)(?:\/(members))?)?$/,
     );
@@ -461,9 +538,29 @@ export async function handleTenancyRoute(ctx) {
       send(response, 200, await changeRole(db, userId, orgId, sub, body.role));
     } else if (resource === 'members' && sub && method === 'DELETE')
       send(response, 200, await removeMember(db, userId, orgId, sub));
+    else if (resource === 'invites' && !sub && method === 'GET')
+      send(response, 200, { invites: await listInvites(db, userId, orgId) });
+    else if (resource === 'invites' && sub && method === 'DELETE')
+      send(response, 200, await revokeInvite(db, userId, orgId, sub));
     else if (resource === 'invites' && !sub && method === 'POST') {
       const body = await readBody(request);
-      send(response, 201, { invite: await inviteMember(db, userId, orgId, body.email, body.role) });
+      const invite = await inviteMember(db, userId, orgId, body.email, body.role);
+      // Com e-mail entregue, o token não volta na resposta; sem provedor, o convidante o repassa manualmente.
+      let emailSent = false;
+      if (ctx.sendInviteEmail) {
+        try {
+          emailSent = await ctx.sendInviteEmail({
+            to: invite.email,
+            token: invite.token,
+            role: invite.role,
+            inviter: auth.user.name,
+          });
+        } catch (error) {
+          console.error('[cactos-api] falha ao enviar convite:', error?.message ?? error);
+        }
+      }
+      const { token: _token, ...publicInvite } = invite;
+      send(response, 201, { invite: emailSent ? publicInvite : invite, emailSent });
     } else if (resource === 'teams' && !sub && method === 'GET')
       send(response, 200, { teams: await listTeams(db, userId, orgId) });
     else if (resource === 'teams' && !sub && method === 'POST') {

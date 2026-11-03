@@ -2278,6 +2278,14 @@ async function sendVerificationEmail(user, token) {
   });
 }
 
+async function sendInviteEmail({ to, token, role, inviter }) {
+  return await deliverEmail({
+    to,
+    subject: 'Convite para uma organização na Cactos IDE',
+    text: `${inviter} convidou você para uma organização na Cactos IDE com o papel ${role}.\n\nNo app, abra o seletor de Workspace > "Entrar com convite" e cole este código (válido por 7 dias, uso único):\n\n${token}`,
+  });
+}
+
 async function sendPasswordResetEmail(user, token) {
   return await deliverEmail({
     to: user.email,
@@ -2522,7 +2530,19 @@ async function handle(request, response) {
     return send(response, 200, { termsVersion, privacyVersion });
 
   try {
-    if (await handleTenancyRoute({ request, response, path, db, send, readBody, requireAuth })) return;
+    if (
+      await handleTenancyRoute({
+        request,
+        response,
+        path,
+        db,
+        send,
+        readBody,
+        requireAuth,
+        sendInviteEmail: emailDelivery.configured ? sendInviteEmail : null,
+      })
+    )
+      return;
 
     if (request.method === 'POST' && path === '/api/auth/register') {
       const body = await readBody(request);
