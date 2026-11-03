@@ -1449,7 +1449,7 @@ mod tests {
                 && check_task.description.contains("feito"),
             "contexto da etapa anterior chega à próxima tarefa"
         );
-        assert_eq!(plan_task.assignee.is_some(), true);
+        assert!(plan_task.assignee.is_some());
         assert!(
             check_task
                 .criteria
