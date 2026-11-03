@@ -30,9 +30,30 @@ Implementado em `services/api/src/tenancy.mjs`; roteado em `server.mjs` por `han
 `POST /api/orgs/:id/invites`, `POST /api/invites/accept`, `GET|POST /api/orgs/:id/teams`,
 `POST /api/orgs/:id/teams/:teamId/members`, `GET /api/orgs/:id/audit`.
 
+## Desktop (Tauri)
+
+- **Dados**: migration `0023_tenants` cria `tenants` (Pessoal + organizações em cache) e `tenancy_state` (Workspace ativo, persistido), e adiciona `tenant_id` a `projects`, `ssh_connections` e `orch_teams` com `DEFAULT 'personal'` (backfill sem reescrever linhas). `0024` guarda preferências de notificação e `0025` perfis/política.
+- **Módulos Rust** (fora do `lib.rs`): `tenancy.rs`, `profiles.rs`, `router.rs`, `secrets.rs`, `notifications.rs`.
+- **Troca de Workspace** só muda o que é listado (`list_projects`, `list_ssh_connections`); terminais, processos e agentes seguem rodando. A UI recarrega a lista de projetos e fecha as abas dos projetos do outro Workspace (as sessões continuam no backend).
+- **Sem login** só existe o Pessoal e nenhuma chamada de rede é feita; sem acesso a uma organização, o ativo volta ao Pessoal e os dados dela ficam ocultos (não apagados).
+- **Autorização nos executores** (`tenancy::require_project_access`): usa o Workspace **do projeto**, não o ativo. `start_agent_runtime` exige DEVELOPER+ e os comandos `orch_*` de escrita exigem DEVELOPER (configurações: ADMIN); leitura exige acesso disponível. O papel local é cache do que a API informou; a API segue como autoridade e é reconsultada a cada sincronização.
+- **Políticas** (`profiles.rs`): a política da organização (`PUT /api/orgs/:id/policy`, ADMIN) é um **piso**; o perfil local só restringe mais (interseção de agentes, menor concorrência, união de diretórios restritos, aprovação sensível ligada se qualquer lado exigir). Aplicada no início de agentes e como teto em `get_settings`.
+- **Credenciais**: `secrets.rs` guarda segredos no keyring com um _service_ por Workspace (`<bundle>.cactos-ws.<tenant>`); o valor nunca volta ao WebView. Ainda não há adaptador de provedor que consuma esses segredos (a função `read` existe, sem uso) e o token de sessão Cactos segue sendo por usuário.
+- **Smart Router**: `router.rs` reordena sugestões com taxa de sucesso e tempo médio reais das tarefas do mesmo Workspace (mínimo 3 execuções) e remove agentes proibidos pela política. Não há retentativa automática com outro agente.
+- **Notificações**: `notifications.rs` + `tauri-plugin-notification`, ligadas a `orch_events`: execução concluída (só quando não resta tarefa ativa), erro de agente, aprovação necessária e tarefa bloqueada por conflito. Preferência por Workspace e tipo (comandos `notification_prefs_get/set`, sem tela ainda). Não notifica com a janela em foco, exceto aprovação. Cancelamento não gera notificação (não há evento próprio).
+- **SSH**: conexões são por Workspace; o _upsert_ não sobrescreve conexão de outro Workspace. A busca por id (usada ao abrir projeto remoto) não é filtrada por Workspace.
+
+## Evidência de teste
+
+Rust: `tenancy` (5), `profiles` (4), `notifications` (3), `router` (2), `secrets` (1). API: `tenancy.test.mjs` (11) + integração HTTP (SQLite e Postgres/PGlite). Vitest: `WorkspaceSwitcher.test.tsx` (3).
+
+## RLS no Postgres — avaliado, não ativado
+
+O papel de conexão do Heroku é dono das tabelas; RLS só o alcançaria com `FORCE ROW LEVEL SECURITY` e com `SET LOCAL app.user_id` em toda requisição, dentro de transação (o pool atual executa consultas soltas). Ativar sem isso bloquearia leituras legítimas ou seria ignorado. O PGlite dos testes roda como superusuário (RLS não se aplica), então a política não seria verificável pela suíte atual. Fica como trabalho futuro; a defesa em profundidade atual são as checagens por papel em cada função de `tenancy.mjs`.
+
 ## Limitações conhecidas
 
 - RLS do Postgres **não** está ativo; o isolamento depende dos handlers. Habilitar exige `SET app.user_id` por requisição.
-- O desktop ainda não consome estas rotas (sem switcher, sem `tenant_id` local).
-- Sem recurso de excluir organização nem revogar convite via HTTP (a coluna `revoked_at` existe).
-- Envio de e-mail de convite não implementado.
+- E-mail de convite só sai se `CACTOS_RESEND_API_KEY`+`CACTOS_EMAIL_FROM` (ou webhook) estiverem configurados; sem provedor o token volta ao convidante. O envio real não foi exercitado contra um provedor.
+- Excluir organização apaga membros, equipes, convites, política e auditoria da organização (cascata) e é irreversível; exige OWNER e o nome digitado.
+- Dados locais (projetos, SSH, execuções) de uma organização excluída ou da qual o usuário saiu ficam ocultos no disco, sem limpeza automática.
