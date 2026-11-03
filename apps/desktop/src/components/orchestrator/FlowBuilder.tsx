@@ -4,6 +4,7 @@ import {
   Handle,
   Position,
   ReactFlow,
+  ReactFlowProvider,
   type Connection,
   type EdgeChange,
   type NodeChange,
@@ -197,26 +198,29 @@ function Graph({
   };
 
   return (
-    <div className="fb-graph" style={{ height }} aria-label="Grafo do fluxo">
-      <ReactFlow
-        nodes={rfNodes}
-        edges={rfEdges}
-        nodeTypes={nodeTypes}
-        fitView
-        proOptions={{ hideAttribution: true }}
-        nodesDraggable={editable}
-        nodesConnectable={editable}
-        elementsSelectable
-        onNodesChange={onNodesChange}
-        onEdgesChange={onEdgesChange}
-        onConnect={onConnect}
-        onPaneClick={() => onSelect(null)}
-        deleteKeyCode={editable ? ['Backspace', 'Delete'] : null}
-        minZoom={0.3}
-      >
-        <Background gap={20} />
-      </ReactFlow>
-    </div>
+    // Provider PRÓPRIO: o Supervisor vive dentro do Canvas (outro React Flow); sem isto o grafo do fluxo sobrescreveria os nós do Canvas.
+    <ReactFlowProvider>
+      <div className="fb-graph" style={{ height }} aria-label="Grafo do fluxo">
+        <ReactFlow
+          nodes={rfNodes}
+          edges={rfEdges}
+          nodeTypes={nodeTypes}
+          fitView
+          proOptions={{ hideAttribution: true }}
+          nodesDraggable={editable}
+          nodesConnectable={editable}
+          elementsSelectable
+          onNodesChange={onNodesChange}
+          onEdgesChange={onEdgesChange}
+          onConnect={onConnect}
+          onPaneClick={() => onSelect(null)}
+          deleteKeyCode={editable ? ['Backspace', 'Delete'] : null}
+          minZoom={0.3}
+        >
+          <Background gap={20} />
+        </ReactFlow>
+      </div>
+    </ReactFlowProvider>
   );
 }
 

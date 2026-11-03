@@ -115,6 +115,10 @@ mod bridge {
             );
             return Ok(());
         };
+        // A webview oculta/ocluída reporta visibilityState=hidden e o Canvas descarrega os nós: traz a janela de QA à frente.
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
         let script = format!(
             "(async()=>{{const __id={id:?};const __rep=(ok,v)=>window.__TAURI_INTERNALS__.invoke('qa_report',{{id:__id,ok,value:v}});try{{const __r=await (async()=>{{{code}\n}})();await __rep(true,JSON.stringify(__r===undefined?null:__r))}}catch(e){{await __rep(false,String((e&&e.stack)||e))}}}})()"
         );
