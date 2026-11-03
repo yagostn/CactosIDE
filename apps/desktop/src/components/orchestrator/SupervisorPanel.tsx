@@ -9,6 +9,7 @@ import { isTauriRuntime } from '../../lib/runtime';
 import { askConfirm } from '../shared/dialogs';
 import { Button } from '../ui/Button';
 import { FlowBuilder } from './FlowBuilder';
+import { WorkspaceSettings } from './WorkspaceSettings';
 import { NOTIFICATION_LABELS, notifications, type NotificationPref } from '../../lib/tenancy';
 import { useTenancyStore } from '../../stores/tenancy-store';
 import { Badge, SegmentedControl, Switch } from '../ui/Controls';
@@ -44,7 +45,7 @@ export function SupervisorPanel({ projectPath, unavailableReason = null }: Props
       {snapshot && tab === 'flows' && <FlowBuilder projectPath={projectPath} agents={agents} />}
       {snapshot && tab === 'agents' && <AgentsSection agents={agents} snapshot={snapshot} />}
       {snapshot && tab === 'teams' && <TeamsSection agents={agents} teams={snapshot.teams} act={act} />}
-      {snapshot && tab === 'options' && <OptionsSection projectPath={projectPath} settings={snapshot.settings} act={act} />}
+      {snapshot && tab === 'options' && <OptionsSection projectPath={projectPath} settings={snapshot.settings} act={act} agents={agents} />}
       {snapshot && tab === 'activity' && (
         <ol className="orch-events" aria-label="Atividade do projeto">
           {snapshot.events.map((event) => <li key={event.id}><time className="ag-muted">{when(event.createdAt)}</time> <Badge>{EVENT_LABEL[event.kind] ?? event.kind}</Badge> <span>{event.message}</span> <span className="ag-muted">· {event.actor}</span></li>)}
@@ -228,7 +229,7 @@ function TeamsSection({ agents, teams, act }: { agents: OrchAgent[]; teams: Team
 
 // ───────────── opções ─────────────
 
-function OptionsSection({ projectPath, settings, act }: { projectPath: string; settings: OrchSettings; act: Act }) {
+function OptionsSection({ projectPath, settings, act, agents }: { projectPath: string; settings: OrchSettings; act: Act; agents: OrchAgent[] }) {
   const [value, setValue] = useState(settings);
   useEffect(() => setValue(settings), [settings]);
   const save = (next: OrchSettings) => { setValue(next); void act(() => orch.setSettings(projectPath, next)); };
@@ -237,7 +238,9 @@ function OptionsSection({ projectPath, settings, act }: { projectPath: string; s
       <label>Sessões simultâneas no projeto<Input type="number" min={1} max={16} aria-label="Sessões simultâneas" value={value.maxConcurrent} onChange={(event) => setValue({ ...value, maxConcurrent: Number(event.target.value) || 1 })} onBlur={() => save(value)} /></label>
       <label>Sessões simultâneas por agente<Input type="number" min={1} max={8} aria-label="Sessões por agente" value={value.maxPerAgent} onChange={(event) => setValue({ ...value, maxPerAgent: Number(event.target.value) || 1 })} onBlur={() => save(value)} /></label>
       <label className="ck-switch"><Switch checked={value.autoDispatch} onChange={(autoDispatch) => save({ ...value, autoDispatch })} label="Despacho automático" /> <span>Iniciar sozinho as tarefas planejadas com dependências atendidas (respeita limites, aprovações e conflitos)</span></label>
+      <label className="ck-switch"><Switch checked={Boolean(value.autoFallback)} onChange={(autoFallback) => save({ ...value, autoFallback })} label="Fallback automático entre agentes" /> <span>Se uma tarefa SOMENTE LEITURA falhar, tentar outro agente compatível e permitido pela política (até 3 tentativas, nunca repete um agente). Tarefas de escrita ou marcadas como irreversíveis nunca são repetidas sozinhas.</span></label>
       <NotificationPrefs />
+      <WorkspaceSettings agents={agents} />
       <p className="ag-muted">Os limites protegem a máquina e as cotas dos provedores; não existe teto fixo de três agentes. Agentes diferentes (ou várias sessões do mesmo) rodam em paralelo até esses limites.</p>
     </div>
   );
