@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { clearAgentAuthCache } from '../lib/agent-auth';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentAdapterInfo, AgentSessionRecord, Project } from '@cactos-ide/shared-types';
@@ -67,6 +68,13 @@ describe('ChatWorkspace (sem backend)', () => {
     clearAgentAuthCache();
     mocks.runtime.isTauriRuntime = false;
     localStorage.clear();
+  });
+
+  it('preserva a conversa restaurada da aba mesmo com o remount duplo do StrictMode', () => {
+    const onSessionChange = vi.fn();
+    render(<StrictMode><TooltipProvider><ChatWorkspace project={project} workspace={null} initialSessionId="sessao-1" onSessionChange={onSessionChange} /></TooltipProvider></StrictMode>);
+    expect(onSessionChange).toHaveBeenCalledWith('sessao-1');
+    expect(onSessionChange).not.toHaveBeenCalledWith(null);
   });
 
   it('estado vazio mostra a logo Cactos e o texto curto, sem threads, chips de agente ou controles de permissão', () => {

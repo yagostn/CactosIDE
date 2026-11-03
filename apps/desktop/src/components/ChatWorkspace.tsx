@@ -139,13 +139,13 @@ export function ChatWorkspace({ project, workspace, initialProvider, initialProm
   useEffect(() => {
     void refresh();
   }, [refresh]);
-  const firstProjectEffect = useRef(true);
+  const projectKey = `${project?.id ?? ''}|${initialProvider ?? ''}`;
+  const lastProjectKey = useRef(projectKey);
   useEffect(() => {
-    // No primeiro render a conversa restaurada da aba deve ser preservada.
-    if (firstProjectEffect.current) {
-      firstProjectEffect.current = false;
-      return;
-    }
+    // Só reseta quando o projeto/agente realmente mudou: a conversa restaurada da aba deve ser preservada
+    // (inclusive no remount duplo do StrictMode em desenvolvimento).
+    if (lastProjectKey.current === projectKey) return;
+    lastProjectKey.current = projectKey;
     setSelectedSessionId(null);
     setLinesBySession({});
     setPendingWriteApproval(null);
