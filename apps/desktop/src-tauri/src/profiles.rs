@@ -35,7 +35,10 @@ pub fn effective(org: Option<&Profile>, local: &Profile) -> Profile {
     let Some(org) = org else {
         return local.clone();
     };
-    let allowed_agents = match (org.allowed_agents.is_empty(), local.allowed_agents.is_empty()) {
+    let allowed_agents = match (
+        org.allowed_agents.is_empty(),
+        local.allowed_agents.is_empty(),
+    ) {
         (true, _) => local.allowed_agents.clone(),
         (false, true) => org.allowed_agents.clone(),
         (false, false) => local
@@ -86,17 +89,29 @@ impl Profile {
 
 async fn load(db: &SqlitePool, table: &str, tenant_id: &str) -> Result<Option<Profile>, AppError> {
     let sql = format!("SELECT data FROM {table} WHERE tenant_id = ?");
-    let data: Option<String> = sqlx::query_scalar(&sql).bind(tenant_id).fetch_optional(db).await?;
+    let data: Option<String> = sqlx::query_scalar(&sql)
+        .bind(tenant_id)
+        .fetch_optional(db)
+        .await?;
     Ok(data.and_then(|d| serde_json::from_str(&d).ok()))
 }
 
 /// Perfil efetivo do Workspace dono do projeto (não do ativo): processos de uma organização seguem as regras dela.
-pub async fn effective_for_project(db: &SqlitePool, project_path: &str) -> Result<Profile, AppError> {
+pub async fn effective_for_project(
+    db: &SqlitePool,
+    project_path: &str,
+) -> Result<Profile, AppError> {
     let tenant = tenancy::project_tenant(db, project_path).await?;
-    let local = load(db, "orchestration_profiles", &tenant.id).await?.unwrap_or_default();
+    let local = load(db, "orchestration_profiles", &tenant.id)
+        .await?
+        .unwrap_or_default();
     let org = if tenant.kind == "organization" {
         // Organização sem política em cache => padrão seguro (aprovação para ações sensíveis ligada).
-        Some(load(db, "org_policies", &tenant.id).await?.unwrap_or_default())
+        Some(
+            load(db, "org_policies", &tenant.id)
+                .await?
+                .unwrap_or_default(),
+        )
     } else {
         None
     };
@@ -128,7 +143,11 @@ pub(crate) async fn profile_get(
     tenant_id: String,
     state: tauri::State<'_, crate::AppState>,
 ) -> Result<Profile, AppError> {
-    Ok(load(&crate::pool(&state)?, "orchestration_profiles", &tenant_id).await?.unwrap_or_default())
+    Ok(
+        load(&crate::pool(&state)?, "orchestration_profiles", &tenant_id)
+            .await?
+            .unwrap_or_default(),
+    )
 }
 
 /// Salva o perfil local. Em organizações exige ADMIN; o piso da organização continua valendo (ver `effective`).
@@ -146,7 +165,9 @@ pub(crate) async fn profile_set(
         .ok_or_else(|| AppError::Permission("Workspace indisponível".into()))?;
     let need = if tenant.kind == "organization" { 2 } else { 1 };
     if tenancy::role_rank(&tenant.role).unwrap_or(0) < need {
-        return Err(AppError::Permission("papel sem permissão para alterar o perfil".into()));
+        return Err(AppError::Permission(
+            "papel sem permissão para alterar o perfil".into(),
+        ));
     }
     let profile = Profile {
         max_concurrency: profile.max_concurrency.map(|n| n.clamp(1, 16)),
@@ -166,8 +187,11 @@ pub(crate) async fn org_policy_cache(
 ) -> Result<(), AppError> {
     let db = crate::pool(&state)?;
     let tenant_id = format!("org:{remote_org_id}");
-    let known = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM tenants WHERE id = ? AND available = 1")
-        .bind(&tenant_id).fetch_one(&db).await?;
+    let known =
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM tenants WHERE id = ? AND available = 1")
+            .bind(&tenant_id)
+            .fetch_one(&db)
+            .await?;
     if known == 0 {
         return Err(AppError::Permission("Workspace indisponível".into()));
     }
@@ -218,13 +242,17 @@ mod tests {
 
     #[test]
     fn organizacao_sem_restricao_deixa_o_perfil_local_valer() {
-        let eff = effective(Some(&Profile::default()), &p(&["claude"], Some(3), &[], false));
+        let eff = effective(
+            Some(&Profile::default()),
+            &p(&["claude"], Some(3), &[], false),
+        );
         assert_eq!(eff.allowed_agents, vec!["claude"]);
         assert_eq!(eff.max_concurrency, Some(3));
     }
 
     #[tokio::test]
-    async fn executores_aplicam_a_politica_do_workspace_do_projeto_inclusive_o_teto_de_concorrencia() {
+    async fn executores_aplicam_a_politica_do_workspace_do_projeto_inclusive_o_teto_de_concorrencia(
+    ) {
         use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
         let db = SqlitePoolOptions::new()
             .max_connections(1)
@@ -234,7 +262,12 @@ mod tests {
         sqlx::migrate!().run(&db).await.unwrap();
         tenancy::sync(
             &db,
-            &[tenancy::RemoteWorkspace { id: "a".into(), kind: "organization".into(), name: "A".into(), role: "DEVELOPER".into() }],
+            &[tenancy::RemoteWorkspace {
+                id: "a".into(),
+                kind: "organization".into(),
+                name: "A".into(),
+                role: "DEVELOPER".into(),
+            }],
         )
         .await
         .unwrap();
@@ -244,22 +277,38 @@ mod tests {
         }
         let policy = p(&["claude"], Some(2), &[], true);
         sqlx::query("INSERT INTO org_policies VALUES ('org:a', ?, 'x')")
-            .bind(serde_json::to_string(&policy).unwrap()).execute(&db).await.unwrap();
+            .bind(serde_json::to_string(&policy).unwrap())
+            .execute(&db)
+            .await
+            .unwrap();
 
-        assert!(require_agent_allowed(&db, "/org/app", "claude").await.is_ok());
-        assert!(require_agent_allowed(&db, "/org/app", "gemini").await.is_err());
+        assert!(require_agent_allowed(&db, "/org/app", "claude")
+            .await
+            .is_ok());
+        assert!(require_agent_allowed(&db, "/org/app", "gemini")
+            .await
+            .is_err());
         // O Pessoal não herda a política da organização.
-        assert!(require_agent_allowed(&db, "/pessoal/app", "gemini").await.is_ok());
+        assert!(require_agent_allowed(&db, "/pessoal/app", "gemini")
+            .await
+            .is_ok());
 
         // Projeto da organização pede 8 simultâneas; o teto da política corta para 2.
         crate::orch_store::set_settings(
             &db,
             "/org/app",
-            crate::orch_store::OrchSettings { max_concurrent: 8, max_per_agent: 4, auto_dispatch: false, auto_assign: false },
+            crate::orch_store::OrchSettings {
+                max_concurrent: 8,
+                max_per_agent: 4,
+                auto_dispatch: false,
+                auto_assign: false,
+            },
         )
         .await
         .unwrap();
-        let got = crate::orch_store::get_settings(&db, "/org/app").await.unwrap();
+        let got = crate::orch_store::get_settings(&db, "/org/app")
+            .await
+            .unwrap();
         assert_eq!((got.max_concurrent, got.max_per_agent), (2, 2));
     }
 }

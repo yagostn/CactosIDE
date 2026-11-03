@@ -587,7 +587,12 @@ pub(crate) async fn add_event(
     sqlx::query("INSERT INTO orch_events (id, project_path, task_id, kind, actor, message, data, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
         .bind(new_id("evt")).bind(project_path).bind(task_id).bind(kind).bind(actor).bind(message.chars().take(2000).collect::<String>()).bind(data.to_string()).bind(now())
         .execute(db).await?;
-    crate::notifications::dispatch(db.clone(), project_path.to_string(), kind.to_string(), message.to_string());
+    crate::notifications::dispatch(
+        db.clone(),
+        project_path.to_string(),
+        kind.to_string(),
+        message.to_string(),
+    );
     Ok(())
 }
 

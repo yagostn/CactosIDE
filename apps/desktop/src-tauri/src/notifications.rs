@@ -38,7 +38,11 @@ pub fn kind_for_event(event_kind: &str) -> Option<&'static str> {
 }
 
 fn default_enabled(kind: &str) -> bool {
-    KINDS.iter().find(|(name, _)| *name == kind).map(|(_, on)| *on).unwrap_or(false)
+    KINDS
+        .iter()
+        .find(|(name, _)| *name == kind)
+        .map(|(_, on)| *on)
+        .unwrap_or(false)
 }
 
 pub async fn is_enabled(db: &SqlitePool, tenant_id: &str, kind: &str) -> Result<bool, AppError> {
@@ -49,7 +53,9 @@ pub async fn is_enabled(db: &SqlitePool, tenant_id: &str, kind: &str) -> Result<
     .bind(kind)
     .fetch_optional(db)
     .await?;
-    Ok(stored.map(|value| value != 0).unwrap_or_else(|| default_enabled(kind)))
+    Ok(stored
+        .map(|value| value != 0)
+        .unwrap_or_else(|| default_enabled(kind)))
 }
 
 /// "Execução concluída" só quando não resta tarefa ativa no projeto (evita uma notificação por tarefa).
@@ -98,7 +104,10 @@ async fn deliver(
         return Ok(());
     }
     let (title, fallback) = match (kind, event_kind) {
-        ("run_completed", _) => ("Execução concluída", "Todas as tarefas do projeto terminaram."),
+        ("run_completed", _) => (
+            "Execução concluída",
+            "Todas as tarefas do projeto terminaram.",
+        ),
         ("agent_error", _) => ("Erro em um agente", "Uma tarefa falhou."),
         ("approval_needed", _) => ("Aprovação necessária", "Uma tarefa aguarda revisão."),
         _ => ("Tarefa bloqueada", "Foi detectado um conflito."),
@@ -107,7 +116,11 @@ async fn deliver(
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let body: String = if message.trim().is_empty() { fallback.into() } else { message.chars().take(180).collect() };
+    let body: String = if message.trim().is_empty() {
+        fallback.into()
+    } else {
+        message.chars().take(180).collect()
+    };
     app.notification()
         .builder()
         .title(format!("{title} — {} · {project}", tenant.name))
@@ -132,7 +145,10 @@ pub(crate) async fn notification_prefs_get(
     let db = crate::pool(&state)?;
     let mut out = Vec::new();
     for (event, _) in KINDS {
-        out.push(NotificationPref { event: event.into(), enabled: is_enabled(&db, &tenant_id, event).await? });
+        out.push(NotificationPref {
+            event: event.into(),
+            enabled: is_enabled(&db, &tenant_id, event).await?,
+        });
     }
     Ok(out)
 }
@@ -145,7 +161,9 @@ pub(crate) async fn notification_pref_set(
     state: tauri::State<'_, crate::AppState>,
 ) -> Result<(), AppError> {
     if !KINDS.iter().any(|(name, _)| *name == event) {
-        return Err(AppError::Permission("tipo de notificação desconhecido".into()));
+        return Err(AppError::Permission(
+            "tipo de notificação desconhecido".into(),
+        ));
     }
     let db = crate::pool(&state)?;
     sqlx::query("INSERT INTO notification_prefs (tenant_id, event, enabled) VALUES (?, ?, ?) ON CONFLICT(tenant_id, event) DO UPDATE SET enabled = excluded.enabled")
@@ -174,7 +192,14 @@ mod tests {
         assert_eq!(kind_for_event("task.failed"), Some("agent_error"));
         assert_eq!(kind_for_event("task.review"), Some("approval_needed"));
         assert_eq!(kind_for_event("conflict.detected"), Some("task_blocked"));
-        for internal in ["context.sent", "memory.saved", "worktree.created", "task.running", "criterion.met", "settings.changed"] {
+        for internal in [
+            "context.sent",
+            "memory.saved",
+            "worktree.created",
+            "task.running",
+            "criterion.met",
+            "settings.changed",
+        ] {
             assert_eq!(kind_for_event(internal), None, "{internal}");
         }
     }
@@ -183,7 +208,10 @@ mod tests {
     async fn preferencias_sao_por_workspace_e_por_tipo() {
         let db = db().await;
         assert!(is_enabled(&db, "personal", "agent_error").await.unwrap());
-        sqlx::query("INSERT INTO notification_prefs VALUES ('org:a','agent_error',0)").execute(&db).await.unwrap();
+        sqlx::query("INSERT INTO notification_prefs VALUES ('org:a','agent_error',0)")
+            .execute(&db)
+            .await
+            .unwrap();
         assert!(!is_enabled(&db, "org:a", "agent_error").await.unwrap());
         assert!(is_enabled(&db, "org:a", "run_completed").await.unwrap());
         assert!(is_enabled(&db, "personal", "agent_error").await.unwrap());
@@ -202,7 +230,10 @@ mod tests {
         insert("a", "done").await;
         insert("b", "running").await;
         assert!(project_has_active_tasks(&db, "/p").await.unwrap());
-        sqlx::query("UPDATE orch_tasks SET status='done' WHERE id='b'").execute(&db).await.unwrap();
+        sqlx::query("UPDATE orch_tasks SET status='done' WHERE id='b'")
+            .execute(&db)
+            .await
+            .unwrap();
         assert!(!project_has_active_tasks(&db, "/p").await.unwrap());
     }
 }

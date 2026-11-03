@@ -13,6 +13,8 @@ mod orch_engine;
 mod orch_model;
 mod orch_store;
 mod profiles;
+mod router;
+mod secrets;
 mod tenancy;
 mod workspace_tools;
 
@@ -12425,7 +12427,9 @@ async fn save_ssh_connection(
     let saved = sqlx::query("INSERT INTO ssh_connections (id, name, host, port, username, identity_file, forward_agent, created_at, updated_at, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, host=excluded.host, port=excluded.port, username=excluded.username, identity_file=excluded.identity_file, forward_agent=excluded.forward_agent, updated_at=excluded.updated_at WHERE ssh_connections.tenant_id = excluded.tenant_id")
         .bind(&id).bind(name).bind(host).bind(port).bind(username).bind(identity_file).bind(input.forward_agent.unwrap_or(false) as i64).bind(&now).bind(&now).bind(&tenant.id).execute(&database).await?;
     if saved.rows_affected() == 0 {
-        return Err(AppError::Permission("conexão pertence a outro Workspace".into()));
+        return Err(AppError::Permission(
+            "conexão pertence a outro Workspace".into(),
+        ));
     }
     Ok(sqlx::query_as::<_, SshConnectionRecord>("SELECT id, name, host, port, username, identity_file, forward_agent, created_at, updated_at FROM ssh_connections WHERE id = ?")
         .bind(id).fetch_one(&database).await?)
@@ -14264,6 +14268,9 @@ pub fn run() {
             tenancy::tenancy_sync,
             notifications::notification_prefs_get,
             profiles::profile_get,
+            secrets::workspace_secret_set,
+            secrets::workspace_secret_exists,
+            secrets::workspace_secret_delete,
             profiles::profile_set,
             profiles::org_policy_cache,
             notifications::notification_pref_set,

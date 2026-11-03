@@ -10,6 +10,7 @@ use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 
+#[cfg(test)]
 pub const PERSONAL: &str = "personal";
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
@@ -73,12 +74,15 @@ pub async fn active_id(db: &SqlitePool) -> Result<String, AppError> {
 }
 
 pub async fn set_active(db: &SqlitePool, id: &str) -> Result<Tenant, AppError> {
-    let found = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM tenants WHERE id = ? AND available = 1")
-        .bind(id)
-        .fetch_one(db)
-        .await?;
+    let found =
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM tenants WHERE id = ? AND available = 1")
+            .bind(id)
+            .fetch_one(db)
+            .await?;
     if found == 0 {
-        return Err(AppError::Permission("Workspace indisponível para este usuário".into()));
+        return Err(AppError::Permission(
+            "Workspace indisponível para este usuário".into(),
+        ));
     }
     sqlx::query("INSERT INTO tenancy_state (key, value) VALUES ('active_tenant', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
         .bind(id)
@@ -129,13 +133,16 @@ pub async fn project_tenant(db: &SqlitePool, project_path: &str) -> Result<Tenan
     match tenant {
         Some(tenant) => Ok(tenant),
         None => {
-            let registered = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM projects WHERE path = ?")
-                .bind(project_path)
-                .fetch_one(db)
-                .await?;
+            let registered =
+                sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM projects WHERE path = ?")
+                    .bind(project_path)
+                    .fetch_one(db)
+                    .await?;
             if registered > 0 {
                 // Projeto aponta para um tenant inexistente: nega em vez de assumir Pessoal.
-                return Err(AppError::Permission("Workspace do projeto indisponível".into()));
+                return Err(AppError::Permission(
+                    "Workspace do projeto indisponível".into(),
+                ));
             }
             Ok(sqlx::query_as::<_, Tenant>(
                 "SELECT id, kind, name, remote_org_id, role FROM tenants WHERE id = 'personal'",
@@ -187,12 +194,16 @@ pub async fn require_project_access(
 }
 
 #[tauri::command]
-pub(crate) async fn tenancy_list(state: tauri::State<'_, crate::AppState>) -> Result<Vec<Tenant>, AppError> {
+pub(crate) async fn tenancy_list(
+    state: tauri::State<'_, crate::AppState>,
+) -> Result<Vec<Tenant>, AppError> {
     list(&crate::pool(&state)?).await
 }
 
 #[tauri::command]
-pub(crate) async fn tenancy_active(state: tauri::State<'_, crate::AppState>) -> Result<Tenant, AppError> {
+pub(crate) async fn tenancy_active(
+    state: tauri::State<'_, crate::AppState>,
+) -> Result<Tenant, AppError> {
     active(&crate::pool(&state)?).await
 }
 
@@ -220,7 +231,11 @@ mod tests {
     async fn db() -> SqlitePool {
         let db = SqlitePoolOptions::new()
             .max_connections(1)
-            .connect_with(SqliteConnectOptions::new().filename(":memory:").foreign_keys(true))
+            .connect_with(
+                SqliteConnectOptions::new()
+                    .filename(":memory:")
+                    .foreign_keys(true),
+            )
             .await
             .unwrap();
         sqlx::migrate!().run(&db).await.unwrap();
@@ -228,7 +243,12 @@ mod tests {
     }
 
     fn org(id: &str, role: &str) -> RemoteWorkspace {
-        RemoteWorkspace { id: id.into(), kind: "organization".into(), name: format!("Org {id}"), role: role.into() }
+        RemoteWorkspace {
+            id: id.into(),
+            kind: "organization".into(),
+            name: format!("Org {id}"),
+            role: role.into(),
+        }
     }
 
     async fn add_project(db: &SqlitePool, path: &str, tenant: &str) {
@@ -254,8 +274,14 @@ mod tests {
             .execute(&db).await.unwrap();
         sqlx::query("INSERT INTO ssh_connections (id, name, host, username, created_at, updated_at) VALUES ('s','S','h','u','x','x')")
             .execute(&db).await.unwrap();
-        let t: String = sqlx::query_scalar("SELECT tenant_id FROM projects WHERE id='p'").fetch_one(&db).await.unwrap();
-        let s: String = sqlx::query_scalar("SELECT tenant_id FROM ssh_connections WHERE id='s'").fetch_one(&db).await.unwrap();
+        let t: String = sqlx::query_scalar("SELECT tenant_id FROM projects WHERE id='p'")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        let s: String = sqlx::query_scalar("SELECT tenant_id FROM ssh_connections WHERE id='s'")
+            .fetch_one(&db)
+            .await
+            .unwrap();
         assert_eq!((t.as_str(), s.as_str()), (PERSONAL, PERSONAL));
         assert_eq!(active_id(&db).await.unwrap(), PERSONAL);
     }
@@ -276,25 +302,37 @@ mod tests {
     #[tokio::test]
     async fn executor_usa_o_papel_do_workspace_do_projeto_e_nao_o_ativo() {
         let db = db().await;
-        sync(&db, &[org("a", "VIEWER"), org("b", "OWNER")]).await.unwrap();
+        sync(&db, &[org("a", "VIEWER"), org("b", "OWNER")])
+            .await
+            .unwrap();
         add_project(&db, "/pessoal", PERSONAL).await;
         add_project(&db, "/orgA", "org:a").await;
         add_project(&db, "/orgB", "org:b").await;
         // O ativo é a org B (OWNER), mas o projeto da org A continua só leitura.
         set_active(&db, "org:b").await.unwrap();
-        assert!(require_project_access(&db, "/orgA", "DEVELOPER").await.is_err());
+        assert!(require_project_access(&db, "/orgA", "DEVELOPER")
+            .await
+            .is_err());
         assert!(require_project_access(&db, "/orgA", "VIEWER").await.is_ok());
-        assert!(require_project_access(&db, "/orgB", "DEVELOPER").await.is_ok());
-        assert!(require_project_access(&db, "/pessoal", "OWNER").await.is_ok());
+        assert!(require_project_access(&db, "/orgB", "DEVELOPER")
+            .await
+            .is_ok());
+        assert!(require_project_access(&db, "/pessoal", "OWNER")
+            .await
+            .is_ok());
         // Perdeu acesso à org B: nem o executor de um projeto dela roda mais.
         sync(&db, &[org("a", "VIEWER")]).await.unwrap();
-        assert!(require_project_access(&db, "/orgB", "VIEWER").await.is_err());
+        assert!(require_project_access(&db, "/orgB", "VIEWER")
+            .await
+            .is_err());
     }
 
     #[tokio::test]
     async fn sync_ignora_papeis_e_ids_invalidos() {
         let db = db().await;
-        sync(&db, &[org("x", "SUPERUSER"), org("", "OWNER")]).await.unwrap();
+        sync(&db, &[org("x", "SUPERUSER"), org("", "OWNER")])
+            .await
+            .unwrap();
         assert_eq!(list(&db).await.unwrap().len(), 1);
     }
 }

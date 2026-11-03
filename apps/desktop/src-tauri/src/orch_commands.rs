@@ -475,13 +475,18 @@ pub(crate) async fn orch_task_suggest(
         .into_iter()
         .flat_map(|t| t.members)
         .collect();
-    Ok(suggest_assignee(
+    let base = suggest_assignee(
         &format!("{} {}", task.title, task.description),
         task.sandbox == "workspace-write",
         &candidates,
         &load,
         &team,
-    ))
+    );
+    // Smart Router: histórico real do Workspace do projeto + política (agentes proibidos saem da lista).
+    let tenant = crate::tenancy::project_tenant(&runner.db, &task.project_path).await?;
+    let history = crate::router::agent_history(&runner.db, &tenant.id).await?;
+    let profile = crate::profiles::effective_for_project(&runner.db, &task.project_path).await?;
+    Ok(crate::router::rank(base, &history, &profile))
 }
 
 #[tauri::command]
