@@ -172,6 +172,26 @@ pub struct AppState {
     pub searches: Mutex<HashMap<String, Arc<AtomicBool>>>,
 }
 
+/// Apenas testes: `State` real sobre um SQLite em memória migrado, para chamar comandos que verificam o Workspace.
+#[cfg(test)]
+pub(crate) fn gate_state() -> State<'static, AppState> {
+    use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+    let app: &'static tauri::App<tauri::test::MockRuntime> =
+        Box::leak(Box::new(tauri::test::mock_app()));
+    let db = tauri::async_runtime::block_on(async {
+        let db = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(SqliteConnectOptions::new().filename(":memory:"))
+            .await
+            .unwrap();
+        sqlx::migrate!().run(&db).await.unwrap();
+        db
+    });
+    app.manage(AppState::default());
+    *app.state::<AppState>().db.lock().unwrap() = Some(db);
+    app.state::<AppState>()
+}
+
 #[derive(Debug, Error)]
 pub enum AppError {
     #[error("erro de banco de dados: {0}")]
@@ -2342,6 +2362,7 @@ async fn detect_remote_agents(
     project_path: String,
     state: State<'_, AppState>,
 ) -> Result<Vec<AgentAdapterInfo>, AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "VIEWER").await?;
     if parse_remote_project_path(&project_path)?.is_none() {
         return Err(AppError::InvalidProjectPath(
             "detecção remota exige um projeto ssh://".into(),
@@ -3410,6 +3431,8 @@ async fn start_language_server(
     project_path: String,
     state: State<'_, AppState>,
 ) -> Result<LanguageServerInfo, AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "DEVELOPER")
+        .await?;
     let (executable, arguments) = language_server_spec(&language_id).ok_or_else(|| {
         AppError::Terminal(format!("nenhum adapter LSP configurado para {language_id}"))
     })?;
@@ -3417,7 +3440,8 @@ async fn start_language_server(
     let (project_scope, executable_display, mut command) =
         if let Some((connection_id, _)) = remote_project.as_ref() {
             let database = pool(&state)?;
-            let connection = load_ssh_connection(&database, connection_id).await?;
+            let connection =
+                load_ssh_connection_for_project(&database, connection_id, &project_path).await?;
             let mut ssh = Command::new("ssh");
             ssh.args(ssh_base_args(&connection))
                 .arg(remote_agent_command(&project_path, executable, &arguments)?);
@@ -3721,13 +3745,16 @@ async fn start_debug_adapter(
     project_path: String,
     state: State<'_, AppState>,
 ) -> Result<DebugAdapterInfo, AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "DEVELOPER")
+        .await?;
     let remote_project = parse_remote_project_path(&project_path)?;
     let (project_scope, executable, arguments, mut command) =
         if let Some((connection_id, _)) = remote_project.as_ref() {
             let database = pool(&state)?;
             let (remote_executable, arguments) =
                 remote_debug_adapter_spec(&database, &project_path, &adapter_id).await?;
-            let connection = load_ssh_connection(&database, connection_id).await?;
+            let connection =
+                load_ssh_connection_for_project(&database, connection_id, &project_path).await?;
             let mut ssh = Command::new("ssh");
             ssh.args(ssh_base_args(&connection))
                 .arg(remote_agent_command(
@@ -5256,7 +5283,8 @@ async fn start_agent_runtime(
     .await?;
     ensure_agent_record(&database, &adapter).await?;
     let mut command = if let Some((connection_id, _)) = remote_project.as_ref() {
-        let connection = load_ssh_connection(&database, connection_id).await?;
+        let connection =
+            load_ssh_connection_for_project(&database, connection_id, &project_path).await?;
         let mut ssh = Command::new("ssh");
         ssh.args(ssh_base_args(&connection));
         ssh
@@ -5513,7 +5541,8 @@ async fn resume_agent_runtime(
         )));
     }
     let mut command = if let Some((connection_id, _)) = remote_project.as_ref() {
-        let connection = load_ssh_connection(&database, connection_id).await?;
+        let connection =
+            load_ssh_connection_for_project(&database, connection_id, &project_path).await?;
         let mut ssh = Command::new("ssh");
         ssh.args(ssh_base_args(&connection));
         ssh
@@ -5697,6 +5726,7 @@ async fn list_agent_sessions(
     project_path: String,
     state: State<'_, AppState>,
 ) -> Result<Vec<AgentSessionRecord>, AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "VIEWER").await?;
     let database = pool(&state)?;
     list_agent_sessions_in(&database, &project_path).await
 }
@@ -5731,6 +5761,7 @@ async fn list_agent_history(
     session_id: String,
     state: State<'_, AppState>,
 ) -> Result<Vec<AgentHistoryRecord>, AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "VIEWER").await?;
     let database = pool(&state)?;
     let project_path = project_scope_path(&project_path)?;
     load_agent_history(&database, &project_path, &session_id).await
@@ -5742,6 +5773,8 @@ async fn stop_agent_session(
     session_id: String,
     state: State<'_, AppState>,
 ) -> Result<(), AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "DEVELOPER")
+        .await?;
     let child = {
         let sessions = state.agents.lock().map_err(|_| {
             AppError::Terminal("não foi possível acessar as sessões de agentes".into())
@@ -5823,6 +5856,8 @@ async fn send_agent_message(
     input: AgentMessageInput,
     state: State<'_, AppState>,
 ) -> Result<MessageBusRecord, AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "DEVELOPER")
+        .await?;
     let project_path = project_scope_path(&project_path)?;
     let message_type = validate_message_type(&input.message_type)?;
     if input.payload.len() > 256 * 1024 {
@@ -5907,6 +5942,7 @@ async fn list_agent_messages(
     session_id: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<Vec<MessageBusRecord>, AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "VIEWER").await?;
     let project_path = project_scope_path(&project_path)?;
     let database = pool(&state)?;
     if let Some(session_id) = session_id {
@@ -5932,6 +5968,8 @@ async fn update_agent_message(
     error: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<MessageBusRecord, AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "DEVELOPER")
+        .await?;
     let project_path = project_scope_path(&project_path)?;
     let status = match status.trim() {
         "delivered" => "delivered",
@@ -6144,6 +6182,8 @@ async fn dispatch_agent_message(
     message_id: String,
     state: State<'_, AppState>,
 ) -> Result<MessageBusRecord, AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "DEVELOPER")
+        .await?;
     let database = pool(&state)?;
     dispatch_agent_message_runtime(
         app,
@@ -6161,6 +6201,8 @@ async fn save_shared_context(
     input: SharedContextInput,
     state: State<'_, AppState>,
 ) -> Result<SharedContextRecord, AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "DEVELOPER")
+        .await?;
     let project_path = project_scope_path(&project_path)?;
     let scope_type = validate_context_scope(&input.scope_type)?;
     let kind = validate_context_kind(&input.kind)?;
@@ -6224,6 +6266,7 @@ async fn list_shared_context(
     scope_id: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<Vec<SharedContextRecord>, AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "VIEWER").await?;
     let project_path = project_scope_path(&project_path)?;
     let database = pool(&state)?;
     if let Some(scope_type) = scope_type {
@@ -6248,6 +6291,8 @@ async fn delete_shared_context(
     context_id: String,
     state: State<'_, AppState>,
 ) -> Result<(), AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "DEVELOPER")
+        .await?;
     let project_path = project_scope_path(&project_path)?;
     let database = pool(&state)?;
     let result = sqlx::query("DELETE FROM shared_context WHERE id = ? AND project_path = ?")
@@ -6680,6 +6725,7 @@ async fn get_permission_policy(
     project_path: String,
     state: State<'_, AppState>,
 ) -> Result<PermissionPolicy, AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "VIEWER").await?;
     let project_path = project_scope_path(&project_path)?;
     let database = pool(&state)?;
     load_permission_policy(&database, &project_path).await
@@ -6691,6 +6737,7 @@ async fn set_permission_profile(
     profile: String,
     state: State<'_, AppState>,
 ) -> Result<PermissionPolicy, AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "ADMIN").await?;
     let project_path = project_scope_path(&project_path)?;
     let profile = validate_permission_profile(&profile)?;
     let database = pool(&state)?;
@@ -6724,6 +6771,7 @@ async fn set_permission_scope(
     enabled: bool,
     state: State<'_, AppState>,
 ) -> Result<PermissionPolicy, AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "ADMIN").await?;
     let project_path = project_scope_path(&project_path)?;
     let scope = validate_permission_scope(&scope)?;
     let database = pool(&state)?;
@@ -6763,6 +6811,7 @@ async fn list_approvals(
     project_path: String,
     state: State<'_, AppState>,
 ) -> Result<Vec<ApprovalRecord>, AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "VIEWER").await?;
     let project_path = project_scope_path(&project_path)?;
     let database = pool(&state)?;
     Ok(sqlx::query_as::<_, ApprovalRecord>("SELECT id, project_path, session_id, action, target, reason, status, requested_at, decided_at, decided_by FROM approvals WHERE project_path = ? ORDER BY requested_at DESC LIMIT 50")
@@ -7406,7 +7455,16 @@ async fn create_workspace(
 
 /// Abre a PASTA do projeto no iTerm2 (somente macOS, projeto local). Ação separada do terminal embutido.
 #[tauri::command]
-async fn open_in_iterm(project_path: String) -> Result<(), AppError> {
+async fn open_in_iterm(
+    project_path: String,
+    __tenancy_state: State<'_, AppState>,
+) -> Result<(), AppError> {
+    crate::tenancy::require_project_access(
+        &crate::pool(&__tenancy_state)?,
+        &project_path,
+        "DEVELOPER",
+    )
+    .await?;
     if parse_remote_project_path(&project_path)?.is_some() {
         return Err(AppError::Permission(
             "Abrir no iTerm2 só funciona em projetos locais.".into(),
@@ -7785,6 +7843,7 @@ async fn list_directory(
     relative_path: String,
     state: State<'_, AppState>,
 ) -> Result<Vec<FileEntry>, AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "VIEWER").await?;
     if parse_remote_project_path(&project_path)?.is_some() {
         validate_remote_relative_path(&relative_path)?;
         let guard = remote_path_guard_command(&project_path, &relative_path)?;
@@ -7866,6 +7925,7 @@ async fn read_file(
     relative_path: String,
     state: State<'_, AppState>,
 ) -> Result<FileContent, AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "VIEWER").await?;
     if parse_remote_project_path(&project_path)?.is_some() {
         let (_, remote_file) = remote_path_for_file(&project_path, &relative_path)?;
         let guard = remote_path_guard_command(&project_path, &relative_path)?;
@@ -7931,6 +7991,7 @@ async fn read_project_image(
     relative_path: String,
     state: State<'_, AppState>,
 ) -> Result<Option<String>, AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "VIEWER").await?;
     if parse_remote_project_path(&project_path)?.is_none() {
         return project_image_preview_local(&project_path, &relative_path);
     }
@@ -8014,6 +8075,8 @@ async fn write_file(
     expected_content: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<(), AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "DEVELOPER")
+        .await?;
     if content.len() > 2 * 1024 * 1024 {
         return Err(AppError::FileTooLarge(relative_path));
     }
@@ -8056,6 +8119,8 @@ async fn create_file(
     relative_path: String,
     state: State<'_, AppState>,
 ) -> Result<(), AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "DEVELOPER")
+        .await?;
     if parse_remote_project_path(&project_path)?.is_some() {
         let (_, remote_file) = remote_path_for_file(&project_path, &relative_path)?;
         let guard = remote_path_guard_command(&project_path, &relative_path)?;
@@ -8109,6 +8174,8 @@ async fn agent_write_file(
     approval_id: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<(), AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "DEVELOPER")
+        .await?;
     if content.len() > 2 * 1024 * 1024 {
         return Err(AppError::FileTooLarge(relative_path));
     }
@@ -8280,6 +8347,7 @@ async fn watch_project_files(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<(), AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "VIEWER").await?;
     if let Some((_, remote_root)) = parse_remote_project_path(&project_path)? {
         let stop = Arc::new(AtomicBool::new(false));
         {
@@ -8340,6 +8408,7 @@ async fn unwatch_project_files(
     project_path: String,
     state: State<'_, AppState>,
 ) -> Result<(), AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "VIEWER").await?;
     if parse_remote_project_path(&project_path)?.is_some() {
         if let Some(stop) = state
             .remote_watchers
@@ -8656,6 +8725,8 @@ async fn create_terminal(
     workspace_id: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<TerminalInfo, AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "DEVELOPER")
+        .await?;
     if let Some((connection_id, remote_path)) = parse_remote_project_path(&project_path)? {
         return spawn_ssh_terminal(
             app,
@@ -8777,7 +8848,8 @@ async fn spawn_ssh_terminal(
     state: State<'_, AppState>,
 ) -> Result<TerminalInfo, AppError> {
     let database = pool(&state)?;
-    let connection = load_ssh_connection(&database, &connection_id).await?;
+    let connection =
+        load_ssh_connection_for_project(&database, &connection_id, &project_path).await?;
     let pty_system = native_pty_system();
     let pair = pty_system
         .openpty(PtySize {
@@ -9056,6 +9128,7 @@ async fn list_terminals(
     workspace_id: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<Vec<TerminalRecord>, AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "VIEWER").await?;
     let database = pool(&state)?;
     Ok(sqlx::query_as::<_, TerminalRecord>("SELECT id, project_path, workspace_id, cwd, shell, status, created_at, ended_at, exit_code FROM terminals WHERE project_path = ? AND ((? IS NULL AND workspace_id IS NULL) OR workspace_id = ? OR (? IS NOT NULL AND workspace_id IS NULL)) ORDER BY created_at DESC LIMIT 20")
         .bind(project_path)
@@ -9336,7 +9409,8 @@ async fn start_process_runtime(
     let (executable, args) = parse_process_command(&command)?;
     let (cwd, mut process_command, remote_control) =
         if let Some((connection_id, remote_root)) = parse_remote_project_path(&project_path)? {
-            let connection = load_ssh_connection(&database, &connection_id).await?;
+            let connection =
+                load_ssh_connection_for_project(&database, &connection_id, &project_path).await?;
             let remote_pid = Arc::new(Mutex::new(None));
             let remote_command = remote_process_command(
                 &project_path,
@@ -9481,6 +9555,8 @@ async fn start_process(
     command: String,
     state: State<'_, AppState>,
 ) -> Result<ProcessRecord, AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "DEVELOPER")
+        .await?;
     let database = pool(&state)?;
     let record = start_process_runtime(
         app,
@@ -9511,6 +9587,8 @@ async fn agent_execute_command(
     approval_id: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<ProcessRecord, AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "DEVELOPER")
+        .await?;
     let (_, _) = parse_process_command(&command)?;
     let database = pool(&state)?;
     let authorization = authorize_agent_action(
@@ -9550,6 +9628,8 @@ async fn stop_process(
     process_id: String,
     state: State<'_, AppState>,
 ) -> Result<(), AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "DEVELOPER")
+        .await?;
     let database = pool(&state)?;
     let (child, remote) = {
         let processes = state
@@ -9590,6 +9670,8 @@ async fn restart_process(
     process_id: String,
     state: State<'_, AppState>,
 ) -> Result<ProcessRecord, AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "DEVELOPER")
+        .await?;
     let database = pool(&state)?;
     let record = sqlx::query_as::<_, ProcessRecord>("SELECT id, project_path, cwd, command, status, pid, detected_port, agent_session_id, created_at, ended_at FROM processes WHERE id = ? AND project_path = ?")
         .bind(&process_id)
@@ -9644,6 +9726,7 @@ async fn list_processes(
     project_path: String,
     state: State<'_, AppState>,
 ) -> Result<Vec<ProcessRecord>, AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "VIEWER").await?;
     let database = pool(&state)?;
     Ok(sqlx::query_as::<_, ProcessRecord>("SELECT id, project_path, cwd, command, status, pid, detected_port, agent_session_id, created_at, ended_at FROM processes WHERE project_path = ? ORDER BY created_at DESC LIMIT 30")
         .bind(project_path)
@@ -9661,6 +9744,7 @@ async fn check_process_health(
     port: u16,
     state: State<'_, AppState>,
 ) -> Result<bool, AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "VIEWER").await?;
     if parse_remote_project_path(&project_path)?.is_some() {
         let database = pool(&state)?;
         return Ok(run_remote_command(
@@ -9785,6 +9869,8 @@ async fn remote_git(
     arguments: Vec<String>,
     state: State<'_, AppState>,
 ) -> Result<String, AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "DEVELOPER")
+        .await?;
     if parse_remote_project_path(&project_path)?.is_none() {
         return Err(AppError::Git("o projeto informado não é remoto".into()));
     }
@@ -9992,6 +10078,8 @@ async fn remote_gh(
     arguments: Vec<String>,
     state: State<'_, AppState>,
 ) -> Result<String, AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "DEVELOPER")
+        .await?;
     if parse_remote_project_path(&project_path)?.is_none() {
         return Err(AppError::Git("o projeto informado não é remoto".into()));
     }
@@ -10016,7 +10104,16 @@ async fn remote_gh(
 }
 
 #[tauri::command]
-async fn github_auth_status(project_path: String) -> Result<GitHubAuthStatus, AppError> {
+async fn github_auth_status(
+    project_path: String,
+    __tenancy_state: State<'_, AppState>,
+) -> Result<GitHubAuthStatus, AppError> {
+    crate::tenancy::require_project_access(
+        &crate::pool(&__tenancy_state)?,
+        &project_path,
+        "VIEWER",
+    )
+    .await?;
     let installed = Command::new("gh")
         .arg("--version")
         .output()
@@ -10041,7 +10138,16 @@ async fn github_auth_status(project_path: String) -> Result<GitHubAuthStatus, Ap
 }
 
 #[tauri::command]
-async fn github_repositories(project_path: String) -> Result<Vec<GitHubRepository>, AppError> {
+async fn github_repositories(
+    project_path: String,
+    __tenancy_state: State<'_, AppState>,
+) -> Result<Vec<GitHubRepository>, AppError> {
+    crate::tenancy::require_project_access(
+        &crate::pool(&__tenancy_state)?,
+        &project_path,
+        "VIEWER",
+    )
+    .await?;
     let output = run_gh(
         &project_path,
         &[
@@ -10057,7 +10163,16 @@ async fn github_repositories(project_path: String) -> Result<Vec<GitHubRepositor
 }
 
 #[tauri::command]
-async fn github_pull_requests(project_path: String) -> Result<Vec<GitHubPullRequest>, AppError> {
+async fn github_pull_requests(
+    project_path: String,
+    __tenancy_state: State<'_, AppState>,
+) -> Result<Vec<GitHubPullRequest>, AppError> {
+    crate::tenancy::require_project_access(
+        &crate::pool(&__tenancy_state)?,
+        &project_path,
+        "VIEWER",
+    )
+    .await?;
     let output = run_gh(
         &project_path,
         &[
@@ -10510,6 +10625,8 @@ async fn sync_github_projects(
     cactos_workspace_id: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<Vec<ExternalTaskRecord>, AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "DEVELOPER")
+        .await?;
     let remote = parse_remote_project_path(&project_path)?.is_some();
     let remote_database = remote.then(|| pool(&state)).transpose()?;
     let mut project_cursor: Option<String> = None;
@@ -10959,6 +11076,8 @@ async fn sync_github_issues(
     cactos_workspace_id: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<Vec<ExternalTaskRecord>, AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "DEVELOPER")
+        .await?;
     let account = run_gh(&project_path, &["api", "user", "--jq", ".login"])?
         .trim()
         .to_string();
@@ -11128,6 +11247,8 @@ async fn github_create_pull_request(
     head: String,
     state: State<'_, AppState>,
 ) -> Result<GitHubPullRequest, AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "DEVELOPER")
+        .await?;
     let title = title.trim();
     if title.is_empty() {
         return Err(AppError::Git(
@@ -11251,13 +11372,31 @@ fn parse_git_status(output: &str) -> GitStatus {
 }
 
 #[tauri::command]
-async fn git_status(project_path: String) -> Result<GitStatus, AppError> {
+async fn git_status(
+    project_path: String,
+    __tenancy_state: State<'_, AppState>,
+) -> Result<GitStatus, AppError> {
+    crate::tenancy::require_project_access(
+        &crate::pool(&__tenancy_state)?,
+        &project_path,
+        "VIEWER",
+    )
+    .await?;
     let output = run_git(&project_path, &["status", "--porcelain=v1", "-z", "-b"])?;
     Ok(parse_git_status(&output))
 }
 
 #[tauri::command]
-async fn git_branches(project_path: String) -> Result<Vec<GitBranch>, AppError> {
+async fn git_branches(
+    project_path: String,
+    __tenancy_state: State<'_, AppState>,
+) -> Result<Vec<GitBranch>, AppError> {
+    crate::tenancy::require_project_access(
+        &crate::pool(&__tenancy_state)?,
+        &project_path,
+        "VIEWER",
+    )
+    .await?;
     let current = run_git(&project_path, &["branch", "--show-current"])?
         .trim()
         .to_string();
@@ -11281,6 +11420,8 @@ async fn git_checkout(
     branch: String,
     state: State<'_, AppState>,
 ) -> Result<String, AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "DEVELOPER")
+        .await?;
     let branch = validate_git_branch(&branch)?;
     let output = run_git(&project_path, &["switch", branch])?;
     let database = pool(&state)?;
@@ -11312,6 +11453,8 @@ fn ensure_git_remote(project_path: &str) -> Result<(), AppError> {
 
 #[tauri::command]
 async fn git_fetch(project_path: String, state: State<'_, AppState>) -> Result<String, AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "DEVELOPER")
+        .await?;
     ensure_git_remote(&project_path)?;
     let output = run_git(&project_path, &["fetch", "--all", "--prune"])?;
     let database = pool(&state)?;
@@ -11328,6 +11471,8 @@ async fn git_fetch(project_path: String, state: State<'_, AppState>) -> Result<S
 
 #[tauri::command]
 async fn git_pull(project_path: String, state: State<'_, AppState>) -> Result<String, AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "DEVELOPER")
+        .await?;
     let status = parse_git_status(&run_git(
         &project_path,
         &["status", "--porcelain=v1", "-z", "-b"],
@@ -11353,6 +11498,8 @@ async fn git_pull(project_path: String, state: State<'_, AppState>) -> Result<St
 
 #[tauri::command]
 async fn git_push(project_path: String, state: State<'_, AppState>) -> Result<String, AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "DEVELOPER")
+        .await?;
     let status = parse_git_status(&run_git(
         &project_path,
         &["status", "--porcelain=v1", "-z", "-b"],
@@ -11420,7 +11567,16 @@ fn parse_git_worktrees(output: &str) -> Vec<GitWorktree> {
 }
 
 #[tauri::command]
-async fn git_remote_url(project_path: String) -> Result<Option<String>, AppError> {
+async fn git_remote_url(
+    project_path: String,
+    __tenancy_state: State<'_, AppState>,
+) -> Result<Option<String>, AppError> {
+    crate::tenancy::require_project_access(
+        &crate::pool(&__tenancy_state)?,
+        &project_path,
+        "VIEWER",
+    )
+    .await?;
     // Projeto sem Git ou sem origin não é erro: a interface mostra o fallback de avatar.
     Ok(run_git(&project_path, &["remote", "get-url", "origin"])
         .ok()
@@ -11429,7 +11585,16 @@ async fn git_remote_url(project_path: String) -> Result<Option<String>, AppError
 }
 
 #[tauri::command]
-async fn git_worktrees(project_path: String) -> Result<Vec<GitWorktree>, AppError> {
+async fn git_worktrees(
+    project_path: String,
+    __tenancy_state: State<'_, AppState>,
+) -> Result<Vec<GitWorktree>, AppError> {
+    crate::tenancy::require_project_access(
+        &crate::pool(&__tenancy_state)?,
+        &project_path,
+        "VIEWER",
+    )
+    .await?;
     let output = run_git(&project_path, &["worktree", "list", "--porcelain"])?;
     Ok(parse_git_worktrees(&output))
 }
@@ -11451,7 +11616,17 @@ fn parse_git_history(output: &str) -> Vec<GitCommit> {
 }
 
 #[tauri::command]
-async fn git_history(project_path: String, limit: u16) -> Result<Vec<GitCommit>, AppError> {
+async fn git_history(
+    project_path: String,
+    limit: u16,
+    __tenancy_state: State<'_, AppState>,
+) -> Result<Vec<GitCommit>, AppError> {
+    crate::tenancy::require_project_access(
+        &crate::pool(&__tenancy_state)?,
+        &project_path,
+        "VIEWER",
+    )
+    .await?;
     let limit = limit.clamp(1, 100).to_string();
     let format = "--pretty=format:%H%x09%h%x09%an%x09%aI%x09%s";
     let output = match run_git(&project_path, &["log", "-n", limit.as_str(), format]) {
@@ -11524,6 +11699,8 @@ async fn git_create_worktree(
     base_ref: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<GitWorktree, AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "DEVELOPER")
+        .await?;
     let branch = validate_git_branch(&branch)?;
     let base_ref = resolve_worktree_base(&project_path, base_ref.as_deref())?;
     let target = worktree_target(&project_path, &path)?;
@@ -11584,7 +11761,17 @@ async fn git_create_worktree(
 }
 
 #[tauri::command]
-async fn git_diff(project_path: String, staged: bool) -> Result<String, AppError> {
+async fn git_diff(
+    project_path: String,
+    staged: bool,
+    __tenancy_state: State<'_, AppState>,
+) -> Result<String, AppError> {
+    crate::tenancy::require_project_access(
+        &crate::pool(&__tenancy_state)?,
+        &project_path,
+        "VIEWER",
+    )
+    .await?;
     if staged {
         run_git(&project_path, &["diff", "--cached", "--no-ext-diff"])
     } else {
@@ -11623,7 +11810,17 @@ fn unstage_git_path(project_path: &str, path: &str) -> Result<(), AppError> {
 }
 
 #[tauri::command]
-async fn git_show_file(project_path: String, path: String) -> Result<String, AppError> {
+async fn git_show_file(
+    project_path: String,
+    path: String,
+    __tenancy_state: State<'_, AppState>,
+) -> Result<String, AppError> {
+    crate::tenancy::require_project_access(
+        &crate::pool(&__tenancy_state)?,
+        &project_path,
+        "VIEWER",
+    )
+    .await?;
     let path = validate_git_path(&path)?;
     let revision_path = format!("HEAD:{path}");
     run_git(&project_path, &["show", revision_path.as_str()])
@@ -11635,6 +11832,8 @@ async fn git_stage(
     path: String,
     state: State<'_, AppState>,
 ) -> Result<(), AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "DEVELOPER")
+        .await?;
     let path = path.trim();
     if path.is_empty() {
         return Err(AppError::Git(
@@ -11660,6 +11859,8 @@ async fn git_unstage(
     path: String,
     state: State<'_, AppState>,
 ) -> Result<(), AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "DEVELOPER")
+        .await?;
     let path = path.trim();
     if path.is_empty() {
         return Err(AppError::Git(
@@ -11704,6 +11905,8 @@ async fn git_commit(
     amend: Option<bool>,
     state: State<'_, AppState>,
 ) -> Result<String, AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "DEVELOPER")
+        .await?;
     let message = message.trim();
     if message.is_empty() {
         return Err(AppError::Git(
@@ -11802,7 +12005,14 @@ fn search_directory(
 async fn search_project(
     project_path: String,
     query: String,
+    __tenancy_state: State<'_, AppState>,
 ) -> Result<Vec<SearchResult>, AppError> {
+    crate::tenancy::require_project_access(
+        &crate::pool(&__tenancy_state)?,
+        &project_path,
+        "VIEWER",
+    )
+    .await?;
     let root = project_root(&project_path)?;
     let query = query.trim();
     if query.is_empty() || query.len() > 200 {
@@ -12109,11 +12319,22 @@ async fn load_ssh_connection(
     database: &SqlitePool,
     connection_id: &str,
 ) -> Result<SshConnectionRecord, AppError> {
+    tenancy::require_connection_access(database, connection_id, "DEVELOPER", None).await?;
     sqlx::query_as::<_, SshConnectionRecord>("SELECT id, name, host, port, username, identity_file, forward_agent, created_at, updated_at FROM ssh_connections WHERE id = ?")
         .bind(connection_id)
         .fetch_optional(database)
         .await?
         .ok_or_else(|| AppError::Permission("conexão SSH não encontrada".into()))
+}
+
+async fn load_ssh_connection_for_project(
+    database: &SqlitePool,
+    connection_id: &str,
+    project_path: &str,
+) -> Result<SshConnectionRecord, AppError> {
+    tenancy::require_connection_access(database, connection_id, "DEVELOPER", Some(project_path))
+        .await?;
+    load_ssh_connection(database, connection_id).await
 }
 
 async fn run_remote_command(
@@ -12124,7 +12345,8 @@ async fn run_remote_command(
     let Some((connection_id, remote_root)) = parse_remote_project_path(project_path)? else {
         return Err(AppError::InvalidProjectPath(project_path.to_string()));
     };
-    let connection = load_ssh_connection(database, &connection_id).await?;
+    let connection =
+        load_ssh_connection_for_project(database, &connection_id, project_path).await?;
     let remote_command = format!("cd {} && {command}", shell_quote(&remote_root));
     run_ssh_command(database, &connection, &remote_command).await
 }
@@ -12190,7 +12412,8 @@ async fn run_remote_file_write(
     let Some((connection_id, _)) = parse_remote_project_path(project_path)? else {
         return Err(AppError::InvalidProjectPath(project_path.to_string()));
     };
-    let connection = load_ssh_connection(database, &connection_id).await?;
+    let connection =
+        load_ssh_connection_for_project(database, &connection_id, project_path).await?;
     let mut child = Command::new("ssh")
         .args(ssh_base_args(&connection))
         .arg(format!(
@@ -12456,8 +12679,7 @@ async fn test_ssh_connection(
     state: State<'_, AppState>,
 ) -> Result<String, AppError> {
     let database = pool(&state)?;
-    let connection = sqlx::query_as::<_, SshConnectionRecord>("SELECT id, name, host, port, username, identity_file, forward_agent, created_at, updated_at FROM ssh_connections WHERE id = ?")
-        .bind(connection_id).fetch_optional(&database).await?.ok_or_else(|| AppError::Permission("conexão SSH não encontrada".into()))?;
+    let connection = load_ssh_connection(&database, &connection_id).await?;
     let mut process = Command::new("ssh");
     process
         .args(ssh_command_args(&connection))
@@ -12558,6 +12780,7 @@ async fn list_workflows(
     project_path: String,
     state: State<'_, AppState>,
 ) -> Result<Vec<WorkflowRecord>, AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "VIEWER").await?;
     let database = pool(&state)?;
     Ok(sqlx::query_as::<_, WorkflowRecord>("SELECT id, project_path, workspace_id, name, mode, status, max_attempts, created_at, updated_at FROM workflows WHERE project_path = ? ORDER BY updated_at DESC").bind(project_path).fetch_all(&database).await?)
 }
@@ -14266,6 +14489,8 @@ pub fn run() {
             tenancy::tenancy_active,
             tenancy::tenancy_set_active,
             tenancy::tenancy_sync,
+            tenancy::tenancy_forget,
+            tenancy::tenancy_orphans,
             notifications::notification_prefs_get,
             profiles::profile_get,
             secrets::workspace_secret_set,
@@ -16567,16 +16792,22 @@ mod tests {
         assert!(resolve_worktree_base(project_path, Some("--upload-pack=x")).is_err());
         assert!(resolve_worktree_base(project_path, Some("com espaço")).is_err());
 
-        let remote = tauri::async_runtime::block_on(git_remote_url(project_path.to_string()))
-            .expect("consultar remote sem origin");
+        let remote = tauri::async_runtime::block_on(git_remote_url(
+            project_path.to_string(),
+            crate::gate_state(),
+        ))
+        .expect("consultar remote sem origin");
         assert_eq!(remote, None);
         run_git(
             project_path,
             &["remote", "add", "origin", "https://github.com/acme/app.git"],
         )
         .expect("adicionar origin");
-        let remote = tauri::async_runtime::block_on(git_remote_url(project_path.to_string()))
-            .expect("consultar remote com origin");
+        let remote = tauri::async_runtime::block_on(git_remote_url(
+            project_path.to_string(),
+            crate::gate_state(),
+        ))
+        .expect("consultar remote com origin");
         assert_eq!(remote.as_deref(), Some("https://github.com/acme/app.git"));
         fs::remove_dir_all(root).expect("limpar projeto temporário");
     }

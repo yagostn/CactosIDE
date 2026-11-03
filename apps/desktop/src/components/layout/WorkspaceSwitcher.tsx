@@ -53,6 +53,14 @@ export function WorkspaceSwitcher() {
 
   useEffect(() => {
     void refresh().catch(() => undefined);
+    // Reconfirma papéis na API periodicamente e ao voltar o foco: rebaixamento/remoção chega ao desktop em minutos.
+    const timer = window.setInterval(() => void refresh().catch(() => undefined), 5 * 60_000);
+    const onFocus = () => void refresh().catch(() => undefined);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+    };
   }, [refresh]);
 
   const choose = async (id: string) => {

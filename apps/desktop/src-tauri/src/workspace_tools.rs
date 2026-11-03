@@ -405,6 +405,7 @@ pub(crate) async fn search_content(
     search_id: String,
     state: State<'_, AppState>,
 ) -> Result<ContentSearchOutcome, AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "VIEWER").await?;
     if query.is_empty() || query.len() > 500 {
         return Ok(ContentSearchOutcome::default());
     }
@@ -430,6 +431,7 @@ pub(crate) async fn search_file_names(
     search_id: String,
     state: State<'_, AppState>,
 ) -> Result<NameSearchOutcome, AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "VIEWER").await?;
     if query.trim().is_empty() {
         return Ok(NameSearchOutcome::default());
     }
@@ -705,6 +707,8 @@ pub(crate) async fn create_directory(
     relative_path: String,
     state: State<'_, AppState>,
 ) -> Result<(), AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "DEVELOPER")
+        .await?;
     if parse_remote_project_path(&project_path)?.is_some() {
         if is_git_internal(&relative_path) {
             return Err(AppError::Permission(
@@ -738,6 +742,8 @@ pub(crate) async fn rename_path(
     to: String,
     state: State<'_, AppState>,
 ) -> Result<(), AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "DEVELOPER")
+        .await?;
     if parse_remote_project_path(&project_path)?.is_some() {
         if is_git_internal(&from) || is_git_internal(&to) {
             return Err(AppError::Permission(
@@ -774,6 +780,8 @@ pub(crate) async fn delete_path(
     relative_path: String,
     state: State<'_, AppState>,
 ) -> Result<(), AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "DEVELOPER")
+        .await?;
     if parse_remote_project_path(&project_path)?.is_some() {
         if is_git_internal(&relative_path) || relative_path.trim_matches('/').is_empty() {
             return Err(AppError::Permission(
@@ -807,6 +815,8 @@ pub(crate) async fn copy_path(
     to: String,
     state: State<'_, AppState>,
 ) -> Result<(), AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "DEVELOPER")
+        .await?;
     if parse_remote_project_path(&project_path)?.is_some() {
         if is_git_internal(&from) || is_git_internal(&to) {
             return Err(AppError::Permission(
@@ -841,7 +851,14 @@ pub(crate) async fn copy_path(
 pub(crate) async fn reveal_in_file_manager(
     project_path: String,
     relative_path: String,
+    __tenancy_state: State<'_, AppState>,
 ) -> Result<(), AppError> {
+    crate::tenancy::require_project_access(
+        &crate::pool(&__tenancy_state)?,
+        &project_path,
+        "VIEWER",
+    )
+    .await?;
     if parse_remote_project_path(&project_path)?.is_some() {
         return Err(AppError::Permission(
             "Revelar no gerenciador de arquivos só funciona em projetos locais.".into(),
@@ -937,7 +954,14 @@ pub(crate) fn parse_numstat(output: &str) -> Vec<GitNumstat> {
 pub(crate) async fn git_numstat(
     project_path: String,
     staged: bool,
+    __tenancy_state: State<'_, AppState>,
 ) -> Result<Vec<GitNumstat>, AppError> {
+    crate::tenancy::require_project_access(
+        &crate::pool(&__tenancy_state)?,
+        &project_path,
+        "VIEWER",
+    )
+    .await?;
     ensure_local_git(&project_path)?;
     let args: &[&str] = if staged {
         &["diff", "--cached", "--numstat", "-z", "--no-ext-diff"]
@@ -952,7 +976,14 @@ pub(crate) async fn git_file_diff(
     project_path: String,
     path: String,
     staged: bool,
+    __tenancy_state: State<'_, AppState>,
 ) -> Result<String, AppError> {
+    crate::tenancy::require_project_access(
+        &crate::pool(&__tenancy_state)?,
+        &project_path,
+        "VIEWER",
+    )
+    .await?;
     ensure_local_git(&project_path)?;
     let path = validate_git_path(&path)?;
     if staged {
@@ -972,6 +1003,8 @@ pub(crate) async fn git_discard(
     untracked: bool,
     state: State<'_, AppState>,
 ) -> Result<(), AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "DEVELOPER")
+        .await?;
     ensure_local_git(&project_path)?;
     let path = validate_git_path(&path)?;
     if untracked {
@@ -998,7 +1031,16 @@ pub struct GitIdentity {
 }
 
 #[tauri::command]
-pub(crate) async fn git_identity(project_path: String) -> Result<GitIdentity, AppError> {
+pub(crate) async fn git_identity(
+    project_path: String,
+    __tenancy_state: State<'_, AppState>,
+) -> Result<GitIdentity, AppError> {
+    crate::tenancy::require_project_access(
+        &crate::pool(&__tenancy_state)?,
+        &project_path,
+        "VIEWER",
+    )
+    .await?;
     ensure_local_git(&project_path)?;
     let read = |key: &str| {
         run_git(&project_path, &["config", "--get", key])
@@ -1045,7 +1087,16 @@ pub(crate) fn parse_refs(output: &str) -> Vec<GitRef> {
 }
 
 #[tauri::command]
-pub(crate) async fn git_refs(project_path: String) -> Result<Vec<GitRef>, AppError> {
+pub(crate) async fn git_refs(
+    project_path: String,
+    __tenancy_state: State<'_, AppState>,
+) -> Result<Vec<GitRef>, AppError> {
+    crate::tenancy::require_project_access(
+        &crate::pool(&__tenancy_state)?,
+        &project_path,
+        "VIEWER",
+    )
+    .await?;
     ensure_local_git(&project_path)?;
     let output = run_git(
         &project_path,
@@ -1103,7 +1154,14 @@ pub(crate) fn parse_name_status(output: &str) -> Vec<(String, String)> {
 pub(crate) async fn git_compare(
     project_path: String,
     base: String,
+    __tenancy_state: State<'_, AppState>,
 ) -> Result<GitComparison, AppError> {
+    crate::tenancy::require_project_access(
+        &crate::pool(&__tenancy_state)?,
+        &project_path,
+        "VIEWER",
+    )
+    .await?;
     ensure_local_git(&project_path)?;
     let base = resolve_worktree_base(&project_path, Some(&base))?
         .ok_or_else(|| AppError::Git("informe a referência base".into()))?;
@@ -1144,7 +1202,14 @@ pub(crate) async fn git_show_file_at(
     project_path: String,
     rev: String,
     path: String,
+    __tenancy_state: State<'_, AppState>,
 ) -> Result<String, AppError> {
+    crate::tenancy::require_project_access(
+        &crate::pool(&__tenancy_state)?,
+        &project_path,
+        "VIEWER",
+    )
+    .await?;
     ensure_local_git(&project_path)?;
     let path = validate_git_path(&path)?;
     let rev = validate_git_branch(&rev)?;
@@ -1251,6 +1316,8 @@ pub(crate) async fn git_apply_hunk(
     unstage: bool,
     state: State<'_, AppState>,
 ) -> Result<(), AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "DEVELOPER")
+        .await?;
     ensure_local_git(&project_path)?;
     let path = apply_hunk_to_index(&project_path, &patch, unstage)?;
     audit(
@@ -1273,7 +1340,14 @@ pub(crate) async fn git_apply_hunk(
 pub(crate) async fn git_check_ignored(
     project_path: String,
     paths: Vec<String>,
+    __tenancy_state: State<'_, AppState>,
 ) -> Result<Vec<String>, AppError> {
+    crate::tenancy::require_project_access(
+        &crate::pool(&__tenancy_state)?,
+        &project_path,
+        "VIEWER",
+    )
+    .await?;
     if paths.is_empty() || parse_remote_project_path(&project_path)?.is_some() {
         return Ok(Vec::new());
     }
@@ -1621,9 +1695,12 @@ mod tests {
         fs::write(root.join("a.txt"), "1\n2\n3\n4\n").unwrap();
         git(&root, &["commit", "-qam", "feature"]);
 
-        let comparison =
-            tauri::async_runtime::block_on(git_compare(project.to_string(), "main".into()))
-                .unwrap();
+        let comparison = tauri::async_runtime::block_on(git_compare(
+            project.to_string(),
+            "main".into(),
+            crate::gate_state(),
+        ))
+        .unwrap();
         assert_eq!(comparison.files.len(), 1);
         assert_eq!(
             (comparison.files[0].additions, comparison.files[0].deletions),
@@ -1631,37 +1708,49 @@ mod tests {
         );
         assert!(tauri::async_runtime::block_on(git_compare(
             project.to_string(),
-            "nao-existe".into()
+            "nao-existe".into(),
+            crate::gate_state()
         ))
         .is_err());
         assert!(tauri::async_runtime::block_on(git_compare(
             project.to_string(),
-            "--output=x".into()
+            "--output=x".into(),
+            crate::gate_state()
         ))
         .is_err());
         let original = tauri::async_runtime::block_on(git_show_file_at(
             project.to_string(),
             comparison.merge_base.clone(),
             "a.txt".into(),
+            crate::gate_state(),
         ))
         .unwrap();
         assert_eq!(original, "1\n2\n");
 
         fs::write(root.join("a.txt"), "mudou\n").unwrap();
         fs::write(root.join("com espaço.txt"), "y\ny\n").unwrap();
-        let unstaged =
-            tauri::async_runtime::block_on(git_numstat(project.to_string(), false)).unwrap();
+        let unstaged = tauri::async_runtime::block_on(git_numstat(
+            project.to_string(),
+            false,
+            crate::gate_state(),
+        ))
+        .unwrap();
         assert!(unstaged.iter().any(|e| e.path == "com espaço.txt"
             && e.additions == Some(2)
             && e.deletions == Some(1)));
         git(&root, &["add", "a.txt"]);
-        let staged =
-            tauri::async_runtime::block_on(git_numstat(project.to_string(), true)).unwrap();
+        let staged = tauri::async_runtime::block_on(git_numstat(
+            project.to_string(),
+            true,
+            crate::gate_state(),
+        ))
+        .unwrap();
         assert_eq!(staged.len(), 1);
         let diff = tauri::async_runtime::block_on(git_file_diff(
             project.to_string(),
             "a.txt".into(),
             true,
+            crate::gate_state(),
         ))
         .unwrap();
         assert!(diff.contains("+mudou"));
@@ -1677,9 +1766,13 @@ mod tests {
         run_git_discard(project, "novo.txt", true);
         assert!(!root.join("novo.txt").exists() && root.join("outro.txt").exists());
 
-        let identity = tauri::async_runtime::block_on(git_identity(project.to_string())).unwrap();
+        let identity =
+            tauri::async_runtime::block_on(git_identity(project.to_string(), crate::gate_state()))
+                .unwrap();
         assert_eq!(identity.email.as_deref(), Some("qa@test.invalid"));
-        let refs = tauri::async_runtime::block_on(git_refs(project.to_string())).unwrap();
+        let refs =
+            tauri::async_runtime::block_on(git_refs(project.to_string(), crate::gate_state()))
+                .unwrap();
         assert!(refs.iter().any(|r| r.name == "main" && r.kind == "branch"));
 
         // Amend: permitido sem upstream; bloqueado quando o commit já foi enviado.

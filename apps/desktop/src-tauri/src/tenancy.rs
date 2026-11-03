@@ -32,6 +32,10 @@ pub struct RemoteWorkspace {
     pub role: String,
 }
 
+/// Papel de organização em cache só vale para AÇÕES DE ESCRITA por este tempo desde a última sincronização com a API.
+/// Passado isso (ex.: rebaixamento ocorrido enquanto offline), escrita é recusada até sincronizar de novo; leitura continua.
+pub const ROLE_CACHE_TTL_SECS: i64 = 3600;
+
 pub fn role_rank(role: &str) -> Option<u8> {
     match role {
         "VIEWER" => Some(0),
@@ -153,6 +157,72 @@ pub async fn project_tenant(db: &SqlitePool, project_path: &str) -> Result<Tenan
     }
 }
 
+pub fn is_stale(synced_at: &str) -> bool {
+    chrono::DateTime::parse_from_rfc3339(synced_at)
+        .map(|at| (Utc::now() - at.with_timezone(&Utc)).num_seconds() > ROLE_CACHE_TTL_SECS)
+        .unwrap_or(true)
+}
+
+/// Esquece os dados LOCAIS de um Workspace de organização do qual o usuário não faz mais parte: apaga só linhas do
+/// banco (projetos, conexões, execuções, perfis). Nunca toca em arquivos do disco nem em dados do Pessoal.
+pub async fn forget_workspace(db: &SqlitePool, tenant_id: &str) -> Result<u64, AppError> {
+    let tenant =
+        sqlx::query_as::<_, (String, i64)>("SELECT kind, available FROM tenants WHERE id = ?")
+            .bind(tenant_id)
+            .fetch_optional(db)
+            .await?
+            .ok_or_else(|| AppError::Permission("Workspace desconhecido".into()))?;
+    if tenant.0 != "organization" {
+        return Err(AppError::Permission(
+            "o Workspace Pessoal não pode ser esquecido".into(),
+        ));
+    }
+    if tenant.1 != 0 {
+        return Err(AppError::Permission(
+            "você ainda tem acesso a este Workspace; saia dele pela conta Cactos antes".into(),
+        ));
+    }
+    let mut tx = db.begin().await?;
+    let paths: Vec<String> = sqlx::query_scalar("SELECT path FROM projects WHERE tenant_id = ?")
+        .bind(tenant_id)
+        .fetch_all(&mut *tx)
+        .await?;
+    let mut removed = 0u64;
+    for path in &paths {
+        for table in [
+            "orch_tasks",
+            "orch_events",
+            "orch_memory",
+            "orch_plans",
+            "orch_settings",
+        ] {
+            let sql = format!("DELETE FROM {table} WHERE project_path = ?");
+            removed += sqlx::query(&sql)
+                .bind(path)
+                .execute(&mut *tx)
+                .await?
+                .rows_affected();
+        }
+    }
+    for sql in [
+        "DELETE FROM projects WHERE tenant_id = ?",
+        "DELETE FROM ssh_connections WHERE tenant_id = ?",
+        "DELETE FROM orch_teams WHERE tenant_id = ?",
+        "DELETE FROM orchestration_profiles WHERE tenant_id = ?",
+        "DELETE FROM org_policies WHERE tenant_id = ?",
+        "DELETE FROM notification_prefs WHERE tenant_id = ?",
+        "DELETE FROM tenants WHERE id = ?",
+    ] {
+        removed += sqlx::query(sql)
+            .bind(tenant_id)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+    }
+    tx.commit().await?;
+    Ok(removed)
+}
+
 /// Tenant ativo, exigindo papel que possa criar recursos (DEVELOPER+).
 pub async fn active_for_create(db: &SqlitePool) -> Result<Tenant, AppError> {
     let tenant = active(db).await?;
@@ -184,6 +254,18 @@ pub async fn require_project_access(
     }
     let have = role_rank(&tenant.role).unwrap_or(0);
     let need = role_rank(minimum).unwrap_or(3);
+    if tenant.kind == "organization" && need >= 1 {
+        let synced: String = sqlx::query_scalar("SELECT updated_at FROM tenants WHERE id = ?")
+            .bind(&tenant.id)
+            .fetch_one(db)
+            .await?;
+        if is_stale(&synced) {
+            return Err(AppError::Permission(format!(
+                "as permissões do Workspace {} não foram confirmadas pela conta Cactos na última hora; conecte-se para continuar",
+                tenant.name
+            )));
+        }
+    }
     if have < need {
         return Err(AppError::Permission(format!(
             "papel {} no Workspace {} não permite esta ação (mínimo {minimum})",
@@ -191,6 +273,70 @@ pub async fn require_project_access(
         )));
     }
     Ok(tenant)
+}
+
+/// Workspace dono de uma conexão SSH.
+pub async fn connection_tenant(db: &SqlitePool, connection_id: &str) -> Result<Tenant, AppError> {
+    sqlx::query_as::<_, Tenant>(
+        "SELECT t.id, t.kind, t.name, t.remote_org_id, t.role FROM ssh_connections c \
+         JOIN tenants t ON t.id = c.tenant_id WHERE c.id = ? AND t.available = 1",
+    )
+    .bind(connection_id)
+    .fetch_optional(db)
+    .await?
+    .ok_or_else(|| AppError::Permission("conexão SSH não encontrada".into()))
+}
+
+/// Usar uma conexão exige papel mínimo no Workspace dono dela (mesma mensagem para inexistente e de outro Workspace
+/// sem acesso, para não revelar ids). Quando `project_path` é um projeto registrado, a conexão precisa ser do mesmo Workspace.
+pub async fn require_connection_access(
+    db: &SqlitePool,
+    connection_id: &str,
+    minimum: &str,
+    project_path: Option<&str>,
+) -> Result<Tenant, AppError> {
+    let tenant = connection_tenant(db, connection_id).await?;
+    if role_rank(&tenant.role).unwrap_or(0) < role_rank(minimum).unwrap_or(3) {
+        return Err(AppError::Permission(format!(
+            "papel {} no Workspace {} não permite usar esta conexão",
+            tenant.role, tenant.name
+        )));
+    }
+    if let Some(path) = project_path {
+        let owner =
+            sqlx::query_scalar::<_, String>("SELECT tenant_id FROM projects WHERE path = ?")
+                .bind(path)
+                .fetch_optional(db)
+                .await?;
+        if let Some(owner) = owner {
+            if owner != tenant.id {
+                return Err(AppError::Permission(
+                    "a conexão SSH pertence a outro Workspace".into(),
+                ));
+            }
+        }
+    }
+    Ok(tenant)
+}
+
+#[tauri::command]
+pub(crate) async fn tenancy_forget(
+    tenant_id: String,
+    state: tauri::State<'_, crate::AppState>,
+) -> Result<u64, AppError> {
+    forget_workspace(&crate::pool(&state)?, &tenant_id).await
+}
+
+/// Organizações que o usuário perdeu (ocultas) e cujos dados locais ainda existem.
+#[tauri::command]
+pub(crate) async fn tenancy_orphans(
+    state: tauri::State<'_, crate::AppState>,
+) -> Result<Vec<Tenant>, AppError> {
+    Ok(sqlx::query_as::<_, Tenant>(
+        "SELECT id, kind, name, remote_org_id, role FROM tenants WHERE kind = 'organization' AND available = 0 ORDER BY name",
+    )
+    .fetch_all(&crate::pool(&state)?)
+    .await?)
 }
 
 #[tauri::command]
@@ -325,6 +471,103 @@ mod tests {
         assert!(require_project_access(&db, "/orgB", "VIEWER")
             .await
             .is_err());
+    }
+
+    #[tokio::test]
+    async fn conexao_ssh_so_vale_no_workspace_dono_e_com_papel_suficiente() {
+        let db = db().await;
+        sync(&db, &[org("a", "VIEWER"), org("b", "OWNER")])
+            .await
+            .unwrap();
+        for (id, tenant) in [("s-p", PERSONAL), ("s-a", "org:a"), ("s-b", "org:b")] {
+            sqlx::query("INSERT INTO ssh_connections (id, name, host, username, created_at, updated_at, tenant_id) VALUES (?, ?, 'h', 'u', 'x', 'x', ?)")
+                .bind(id).bind(id).bind(tenant).execute(&db).await.unwrap();
+        }
+        add_project(&db, "ssh://s-b/srv", "org:b").await;
+        assert!(require_connection_access(&db, "s-p", "DEVELOPER", None)
+            .await
+            .is_ok());
+        assert!(
+            require_connection_access(&db, "s-b", "DEVELOPER", Some("ssh://s-b/srv"))
+                .await
+                .is_ok()
+        );
+        // VIEWER não executa; projeto da org B não pode usar a conexão da org A nem a pessoal.
+        assert!(require_connection_access(&db, "s-a", "DEVELOPER", None)
+            .await
+            .is_err());
+        assert!(
+            require_connection_access(&db, "s-a", "VIEWER", Some("ssh://s-b/srv"))
+                .await
+                .is_err()
+        );
+        assert!(
+            require_connection_access(&db, "s-p", "DEVELOPER", Some("ssh://s-b/srv"))
+                .await
+                .is_err()
+        );
+        assert!(
+            require_connection_access(&db, "inexistente", "VIEWER", None)
+                .await
+                .is_err()
+        );
+        // Perdeu acesso à org B: a conexão dela deixa de ser utilizável.
+        sync(&db, &[org("a", "VIEWER")]).await.unwrap();
+        assert!(require_connection_access(&db, "s-b", "VIEWER", None)
+            .await
+            .is_err());
+    }
+
+    #[tokio::test]
+    async fn papel_em_cache_vencido_bloqueia_escrita_mas_nao_leitura() {
+        let db = db().await;
+        sync(&db, &[org("a", "OWNER")]).await.unwrap();
+        add_project(&db, "/orgA", "org:a").await;
+        assert!(require_project_access(&db, "/orgA", "DEVELOPER")
+            .await
+            .is_ok());
+        let old = (Utc::now() - chrono::Duration::seconds(ROLE_CACHE_TTL_SECS + 60)).to_rfc3339();
+        sqlx::query("UPDATE tenants SET updated_at = ? WHERE id = 'org:a'")
+            .bind(old)
+            .execute(&db)
+            .await
+            .unwrap();
+        assert!(require_project_access(&db, "/orgA", "DEVELOPER")
+            .await
+            .is_err());
+        assert!(require_project_access(&db, "/orgA", "VIEWER").await.is_ok());
+        // Sincronizar de novo (rebaixado para VIEWER) renova a confirmação e aplica o novo papel.
+        sync(&db, &[org("a", "VIEWER")]).await.unwrap();
+        assert!(require_project_access(&db, "/orgA", "DEVELOPER")
+            .await
+            .is_err());
+        assert!(require_project_access(&db, "/orgA", "VIEWER").await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn esquecer_workspace_remove_so_dados_da_organizacao_perdida() {
+        let db = db().await;
+        sync(&db, &[org("a", "OWNER")]).await.unwrap();
+        add_project(&db, "/orgA", "org:a").await;
+        add_project(&db, "/pessoal", PERSONAL).await;
+        sqlx::query("INSERT INTO orch_tasks (id, project_path, title, created_at, updated_at) VALUES ('t1','/orgA','x','x','x'), ('t2','/pessoal','y','x','x')")
+            .execute(&db).await.unwrap();
+        // Ainda com acesso, ou o Pessoal: recusa.
+        assert!(forget_workspace(&db, "org:a").await.is_err());
+        assert!(forget_workspace(&db, PERSONAL).await.is_err());
+        sync(&db, &[]).await.unwrap();
+        assert!(forget_workspace(&db, "org:a").await.unwrap() > 0);
+        let projects: Vec<String> = sqlx::query_scalar("SELECT path FROM projects")
+            .fetch_all(&db)
+            .await
+            .unwrap();
+        assert_eq!(projects, vec!["/pessoal"]);
+        let tasks: Vec<String> = sqlx::query_scalar("SELECT id FROM orch_tasks")
+            .fetch_all(&db)
+            .await
+            .unwrap();
+        assert_eq!(tasks, vec!["t2"]);
+        assert_eq!(list(&db).await.unwrap().len(), 1);
     }
 
     #[tokio::test]

@@ -145,4 +145,32 @@ mod tests {
             assert!(validate_key(bad).is_err(), "{bad}");
         }
     }
+
+    /// Homologação no keyring REAL do SO (rode com `cargo test --lib keyring_real -- --ignored`).
+    /// Prova isolamento entre Workspaces e que a remoção de um não afeta o outro; limpa o que criou.
+    #[test]
+    #[ignore = "usa o keyring real do sistema operacional"]
+    fn keyring_real_isola_segredos_por_workspace() {
+        let bundle = format!("dev.cactoside.test-{}", std::process::id());
+        let key = "token";
+        let a = entry(&bundle, "org:a", key).unwrap();
+        let b = entry(&bundle, "org:b", key).unwrap();
+        let personal = entry(&bundle, "personal", key).unwrap();
+        a.set_password("segredo-a").unwrap();
+        b.set_password("segredo-b").unwrap();
+        assert_eq!(a.get_password().unwrap(), "segredo-a");
+        assert_eq!(b.get_password().unwrap(), "segredo-b");
+        assert!(matches!(
+            personal.get_password(),
+            Err(keyring::Error::NoEntry)
+        ));
+        a.delete_credential().unwrap();
+        assert!(matches!(a.get_password(), Err(keyring::Error::NoEntry)));
+        assert_eq!(
+            b.get_password().unwrap(),
+            "segredo-b",
+            "apagar A não toca em B"
+        );
+        b.delete_credential().unwrap();
+    }
 }
