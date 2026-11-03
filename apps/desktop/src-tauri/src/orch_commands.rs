@@ -220,6 +220,7 @@ pub(crate) async fn orch_snapshot(
 ) -> Result<Snapshot, AppError> {
     let db = pool(&state)?;
     let project = scope(&project_path)?;
+    crate::tenancy::require_project_access(&pool(&state)?, &project, "VIEWER").await?;
     Ok(Snapshot {
         tasks: list_tasks(&db, &project).await?,
         events: list_events(&db, &project, None, 120).await?,
@@ -248,6 +249,7 @@ pub(crate) async fn orch_task_create(
     state: State<'_, AppState>,
 ) -> Result<Task, AppError> {
     let project = scope(&project_path)?;
+    crate::tenancy::require_project_access(&pool(&state)?, &project, "DEVELOPER").await?;
     let task = create_task(&pool(&state)?, &project, input, "task", None, "user").await?;
     changed(&app, &project);
     Ok(task)
@@ -490,6 +492,7 @@ pub(crate) async fn orch_memory_save(
     state: State<'_, AppState>,
 ) -> Result<MemoryEntry, AppError> {
     let project = scope(&project_path)?;
+    crate::tenancy::require_project_access(&pool(&state)?, &project, "DEVELOPER").await?;
     let entry = save_memory(&pool(&state)?, &project, input, "user").await?;
     changed(&app, &project);
     Ok(entry)
@@ -541,6 +544,7 @@ pub(crate) async fn orch_settings_set(
     state: State<'_, AppState>,
 ) -> Result<OrchSettings, AppError> {
     let project = scope(&project_path)?;
+    crate::tenancy::require_project_access(&pool(&state)?, &project, "ADMIN").await?;
     let saved = set_settings(&pool(&state)?, &project, settings).await?;
     changed(&app, &project);
     Ok(saved)
@@ -555,6 +559,7 @@ pub(crate) async fn orch_plan_start(
     state: State<'_, AppState>,
 ) -> Result<PlanRecord, AppError> {
     let project = scope(&project_path)?;
+    crate::tenancy::require_project_access(&pool(&state)?, &project, "DEVELOPER").await?;
     let runner = runner(&app, &state)?;
     let plan = start_plan(&runner.db, &runner, &project, &goal, &agent_id).await?;
     changed(&app, &project);

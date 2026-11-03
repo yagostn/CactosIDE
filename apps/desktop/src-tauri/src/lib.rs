@@ -11,6 +11,7 @@ mod orch_commands;
 mod orch_engine;
 mod orch_model;
 mod orch_store;
+mod tenancy;
 mod workspace_tools;
 
 use std::{
@@ -5189,6 +5190,7 @@ async fn start_agent_runtime(
     database: SqlitePool,
     agents: Arc<Mutex<HashMap<String, AgentSession>>>,
 ) -> Result<AgentSessionRecord, AppError> {
+    tenancy::require_project_access(&database, &project_path, "DEVELOPER").await?;
     let remote_project = parse_remote_project_path(&project_path)?;
     let root = remote_project
         .as_ref()
@@ -6990,9 +6992,11 @@ async fn reconcile_agent_sessions(
 #[tauri::command]
 async fn list_projects(state: State<'_, AppState>) -> Result<Vec<Project>, AppError> {
     let database = pool(&state)?;
+    let tenant_id = tenancy::active_id(&database).await?;
     let mut projects = sqlx::query_as::<_, Project>(
-        "SELECT id, name, path, created_at, updated_at FROM projects ORDER BY updated_at DESC",
+        "SELECT id, name, path, created_at, updated_at FROM projects WHERE tenant_id = ? ORDER BY updated_at DESC",
     )
+    .bind(tenant_id)
     .fetch_all(&database)
     .await?;
     if let Some(root) = option_env!("CACTOS_QA_PROJECT_ROOT") {
@@ -7094,15 +7098,17 @@ async fn create_project(
         created_at: now.clone(),
         updated_at: now,
     };
+    let tenant = tenancy::active_for_create(&database).await?;
     let mut transaction = database.begin().await?;
     sqlx::query(
-        "INSERT INTO projects (id, name, path, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO projects (id, name, path, created_at, updated_at, tenant_id) VALUES (?, ?, ?, ?, ?, ?)",
     )
     .bind(&project.id)
     .bind(&project.name)
     .bind(&project.path)
     .bind(&project.created_at)
     .bind(&project.updated_at)
+    .bind(&tenant.id)
     .execute(&mut *transaction)
     .await?;
     transaction.commit().await?;
@@ -7157,15 +7163,17 @@ async fn add_existing_project(
         created_at: now.clone(),
         updated_at: now,
     };
+    let tenant = tenancy::active_for_create(&database).await?;
     let mut transaction = database.begin().await?;
     sqlx::query(
-        "INSERT INTO projects (id, name, path, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO projects (id, name, path, created_at, updated_at, tenant_id) VALUES (?, ?, ?, ?, ?, ?)",
     )
     .bind(&project.id)
     .bind(&project.name)
     .bind(&project.path)
     .bind(&project.created_at)
     .bind(&project.updated_at)
+    .bind(&tenant.id)
     .execute(&mut *transaction)
     .await?;
     transaction.commit().await?;
@@ -7213,15 +7221,17 @@ async fn create_remote_project(
         created_at: now.clone(),
         updated_at: now,
     };
+    let tenant = tenancy::active_for_create(&database).await?;
     let mut transaction = database.begin().await?;
     sqlx::query(
-        "INSERT INTO projects (id, name, path, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO projects (id, name, path, created_at, updated_at, tenant_id) VALUES (?, ?, ?, ?, ?, ?)",
     )
     .bind(&project.id)
     .bind(&project.name)
     .bind(&project.path)
     .bind(&project.created_at)
     .bind(&project.updated_at)
+    .bind(&tenant.id)
     .execute(&mut *transaction)
     .await?;
     transaction.commit().await?;
@@ -7352,15 +7362,17 @@ async fn clone_project(
         created_at: now.clone(),
         updated_at: now,
     };
+    let tenant = tenancy::active_for_create(&database).await?;
     let mut transaction = database.begin().await?;
     sqlx::query(
-        "INSERT INTO projects (id, name, path, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO projects (id, name, path, created_at, updated_at, tenant_id) VALUES (?, ?, ?, ?, ?, ?)",
     )
     .bind(&project.id)
     .bind(&project.name)
     .bind(&project.path)
     .bind(&project.created_at)
     .bind(&project.updated_at)
+    .bind(&tenant.id)
     .execute(&mut *transaction)
     .await?;
     transaction.commit().await?;
@@ -12210,7 +12222,9 @@ async fn list_ssh_connections(
     state: State<'_, AppState>,
 ) -> Result<Vec<SshConnectionRecord>, AppError> {
     let database = pool(&state)?;
-    Ok(sqlx::query_as::<_, SshConnectionRecord>("SELECT id, name, host, port, username, identity_file, forward_agent, created_at, updated_at FROM ssh_connections ORDER BY updated_at DESC")
+    let tenant_id = tenancy::active_id(&database).await?;
+    Ok(sqlx::query_as::<_, SshConnectionRecord>("SELECT id, name, host, port, username, identity_file, forward_agent, created_at, updated_at FROM ssh_connections WHERE tenant_id = ? ORDER BY updated_at DESC")
+        .bind(tenant_id)
         .fetch_all(&database)
         .await?)
 }
@@ -12403,8 +12417,13 @@ async fn save_ssh_connection(
     let port = validate_ssh_port(input.port.unwrap_or(22))?;
     let identity_file = validate_identity_file(input.identity_file.as_deref())?;
     let now = Utc::now().to_rfc3339();
-    sqlx::query("INSERT INTO ssh_connections (id, name, host, port, username, identity_file, forward_agent, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, host=excluded.host, port=excluded.port, username=excluded.username, identity_file=excluded.identity_file, forward_agent=excluded.forward_agent, updated_at=excluded.updated_at")
-        .bind(&id).bind(name).bind(host).bind(port).bind(username).bind(identity_file).bind(input.forward_agent.unwrap_or(false) as i64).bind(&now).bind(&now).execute(&database).await?;
+    let tenant = tenancy::active_for_create(&database).await?;
+    // O upsert só atualiza linha do MESMO Workspace: um id de outro Workspace não é sobrescrito.
+    let saved = sqlx::query("INSERT INTO ssh_connections (id, name, host, port, username, identity_file, forward_agent, created_at, updated_at, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, host=excluded.host, port=excluded.port, username=excluded.username, identity_file=excluded.identity_file, forward_agent=excluded.forward_agent, updated_at=excluded.updated_at WHERE ssh_connections.tenant_id = excluded.tenant_id")
+        .bind(&id).bind(name).bind(host).bind(port).bind(username).bind(identity_file).bind(input.forward_agent.unwrap_or(false) as i64).bind(&now).bind(&now).bind(&tenant.id).execute(&database).await?;
+    if saved.rows_affected() == 0 {
+        return Err(AppError::Permission("conexão pertence a outro Workspace".into()));
+    }
     Ok(sqlx::query_as::<_, SshConnectionRecord>("SELECT id, name, host, port, username, identity_file, forward_agent, created_at, updated_at FROM ssh_connections WHERE id = ?")
         .bind(id).fetch_one(&database).await?)
 }
@@ -12415,8 +12434,10 @@ async fn delete_ssh_connection(
     state: State<'_, AppState>,
 ) -> Result<(), AppError> {
     let database = pool(&state)?;
-    sqlx::query("DELETE FROM ssh_connections WHERE id = ?")
+    let tenant = tenancy::active_for_create(&database).await?;
+    sqlx::query("DELETE FROM ssh_connections WHERE id = ? AND tenant_id = ?")
         .bind(connection_id)
+        .bind(tenant.id)
         .execute(&database)
         .await?;
     Ok(())
@@ -14232,6 +14253,10 @@ pub fn run() {
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
             log_frontend_boot,
+            tenancy::tenancy_list,
+            tenancy::tenancy_active,
+            tenancy::tenancy_set_active,
+            tenancy::tenancy_sync,
             setup_git_status,
             setup_github_login,
             updater_status,

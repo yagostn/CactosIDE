@@ -105,6 +105,7 @@ import { resolveShortcut } from './lib/shortcuts';
 import type { WorktreeItem } from './lib/workspace-options';
 import { useIdeStore } from './stores/ide-store';
 import { useLayoutStore } from './stores/layout-store';
+import { useTenancyStore } from './stores/tenancy-store';
 import { useGlobalTerminal } from './stores/global-terminal-store';
 import { useRightPanelStore, type RightTab } from './stores/right-panel-store';
 import { buildAgentTab } from './components/layout/agent-menu-model';
@@ -190,6 +191,7 @@ export function App() {
   const activeWorkspace = useIdeStore((state) => state.activeWorkspace);
   const setActiveWorkspace = useIdeStore((state) => state.setActiveWorkspace);
   const { setRightOpen, toggleSidebar, toggleRight } = useLayoutStore();
+  const tenantRevision = useTenancyStore((state) => state.revision);
   const rightTab = useRightPanelStore((state) => (activeWorkspace?.id ? state.activeByWorkspace[activeWorkspace.id] : undefined) ?? state.fallback);
   const toggleGlobalTerminal = useGlobalTerminal((state) => state.toggle);
 
@@ -922,7 +924,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [activateWorkspace, setActiveProject, setActiveWorkspace, setProjects]);
+  }, [activateWorkspace, setActiveProject, setActiveWorkspace, setProjects, tenantRevision]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {

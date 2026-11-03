@@ -465,3 +465,7 @@ html[data-theme='daylight'] .chat-avatar img[src*='openai_dark'], html[data-them
 .cx-terminal-banner button { flex: none; border: 0; background: transparent; color: inherit; cursor: pointer; padding: 2px 4px; border-radius: 4px; }
 .cx-terminal-banner button:hover { background: var(--surface-hover); }
 .terminal-launching { display: grid; place-items: center; height: 100%; font-size: 12px; color: var(--text-muted); }
+
+.cx-workspace-switcher { display: inline-flex; align-items: center; gap: 4px; max-width: 120px; min-width: 0; height: 22px; padding: 0 6px; border: 1px solid var(--border, #2a2a2a); border-radius: 6px; background: transparent; color: var(--text-muted, #a1a1a1); font-size: 11px; cursor: pointer; }
+.cx-workspace-switcher:hover { color: var(--text, #fff); border-color: var(--accent, #22c55e); }
+.cx-menu-note { display: block; padding: 6px 10px; color: var(--text-muted, #a1a1a1); font-size: 11px; }

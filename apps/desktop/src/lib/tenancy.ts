@@ -1,0 +1,59 @@
+import { invoke } from '@tauri-apps/api/core';
+import { cactosAuthConfigured, cactosSessionHeaders, cactosApiUrl } from './auth-client';
+import { isTauriRuntime } from './runtime';
+
+export type TenantRole = 'VIEWER' | 'DEVELOPER' | 'ADMIN' | 'OWNER';
+export type Tenant = {
+  id: string;
+  kind: 'personal' | 'organization';
+  name: string;
+  remoteOrgId: string | null;
+  role: TenantRole;
+};
+export type RemoteWorkspace = { id: string; kind: string; name: string; role: string };
+
+export const PERSONAL_TENANT: Tenant = {
+  id: 'personal',
+  kind: 'personal',
+  name: 'Pessoal',
+  remoteOrgId: null,
+  role: 'OWNER',
+};
+
+export async function listTenants(): Promise<Tenant[]> {
+  return isTauriRuntime ? invoke<Tenant[]>('tenancy_list') : [PERSONAL_TENANT];
+}
+export async function activeTenant(): Promise<Tenant> {
+  return isTauriRuntime ? invoke<Tenant>('tenancy_active') : PERSONAL_TENANT;
+}
+export async function setActiveTenant(tenantId: string): Promise<Tenant> {
+  if (!isTauriRuntime) return PERSONAL_TENANT;
+  return invoke<Tenant>('tenancy_set_active', { tenantId });
+}
+export async function syncTenants(workspaces: RemoteWorkspace[]): Promise<Tenant[]> {
+  return isTauriRuntime ? invoke<Tenant[]>('tenancy_sync', { workspaces }) : [PERSONAL_TENANT];
+}
+
+/** Organizações reais do usuário na API. Sem sessão/URL configurada, não faz chamada de rede. */
+export async function fetchRemoteWorkspaces(signedIn: boolean): Promise<RemoteWorkspace[]> {
+  if (!signedIn || !cactosAuthConfigured) return [];
+  const response = await fetch(`${cactosApiUrl}/api/workspaces`, {
+    credentials: 'include',
+    headers: { 'content-type': 'application/json', ...cactosSessionHeaders() },
+  });
+  if (!response.ok) throw new Error('Não foi possível carregar seus Workspaces.');
+  return ((await response.json()) as { workspaces: RemoteWorkspace[] }).workspaces;
+}
+
+export async function createOrganization(name: string): Promise<void> {
+  const response = await fetch(`${cactosApiUrl}/api/orgs`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'content-type': 'application/json', ...cactosSessionHeaders() },
+    body: JSON.stringify({ name }),
+  });
+  if (!response.ok) {
+    const body = (await response.json().catch(() => ({}))) as { message?: string };
+    throw new Error(body.message ?? 'Não foi possível criar a organização.');
+  }
+}
