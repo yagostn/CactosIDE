@@ -5418,6 +5418,8 @@ async fn start_agent_runtime(
         if sandbox == "workspace-write" {
             command.stdin(Stdio::piped());
         } else {
+            // `--` encerra as opções: flags variádicas (`--permission-prompts`, `--tools`) engoliriam o prompt.
+            agent_arguments.push("--".to_string());
             agent_arguments.push(prompt.to_string());
         }
     }
@@ -5677,6 +5679,8 @@ async fn resume_agent_runtime(
         if sandbox == "workspace-write" {
             command.stdin(Stdio::piped());
         } else {
+            // `--` encerra as opções: flags variádicas (`--permission-prompts`, `--tools`) engoliriam o prompt.
+            agent_arguments.push("--".to_string());
             agent_arguments.push(prompt.to_string());
         }
     }

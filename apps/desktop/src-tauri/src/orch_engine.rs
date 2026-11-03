@@ -441,6 +441,22 @@ pub(crate) async fn start_task<R: AgentRunner>(
         if let Some(path) = &target.worktree_path {
             cwd = path.clone();
         }
+    } else if let Some(upstream) = upstream_worktree(&task, &all).filter(|_| {
+        task.sandbox == "read-only" && task.isolation != "worktree" && task.kind == "task"
+    }) {
+        // Etapa somente leitura que depende de UMA tarefa com worktree: lê o trabalho dela (ainda não integrado),
+        // sem poder escrever nele.
+        add_event(
+            db,
+            &task.project_path,
+            Some(&task.id),
+            "context.workdir",
+            "supervisor",
+            "Leitura no worktree da etapa anterior (resultado ainda não integrado ao projeto)",
+            serde_json::json!({ "path": upstream }),
+        )
+        .await?;
+        cwd = upstream;
     } else if task.isolation == "worktree" {
         if worktree_path.is_none() {
             let project = task.project_path.clone();
@@ -753,6 +769,18 @@ async fn finalize_success(
     )
     .await?;
     Ok(())
+}
+
+/// Worktree (existente em disco) da única dependência concluída que tem um; nenhuma ou várias → `None`.
+fn upstream_worktree(task: &Task, all: &[Task]) -> Option<String> {
+    let mut found = task
+        .depends_on
+        .iter()
+        .filter_map(|id| all.iter().find(|t| &t.id == id))
+        .filter_map(|t| t.worktree_path.clone())
+        .filter(|path| std::path::Path::new(path).is_dir());
+    let first = found.next()?;
+    found.next().is_none().then_some(first)
 }
 
 /// Atualiza o estado das tarefas a partir das sessões reais, propaga bloqueios e (opcionalmente) despacha as prontas.
@@ -2107,6 +2135,63 @@ mod tests {
             "a sessão em execução foi cancelada"
         );
         cleanup(&d);
+    }
+
+    #[tokio::test]
+    async fn revisor_somente_leitura_le_o_worktree_da_etapa_anterior() {
+        let db = memory_db().await;
+        let d = repo("upstream");
+        let p = d.display().to_string();
+        let runner = FakeRunner::new();
+        let impl_task = create_task(
+            &db,
+            &p,
+            TaskInput {
+                assignee: Some("codex".into()),
+                sandbox: Some("workspace-write".into()),
+                isolation: Some("worktree".into()),
+                ..input("implementa")
+            },
+            "task",
+            None,
+            "user",
+        )
+        .await
+        .unwrap();
+        start_task(&db, &runner, &impl_task.id, StartOptions::default(), "user")
+            .await
+            .unwrap();
+        reconcile(&db, &runner, &p).await.unwrap();
+        let worktree = get_task(&db, &impl_task.id)
+            .await
+            .unwrap()
+            .worktree_path
+            .unwrap();
+        sqlx::query("UPDATE orch_tasks SET status = 'done' WHERE id = ?")
+            .bind(&impl_task.id)
+            .execute(&db)
+            .await
+            .unwrap();
+        let reviewer = create_task(
+            &db,
+            &p,
+            TaskInput {
+                assignee: Some("claude".into()),
+                depends_on: vec![impl_task.id.clone()],
+                ..input("revisa")
+            },
+            "task",
+            None,
+            "user",
+        )
+        .await
+        .unwrap();
+        start_task(&db, &runner, &reviewer.id, StartOptions::default(), "user")
+            .await
+            .unwrap();
+        let started = runner.started();
+        assert_eq!(started.last().unwrap().project_path, worktree);
+        assert_eq!(started.last().unwrap().sandbox, "read-only");
     }
 
     async fn chat_session(db: &SqlitePool, runner: &FakeRunner, project: &str) -> String {
