@@ -4,6 +4,7 @@ import { initLandingMotion } from './landing-motion';
 import { renderDocsRoute } from './docs/docs';
 import { branchNodes, cactusSvg, featureIcon, TOUR } from './landing-cactus';
 import { detectDesktopOS, detectArchitecture, isMobileDevice } from '@/lib/detect-os';
+import { fetchMacOSDownloads, type MacOSDownload } from '@/lib/github-macos-downloads';
 
 type User = { id: string; name: string; email: string; role: string; emailVerified: boolean };
 type Artifact = {
@@ -24,6 +25,7 @@ let selectedReleaseChannel: 'alpha' | 'stable' = 'stable';
 let publicRelease: PublicRelease | null = null;
 let publicReleaseStatus: 'loading' | 'ready' | 'unavailable' = 'loading';
 let detectedArchitecture: 'arm64' | 'x64' | null = null;
+let macosDownloads: MacOSDownload[] = [];
 /** Desliga as animações da landing antes de trocar o conteúdo de `root`. */
 let disposeLandingMotion: (() => void) | null = null;
 
@@ -287,6 +289,13 @@ function artifactsFor(platform: Platform) {
   return exact.length ? exact : list;
 }
 
+function macOSArtifactFor(arch: 'arm64' | 'x64') {
+  return publicReleaseStatus === 'ready'
+    ? publicRelease?.artifacts.find((artifact) => artifact.platform === 'macos' && artifact.arch === arch) ??
+        macosDownloads.find((artifact) => artifact.arch === arch)
+    : macosDownloads.find((artifact) => artifact.arch === arch);
+}
+
 function variantLabel(platform: Platform, arch: string): string {
   return INSTALLERS[platform].variants.find((variant) => variant.arch === arch)?.label ?? arch;
 }
@@ -309,7 +318,12 @@ function heroDownloadHtml(): string {
     return `<p class="lp-hero-note">Escolha o seu sistema:</p><div class="lp-os-choices">${choices}</div>`;
   }
   const kind = INSTALLERS[platform].kind;
-  const ready = artifactsFor(platform);
+  const ready = platform === 'macos'
+    ? INSTALLERS.macos.variants.flatMap(({ arch }) => {
+        const artifact = macOSArtifactFor(arch);
+        return artifact ? [artifact] : [];
+      })
+    : artifactsFor(platform);
   const others = PLATFORM_ORDER.filter((id) => id !== platform);
   const alsoFor = `<a class="lp-quiet-link" href="#downloads">Também para ${PLATFORM_LABELS[others[0]]} e ${PLATFORM_LABELS[others[1]]}</a>`;
   if (ready.length === 1) {
@@ -638,7 +652,9 @@ function renderPublicRelease(): string {
       ? '<p class="release-status">Consultando a versão mais recente…</p>'
       : release
         ? `<p class="release-status"><strong>Versão ${escapeHtml(release.version)}</strong>, publicada em ${new Date(release.publishedAt).toLocaleDateString('pt-BR')}</p>`
-        : `<p class="release-status">Ainda não há instaladores publicados no canal ${channelName}. Os formatos de cada sistema estão abaixo.</p><button type="button" data-retry-release>Atualizar lista</button>`;
+        : macosDownloads.length
+          ? `<p class="release-status">Não há uma release completa no canal ${channelName}. Downloads macOS publicados (${macosDownloads.map((item) => escapeHtml(item.version)).join(', ')}) aparecem abaixo.</p><button type="button" data-retry-release>Atualizar lista</button>`
+          : `<p class="release-status">Ainda não há instaladores publicados no canal ${channelName}. Os formatos de cada sistema estão abaixo.</p><button type="button" data-retry-release>Atualizar lista</button>`;
   const detected = detectedPlatform();
   const order = detected ? [detected, ...PLATFORM_ORDER.filter((id) => id !== detected)] : PLATFORM_ORDER;
   const cards = order
@@ -646,13 +662,15 @@ function renderPublicRelease(): string {
       const { kind, variants } = INSTALLERS[platform];
       const files = variants
         .map((variant) => {
-          const artifact = release ? release.artifacts.find((item) => item.platform === platform && item.arch === variant.arch) : undefined;
+          const artifact = platform === 'macos'
+            ? macOSArtifactFor(variant.arch)
+            : release?.artifacts.find((item) => item.platform === platform && item.arch === variant.arch);
           if (artifact) {
             const recommended = platform === detected && (variants.length === 1 || artifact.arch === detectedArchitecture);
             const size = formatSize(artifact.size);
             return `<a class="release-file${recommended ? ' is-recommended' : ''}" href="${escapeHtml(artifact.url)}" rel="noopener noreferrer" download><span><b>${variant.label}</b><small>Arquivo .${kind}${size ? `, ${size}` : ''}</small></span><span class="release-get">${recommended ? 'Recomendado' : 'Baixar'}</span></a>`;
           }
-          return `<div class="release-file is-pending"><span><b>${variant.label}</b><small>Arquivo .${kind}</small></span><span class="release-get">${publicReleaseStatus === 'loading' ? 'Carregando' : 'Em breve'}</span></div>`;
+          return `<div class="release-file is-pending"><span><b>${variant.label}</b><small>Arquivo .${kind}</small></span><span class="release-get">${publicReleaseStatus === 'loading' ? 'Carregando' : platform === 'macos' ? 'Não publicado' : 'Em breve'}</span></div>`;
         })
         .join('');
       return `<section class="release-os${platform === detected ? ' is-current' : ''}" id="download-${platform}"><header>${OS_ICONS[platform]}<b>${PLATFORM_LABELS[platform]}</b>${platform === detected ? '<span class="release-badge">Seu sistema</span>' : ''}</header>${files}</section>`;
@@ -676,8 +694,20 @@ function refreshReleasePanel(): void {
   );
   panel
     .querySelector<HTMLButtonElement>('[data-retry-release]')
-    ?.addEventListener('click', () => void loadPublicRelease());
+    ?.addEventListener('click', () => {
+      void loadPublicRelease();
+      void loadMacOSDownloads();
+    });
   refreshHeroDownload();
+}
+
+async function loadMacOSDownloads(): Promise<void> {
+  try {
+    macosDownloads = await fetchMacOSDownloads();
+  } catch {
+    macosDownloads = [];
+  }
+  refreshReleasePanel();
 }
 
 async function loadPublicRelease(options: { fallbackToAlpha?: boolean } = {}): Promise<void> {
@@ -1469,6 +1499,7 @@ async function loadDownloads() {
 
 renderRoute();
 void loadPublicRelease({ fallbackToAlpha: true });
+void loadMacOSDownloads();
 void detectArchitecture().then((architecture) => {
   detectedArchitecture = architecture;
   refreshReleasePanel();
