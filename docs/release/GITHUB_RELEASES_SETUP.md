@@ -21,15 +21,15 @@ No repositório privado, configure:
 - Opcional, para macOS notarizado: `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID`. Configure os cinco ou nenhum.
 - Opcional, para Windows sem aviso do SmartScreen: `WINDOWS_CERTIFICATE`, `WINDOWS_CERTIFICATE_PASSWORD` e a variable HTTPS `WINDOWS_CERTIFICATE_TIMESTAMP_URL`.
 
+### Distribuição sem custo (decisão atual)
+
+Por decisão do projeto (issue #6), a Cactos é distribuída sem conta Apple Developer e sem certificado Authenticode. Sem os secrets `APPLE_*`, o workflow assina o bundle macOS de forma ad-hoc (`signingIdentity: "-"`), sem notarização; o macOS pode exigir que o usuário autorize a primeira abertura. Sem `WINDOWS_CERTIFICATE`, o SmartScreen pedirá confirmação. As instruções para liberar o app estão em `/docs/instalacao` e na landing. A assinatura do updater (minisign/Tauri) continua obrigatória e não tem custo.
+
 Valores Alpha esperados:
 
 - `CACTOS_API_URL=https://cactos-ide-api-staging-d4322b88bc0d.herokuapp.com`
 - `CACTOS_PUBLIC_RELEASE_REPO=yagostn/cactos-ide-releases`
 - `CACTOS_UPDATER_ENDPOINT=https://cactos-ide-api-staging-d4322b88bc0d.herokuapp.com/api/updates/alpha`
-
-### Distribuição sem custo
-
-Por decisão do projeto (issue #6), a Cactos é distribuída sem conta Apple Developer e sem certificado Authenticode. Sem os secrets `APPLE_*`, o workflow assina o bundle macOS de forma ad-hoc (`signingIdentity: "-"`); sem `WINDOWS_CERTIFICATE`, o instalador Windows funciona e o SmartScreen pede confirmação. As instruções para o usuário liberar o app estão em `/docs/instalacao` e na landing. A assinatura minisign do updater continua obrigatória e não tem custo.
 
 O endpoint deve terminar em `/api/updates/alpha` para versão Alpha e `/api/updates/stable` para Stable. A checagem de configuração rejeita canal divergente. Use a mesma chave pública no build e a chave privada de assinatura no CI. A chave privada nunca entra no repositório nem no frontend. A chave pública pode ser divulgada. **Não existe chave de assinatura configurada atualmente; peça autorização ao proprietário antes de gerar uma nova.** Quando autorizada, use o procedimento oficial do Tauri (`pnpm --filter @cactos-ide/desktop tauri signer generate`), guarde o arquivo privado em cofre seguro, configure privada e senha como secrets e a pública como variable. Preserve a chave privada existente caso alguma instalação já confie nela; trocar a chave sem migração impede atualizações.
 
