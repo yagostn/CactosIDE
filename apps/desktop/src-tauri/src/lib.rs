@@ -15094,6 +15094,9 @@ mod tests {
         ] {
             command.env(key, value);
         }
+        // O ambiente do processo de teste pode já ter locale (ex.: C.UTF-8 na CI); parte de um app aberto pelo Finder.
+        command.env_remove("LANG");
+        command.env_remove("LC_CTYPE");
         apply_terminal_environment(&mut command);
         let get = |key: &str| {
             command
