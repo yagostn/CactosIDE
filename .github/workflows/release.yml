@@ -22,6 +22,8 @@ jobs:
       CACTOS_PUBLIC_RELEASE_REPO: ${{ vars.CACTOS_PUBLIC_RELEASE_REPO }}
       CACTOS_UPDATER_PUBLIC_KEY: ${{ vars.CACTOS_UPDATER_PUBLIC_KEY }}
       CACTOS_UPDATER_ENDPOINT: ${{ vars.CACTOS_UPDATER_ENDPOINT }}
+      VITE_CACTOS_API_URL: ${{ vars.CACTOS_API_URL }}
+      VITE_REQUIRE_CACTOS_AUTH: 'true'
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
