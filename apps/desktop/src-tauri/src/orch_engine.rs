@@ -771,16 +771,34 @@ async fn finalize_success(
     Ok(())
 }
 
-/// Worktree (existente em disco) da única dependência concluída que tem um; nenhuma ou várias → `None`.
+/// Worktree (existente em disco) do qual a tarefa deve ler: o da dependência que tem um. Etapas somente leitura sem
+/// worktree próprio (revisão, análise) são transparentes: a busca continua nas dependências delas, para que uma cadeia
+/// implementa → revisa → analisa leia sempre o código da implementação. Nenhum ou vários worktrees distintos → `None`.
 fn upstream_worktree(task: &Task, all: &[Task]) -> Option<String> {
-    let mut found = task
-        .depends_on
-        .iter()
-        .filter_map(|id| all.iter().find(|t| &t.id == id))
-        .filter_map(|t| t.worktree_path.clone())
-        .filter(|path| std::path::Path::new(path).is_dir());
-    let first = found.next()?;
-    found.next().is_none().then_some(first)
+    fn collect(task: &Task, all: &[Task], seen: &mut Vec<String>, found: &mut Vec<String>) {
+        for dependency in task
+            .depends_on
+            .iter()
+            .filter_map(|id| all.iter().find(|t| &t.id == id))
+        {
+            if seen.contains(&dependency.id) {
+                continue;
+            }
+            seen.push(dependency.id.clone());
+            match &dependency.worktree_path {
+                Some(path) if std::path::Path::new(path).is_dir() => {
+                    if !found.contains(path) {
+                        found.push(path.clone());
+                    }
+                }
+                _ if dependency.sandbox == "read-only" => collect(dependency, all, seen, found),
+                _ => {}
+            }
+        }
+    }
+    let (mut seen, mut found) = (vec![task.id.clone()], Vec::new());
+    collect(task, all, &mut seen, &mut found);
+    (found.len() == 1).then(|| found.remove(0))
 }
 
 /// Atualiza o estado das tarefas a partir das sessões reais, propaga bloqueios e (opcionalmente) despacha as prontas.
@@ -2187,6 +2205,87 @@ mod tests {
         .await
         .unwrap();
         start_task(&db, &runner, &reviewer.id, StartOptions::default(), "user")
+            .await
+            .unwrap();
+        let started = runner.started();
+        assert_eq!(started.last().unwrap().project_path, worktree);
+        assert_eq!(started.last().unwrap().sandbox, "read-only");
+    }
+
+    /// Regressão da homologação real (implementa → revisa → analisa qualidade): a 3ª etapa depende só da revisão,
+    /// que não tem worktree próprio, e lia o projeto principal onde o código da 1ª etapa ainda não existe.
+    #[tokio::test]
+    async fn terceira_etapa_somente_leitura_herda_o_worktree_da_primeira() {
+        let db = memory_db().await;
+        let d = repo("upstream-transitivo");
+        let p = d.display().to_string();
+        let runner = FakeRunner::new();
+        let impl_task = create_task(
+            &db,
+            &p,
+            TaskInput {
+                assignee: Some("claude".into()),
+                sandbox: Some("workspace-write".into()),
+                isolation: Some("worktree".into()),
+                ..input("implementa")
+            },
+            "task",
+            None,
+            "user",
+        )
+        .await
+        .unwrap();
+        start_task(&db, &runner, &impl_task.id, StartOptions::default(), "user")
+            .await
+            .unwrap();
+        reconcile(&db, &runner, &p).await.unwrap();
+        let worktree = get_task(&db, &impl_task.id)
+            .await
+            .unwrap()
+            .worktree_path
+            .unwrap();
+        sqlx::query("UPDATE orch_tasks SET status = 'done' WHERE id = ?")
+            .bind(&impl_task.id)
+            .execute(&db)
+            .await
+            .unwrap();
+        let reviewer = create_task(
+            &db,
+            &p,
+            TaskInput {
+                assignee: Some("codex".into()),
+                depends_on: vec![impl_task.id.clone()],
+                ..input("revisa")
+            },
+            "task",
+            None,
+            "user",
+        )
+        .await
+        .unwrap();
+        start_task(&db, &runner, &reviewer.id, StartOptions::default(), "user")
+            .await
+            .unwrap();
+        sqlx::query("UPDATE orch_tasks SET status = 'done' WHERE id = ?")
+            .bind(&reviewer.id)
+            .execute(&db)
+            .await
+            .unwrap();
+        let quality = create_task(
+            &db,
+            &p,
+            TaskInput {
+                assignee: Some("claude".into()),
+                depends_on: vec![reviewer.id.clone()],
+                ..input("analisa qualidade")
+            },
+            "task",
+            None,
+            "user",
+        )
+        .await
+        .unwrap();
+        start_task(&db, &runner, &quality.id, StartOptions::default(), "user")
             .await
             .unwrap();
         let started = runner.started();
