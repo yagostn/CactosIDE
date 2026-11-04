@@ -18,9 +18,9 @@ A assinatura do updater e a assinatura de código Apple têm propósitos diferen
 - `TAURI_SIGNING_PRIVATE_KEY` e `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: assinatura do updater Tauri.
 - Variables `CACTOS_UPDATER_PUBLIC_KEY` e `CACTOS_UPDATER_ENDPOINT`: chave pública e endpoint HTTPS do updater.
 
-Sem nenhum dos cinco secrets Apple, o workflow assina o bundle de forma ad-hoc e valida com `codesign --verify --deep --strict`. Com os cinco, usa Developer ID e também valida Gatekeeper (`spctl --assess`) e o ticket stapled do DMG (`xcrun stapler validate`). Se só parte dos secrets estiver configurada, o job falha. Essas verificações ainda precisam rodar num workflow real.
+Sem nenhum dos cinco secrets Apple, o workflow usa `signingIdentity: "-"` para criar uma assinatura ad hoc válida no bundle inteiro; o gate `codesign --verify --deep --strict` valida o `.app`. Com os cinco, importa o certificado em keychain efêmero, exige uma identidade `Developer ID Application` explícita e também valida Gatekeeper (`spctl --assess`) e o ticket stapled do DMG (`xcrun stapler validate`). Se só parte dos secrets estiver configurada, o job falha. Builds ad hoc continuam sem notarização e podem exigir autorização individual em Privacidade e Segurança; não é possível remover todos os avisos do Gatekeeper sem Developer ID e notarização.
 
-Um app com assinatura ad-hoc abre em Macs com chip Apple, mas o macOS bloqueia a primeira abertura até o usuário liberar em Ajustes do Sistema → Privacidade e Segurança. Para remover esse passo, é preciso uma identidade Developer ID. A documentação oficial do Tauri descreve [assinatura e notarização macOS](https://v2.tauri.app/distribute/sign/macos/).
+Builds locais também usam assinatura ad hoc por padrão, sem exigir Apple Developer Program. Isso garante integridade estrutural do bundle, não identidade confiável nem notarização. Para distribuir sem aviso em máquinas de terceiros, é necessário Developer ID e notarização. Consulte as instruções de [instalação](../../apps/web/src/docs/pages/instalacao.md) e a documentação oficial do [Tauri](https://v2.tauri.app/distribute/sign/macos/) e da [Apple](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution).
 
 ## Assinatura Authenticode Windows (opcional)
 

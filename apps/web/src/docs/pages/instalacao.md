@@ -37,22 +37,19 @@ chmod +x Cactos-IDE_*_linux-x64.AppImage
 ./Cactos-IDE_*_linux-x64.AppImage
 ```
 
-## Liberar o app na primeira abertura
+## Avisos de segurança na primeira abertura
 
-Os instaladores da Cactos ainda não têm certificado da Apple nem da Microsoft. Os arquivos são verificados por checksum e as atualizações são assinadas, mas, na primeira vez, o sistema pede que você confirme que quer abrir o app.
+Builds macOS sem Apple Developer ID são assinados ad hoc e não notarizados. A assinatura criptográfica dos pacotes do atualizador é independente da assinatura Apple do aplicativo. Por isso, o Gatekeeper pode exigir uma autorização manual e não é possível eliminar todos os avisos em Macs de terceiros sem Developer ID e notarização.
 
 ### macOS
 
-1. Abra a **Cactos IDE**. O macOS avisa que não pode verificar o desenvolvedor. Clique em **Concluído**.
-2. Abra **Ajustes do Sistema → Privacidade e Segurança**.
-3. Role até a mensagem sobre a Cactos IDE e clique em **Abrir mesmo assim**.
-4. Confirme com a senha do Mac.
+1. Baixe a Cactos IDE somente pelo [canal oficial de releases](https://github.com/yagostn/cactos-ide-releases/releases) e confira o checksum publicado, quando disponível.
+2. Mova o app para **Aplicativos** e tente abri-lo uma vez.
+3. Se o aviso disser que o desenvolvedor não pode ser verificado, abra **Ajustes do Sistema → Privacidade e Segurança**, localize o bloqueio recente e escolha **Abrir Mesmo Assim**. Confirme a decisão e a senha do Mac.
 
-Se o macOS disser que o app "está danificado", remova a marca de quarentena pelo Terminal e abra de novo:
+Essa autorização é específica para o app e mantém o Gatekeeper ativo. Não use comandos para remover a quarentena em massa. Se o macOS disser que o app **está danificado** ou a verificação de assinatura falhar, não force a abertura: apague essa cópia, baixe novamente do canal oficial e contate o suporte. Essa mensagem pode indicar um bundle inválido ou alterado, não apenas falta de notarização.
 
-```bash
-xattr -dr com.apple.quarantine "/Applications/Cactos IDE.app"
-```
+O macOS pode não oferecer **Abrir Mesmo Assim** para um app com assinatura inválida. Nessa situação, somente uma nova versão corretamente empacotada resolve o problema.
 
 ### Windows
 
@@ -65,7 +62,7 @@ xattr -dr com.apple.quarantine "/Applications/Cactos IDE.app"
 Não há passo extra além da permissão de execução mostrada acima.
 
 > [!NOTE]
-> Esse passo só é necessário na primeira instalação. As atualizações seguintes são instaladas pelo próprio app.
+> A verificação criptográfica do atualizador Tauri continua ativa e usa uma chave independente. Não desative o Gatekeeper para instalar a IDE.
 
 ## Stable ou Alpha
 

@@ -18,12 +18,12 @@ No repositório privado, configure:
 
 - Variables de repositório `CACTOS_API_URL`, `CACTOS_PUBLIC_RELEASE_REPO`, `CACTOS_UPDATER_PUBLIC_KEY` e `CACTOS_UPDATER_ENDPOINT`. Esses valores entram no bundle e não são segredos.
 - Secrets de repositório `TAURI_SIGNING_PRIVATE_KEY` e `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. A chave privada nunca deve ser gravada no repositório, artefatos ou logs.
-- Opcional, para macOS notarizado: `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID`. Configure os cinco ou nenhum.
+- Opcional, para macOS notarizado: `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID`. Configure os cinco ou nenhum. O workflow importa o certificado em keychain efêmero, seleciona uma identidade `Developer ID Application` e a fornece explicitamente ao Tauri; o keychain é removido ao final do job.
 - Opcional, para Windows sem aviso do SmartScreen: `WINDOWS_CERTIFICATE`, `WINDOWS_CERTIFICATE_PASSWORD` e a variable HTTPS `WINDOWS_CERTIFICATE_TIMESTAMP_URL`.
 
 ### Distribuição sem custo (decisão atual)
 
-Por decisão do projeto (issue #6), a Cactos é distribuída sem conta Apple Developer e sem certificado Authenticode. Sem os secrets `APPLE_*`, o workflow assina o bundle macOS de forma ad-hoc (`signingIdentity: "-"`), sem notarização; o macOS pode exigir que o usuário autorize a primeira abertura. Sem `WINDOWS_CERTIFICATE`, o SmartScreen pedirá confirmação. As instruções para liberar o app estão em `/docs/instalacao` e na landing. A assinatura do updater (minisign/Tauri) continua obrigatória e não tem custo.
+Por decisão do projeto (issue #6), a Cactos é distribuída sem conta Apple Developer e sem certificado Authenticode. Sem os secrets `APPLE_*`, o workflow assina o bundle macOS inteiro de forma ad-hoc (`signingIdentity: "-"`) e verifica a assinatura do `.app` e o checksum do DMG. Isso garante que o pacote não esteja estruturalmente corrompido, mas não fornece Developer ID nem notarização; o macOS ainda pode exigir autorização individual e não se deve prometer ausência de avisos. Sem `WINDOWS_CERTIFICATE`, o SmartScreen pedirá confirmação. As instruções para autorização manual estão em `/docs/instalacao`; nunca remova globalmente a quarentena nem desative o Gatekeeper. A assinatura do updater (minisign/Tauri) continua obrigatória e independente da assinatura Apple.
 
 Valores Alpha esperados:
 

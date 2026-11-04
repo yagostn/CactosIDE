@@ -11,7 +11,8 @@ const ambientEnv = Object.fromEntries(
     ([key]) =>
       key !== 'WINDOWS_CERTIFICATE_THUMBPRINT' &&
       key !== 'WINDOWS_CERTIFICATE_TIMESTAMP_URL' &&
-      key !== 'CACTOS_MACOS_SIGNING',
+      key !== 'CACTOS_MACOS_SIGNING' &&
+      key !== 'APPLE_SIGNING_IDENTITY',
   ),
 );
 const baseEnv = {
@@ -44,6 +45,12 @@ test('configura assinatura do updater sem inventar assinatura Authenticode', () 
   const result = runConfig();
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.config.bundle.createUpdaterArtifacts, true);
+  assert.deepEqual(result.config.plugins.updater, {
+    pubkey: 'public-key-for-test',
+    endpoints: ['https://updates.example.test/api/updates/alpha'],
+    requireSignedVersion: true,
+    windows: { installMode: 'passive' },
+  });
   assert.equal(result.config.bundle.windows, undefined);
   assert.equal(JSON.stringify(result.config).includes('private-key-for-test-only'), false);
 });
@@ -98,9 +105,20 @@ test('assina o macOS ad-hoc por padrão, sem exigir certificado Apple', () => {
 });
 
 test('deixa a identidade macOS para os secrets Apple quando a assinatura é Developer ID', () => {
-  const result = runConfig({ CACTOS_MACOS_SIGNING: 'developer-id' });
+  const result = runConfig({
+    CACTOS_MACOS_SIGNING: 'developer-id',
+    APPLE_SIGNING_IDENTITY: 'Developer ID Application: Cactos (TEAM123456)',
+  });
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(result.config.bundle.macOS, undefined);
+  assert.deepEqual(result.config.bundle.macOS, {
+    signingIdentity: 'Developer ID Application: Cactos (TEAM123456)',
+  });
+});
+
+test('exige identidade Apple explícita para o modo Developer ID', () => {
+  const result = runConfig({ CACTOS_MACOS_SIGNING: 'developer-id' });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /APPLE_SIGNING_IDENTITY é obrigatório/);
 });
 
 test('rejeita modo de assinatura macOS desconhecido', () => {

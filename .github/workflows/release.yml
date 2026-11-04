@@ -131,6 +131,32 @@ jobs:
             echo "::error::Configure os cinco secrets APPLE_* ou nenhum deles."
             exit 1
           fi
+      - name: Importar certificado Developer ID no keychain temporário
+        if: runner.os == 'macOS' && env.CACTOS_MACOS_SIGNING == 'developer-id'
+        shell: bash
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          keychain_path="$RUNNER_TEMP/cactos-build.keychain-db"
+          keychain_password="$(openssl rand -hex 24)"
+          certificate_path="$RUNNER_TEMP/cactos-developer-id.p12"
+          trap 'rm -f "$certificate_path"' EXIT
+          printf '%s' "$APPLE_CERTIFICATE" | openssl base64 -d -A > "$certificate_path"
+          security create-keychain -p "$keychain_password" "$keychain_path"
+          security set-keychain-settings -lut 21600 "$keychain_path"
+          security unlock-keychain -p "$keychain_password" "$keychain_path"
+          default_keychain="$(security default-keychain -d user | tr -d '"')"
+          security list-keychains -d user -s "$keychain_path" "$default_keychain"
+          security import "$certificate_path" -k "$keychain_path" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain_path"
+          identity="$(security find-identity -v -p codesigning "$keychain_path" | awk -F '"' '/Developer ID Application:/ { print $2; exit }')"
+          if [[ -z "$identity" ]]; then
+            echo '::error::O certificado importado não contém identidade Developer ID Application válida.'
+            exit 1
+          fi
+          echo "APPLE_SIGNING_IDENTITY=$identity" >> "$GITHUB_ENV"
       - name: Importar certificado Authenticode Windows (opcional)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -169,6 +195,7 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ env.APPLE_SIGNING_IDENTITY }}
         run: node scripts/prepare-tauri-release-config.mjs apps/desktop/src-tauri/tauri.release.conf.json
       - name: Gerar artefatos macOS com Developer ID
         if: runner.os == 'macOS' && env.CACTOS_MACOS_SIGNING == 'developer-id'
@@ -178,6 +205,7 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_SIGNING_IDENTITY: ${{ env.APPLE_SIGNING_IDENTITY }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: pnpm --filter @cactos-ide/desktop tauri build --bundles "${{ matrix.bundle }}" --config src-tauri/tauri.release.conf.json
@@ -217,14 +245,31 @@ jobs:
           dmg_path="$(find apps/desktop/src-tauri/target/release/bundle/dmg -maxdepth 1 -type f -name '*.dmg' -print -quit)"
           test -n "$app_path"
           test -n "$dmg_path"
+          hdiutil verify "$dmg_path"
+          downloaded_dmg="$RUNNER_TEMP/cactos-downloaded.dmg"
+          mount_path="$RUNNER_TEMP/cactos-downloaded-mount"
+          extracted_app="$RUNNER_TEMP/Cactos IDE downloaded.app"
+          mkdir -p "$mount_path"
+          cp "$dmg_path" "$downloaded_dmg"
+          hdiutil verify "$downloaded_dmg"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount_path" "$downloaded_dmg"
+          trap 'hdiutil detach "$mount_path" >/dev/null 2>&1 || true' EXIT
+          ditto "$mount_path/Cactos IDE.app" "$extracted_app"
+          xattr -w com.apple.quarantine "0083;$(date +%s);GitHub Actions;" "$extracted_app"
+          codesign --verify --deep --strict --verbose=2 "$extracted_app"
           codesign --verify --deep --strict --verbose=2 "$app_path"
           if [[ "$CACTOS_MACOS_SIGNING" == 'developer-id' ]]; then
             spctl --assess --type execute --verbose=2 "$app_path"
             xcrun stapler validate "$dmg_path"
           else
             codesign --display --verbose=2 "$app_path" 2>&1 | grep -q 'Signature=adhoc'
-            echo "::notice::Bundle macOS com assinatura ad-hoc válida; sem notarização."
+            echo "::notice::Bundle macOS com assinatura ad-hoc estruturalmente válida; sem identidade Developer ID ou notarização."
           fi
+      - name: Remover keychain temporário
+        if: always() && runner.os == 'macOS' && env.CACTOS_MACOS_SIGNING == 'developer-id'
+        shell: bash
+        run: |
+          security delete-keychain "$RUNNER_TEMP/cactos-build.keychain-db" || true
       - name: Gerar checksums e manifesto opcional
         run: node scripts/generate-release-metadata.mjs --bundle-dir apps/desktop/src-tauri/target/release/bundle --output-dir apps/desktop/src-tauri/target/release/release-metadata --platform "${{ matrix.platform }}" --arch "${{ matrix.arch }}"
       - name: Armazenar artefatos para aprovação manual
