@@ -3,6 +3,19 @@ import { useExecFocus } from '../stores/exec-focus-store';
 import { useWorkspaceTabs } from '../stores/workspace-tabs-store';
 import { useCanvasCommands } from '../components/canvas/canvas-commands-store';
 import type { OrchTask } from './orchestrator';
+import type { Project } from '@cactos-ide/shared-types';
+import type { NotificationEntry } from './tenancy';
+
+/** Não consome um clique enquanto a lista de projetos ainda é do Workspace anterior. */
+export function resolveNotificationProject(
+  entry: Pick<NotificationEntry, 'tenantId' | 'projectPath'>,
+  loadedTenantId: string,
+  projects: Project[],
+): { state: 'wait' } | { state: 'missing' } | { state: 'ready'; project: Project } {
+  if (loadedTenantId !== entry.tenantId) return { state: 'wait' };
+  const project = projects.find((item) => item.path === entry.projectPath);
+  return project ? { state: 'ready', project } : { state: 'missing' };
+}
 
 /**
  * Navegação entre as três visões da MESMA execução. Nenhuma abre outra sessão de agente:

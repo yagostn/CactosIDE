@@ -10,7 +10,7 @@ import { CanvasIcon } from '../shared/CanvasIcon';
 import { Menu, MenuItem } from '../shared/Menu';
 import { CanvasList } from '../canvas/CanvasSidebarItems';
 import { applyManualOrder, readProjectOrder, writeProjectOrder } from '../../lib/project-order';
-import { agentRows, isConnected } from '../../lib/sidebar-activity';
+import { agentRows, terminalRows, worktreeActivity } from '../../lib/sidebar-activity';
 import { useWorkspaceTabs } from '../../stores/workspace-tabs-store';
 import { useRowReorder } from './use-row-reorder';
 import { OwnerAvatar } from './OwnerAvatar';
@@ -36,6 +36,8 @@ type ProjectTreeProps = {
   onOpenWorktreeTerminal: (project: Project, path: string) => void;
   onOpenWorktreeAsProject: (project: Project, item: WorktreeItem) => void;
   onOpenAgents?: () => void;
+  onOpenAgentSession: (project: Project, cwd: string, sessionId: string) => void;
+  onOpenCliAgentTab: (tabId: string) => void;
   onCloseProject?: (project: Project) => void;
   onRenameCanvas?: (workspace: Workspace, name: string) => Promise<void>;
   onDuplicateCanvas?: (workspace: Workspace, project: Project) => void;
@@ -56,7 +58,7 @@ export function ProjectTree(props: ProjectTreeProps) {
   const {
     projects, activeProject, workspacesByProject, activeWorkspace, gitInfo, agentSessions,
     sshConnections, options, onProjectSelect, onWorkspaceSelect, onCreateWorkspace,
-    onCreateWorktree, onOpenWorktreeTerminal, onOpenWorktreeAsProject, onOpenAgents, onCloseProject, onRenameCanvas, onDuplicateCanvas, onDeleteCanvas, onCopyPath,
+    onCreateWorktree, onOpenWorktreeTerminal, onOpenWorktreeAsProject, onOpenAgents, onOpenAgentSession, onOpenCliAgentTab, onCloseProject, onRenameCanvas, onDuplicateCanvas, onDeleteCanvas, onCopyPath,
   } = props;
   const [expanded, setExpanded] = useState<Set<string>>(
     () => new Set(readJson<string[]>(EXPANDED_KEY, [], isStringArray)),
@@ -130,12 +132,17 @@ export function ProjectTree(props: ProjectTreeProps) {
       layout={options.layout}
       properties={options.properties}
       active={project.id === activeProject?.id && item.primary}
-      connected={isConnected(tabs, project.id, item.path, item.primary)}
-      agents={project.id === activeProject?.id ? agentRows(agentSessions.filter((session) => samePath(session.cwd, item.path))) : []}
+      activity={worktreeActivity(tabs, project.id === activeProject?.id ? agentSessions : [], project.id, project.path, item.path)}
+      agents={[
+        ...terminalRows(tabs, project.id, project.path, item.path),
+        ...(project.id === activeProject?.id ? agentRows(agentSessions.filter((session) => samePath(session.cwd, item.path))) : []),
+      ]}
       onOpen={() => onProjectSelect(project)}
       onOpenTerminal={() => onOpenWorktreeTerminal(project, item.path)}
       onOpenAsProject={item.primary ? undefined : () => onOpenWorktreeAsProject(project, item)}
       onOpenAgents={onOpenAgents}
+      onOpenAgentSession={(sessionId) => onOpenAgentSession(project, item.path, sessionId)}
+      onOpenCliAgentTab={onOpenCliAgentTab}
       onCopyPath={() => onCopyPath(item.path)}
     >{content}</ProjectCard>
   );

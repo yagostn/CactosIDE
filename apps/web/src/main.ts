@@ -610,7 +610,7 @@ function render() {
           </nav>
         </div>
         <div class="lp-footer-mark" aria-hidden="true" data-reveal><span class="lp-footer-word">cactos</span><span class="lp-footer-word lp-footer-word-lit">cactos</span></div>
-        <div class="lp-footer-bottom"><span>© 2026 Cactos IDE</span><span>Software proprietário</span></div>
+        <div class="lp-footer-bottom"><span>© 2026 Cactos IDE</span></div>
       </footer>
     </div>
     ${state.message || state.error ? `<div class="toast ${state.error ? 'toast-error' : ''}" role="status">${escapeHtml(state.error || state.message)}<button data-action="clear-toast" aria-label="Fechar">×</button></div>` : ''}

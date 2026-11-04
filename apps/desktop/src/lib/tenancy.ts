@@ -30,6 +30,10 @@ export async function setActiveTenant(tenantId: string): Promise<Tenant> {
   if (!isTauriRuntime) return PERSONAL_TENANT;
   return invoke<Tenant>('tenancy_set_active', { tenantId });
 }
+export async function createLocalWorkspace(name: string): Promise<Tenant> {
+  if (!isTauriRuntime) throw new Error('Espaços locais só estão disponíveis no app desktop.');
+  return invoke<Tenant>('tenancy_create_local', { name });
+}
 export async function syncTenants(workspaces: RemoteWorkspace[]): Promise<Tenant[]> {
   return isTauriRuntime ? invoke<Tenant[]>('tenancy_sync', { workspaces }) : [PERSONAL_TENANT];
 }
@@ -41,11 +45,12 @@ export async function fetchRemoteWorkspaces(signedIn: boolean): Promise<RemoteWo
     credentials: 'include',
     headers: { 'content-type': 'application/json', ...cactosSessionHeaders() },
   });
+  if (response.status === 404) throw new Error('Este servidor ainda não oferece organizações. Espaços locais continuam disponíveis.');
   if (!response.ok) throw new Error('Não foi possível carregar seus Workspaces.');
   return ((await response.json()) as { workspaces: RemoteWorkspace[] }).workspaces;
 }
 
-export async function createOrganization(name: string): Promise<void> {
+export async function createOrganization(name: string): Promise<{ id: string }> {
   const response = await fetch(`${cactosApiUrl}/api/orgs`, {
     method: 'POST',
     credentials: 'include',
@@ -53,9 +58,11 @@ export async function createOrganization(name: string): Promise<void> {
     body: JSON.stringify({ name }),
   });
   if (!response.ok) {
+    if (response.status === 404) throw new Error('Este servidor ainda não oferece organizações. Crie um espaço local ou atualize a API.');
     const body = (await response.json().catch(() => ({}))) as { message?: string };
     throw new Error(body.message ?? 'Não foi possível criar a organização.');
   }
+  return ((await response.json()) as { organization: { id: string } }).organization;
 }
 
 /** Aceita um convite recebido por e-mail (ou repassado pelo administrador). */
@@ -94,8 +101,11 @@ export async function syncOrganizationPolicies(workspaces: RemoteWorkspace[]): P
 }
 
 export type NotificationPref = { event: string; enabled: boolean };
+export type NotificationEntry = { id: number; sourceKey: string; tenantId: string; projectPath: string; taskId: string | null; sessionId: string | null; agent: string | null; kind: string; title: string; body: string; createdAt: string; readAt: string | null };
 export const NOTIFICATION_LABELS: Record<string, string> = {
-  run_completed: 'Execução ou fluxo concluído',
+  agent_completed: 'Agente concluiu uma tarefa',
+  terminal_ended: 'Sessão CLI encerrada',
+  run_completed: 'Fluxo concluído',
   agent_error: 'Erro em agente ou fluxo',
   approval_needed: 'Aprovação necessária',
   task_blocked: 'Tarefa bloqueada por conflito',
@@ -106,4 +116,6 @@ export const notifications = {
   set: (tenantId: string, event: string, enabled: boolean) =>
     invoke<void>('notification_pref_set', { tenantId, event, enabled }),
   sendTest: () => invoke<void>('notification_send_test'),
+  list: (tenantId: string) => invoke<NotificationEntry[]>('notification_entries_list', { tenantId }),
+  markRead: (id: number) => invoke<void>('notification_entry_mark_read', { id }),
 };

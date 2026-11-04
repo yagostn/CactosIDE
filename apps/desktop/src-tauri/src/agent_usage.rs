@@ -24,6 +24,18 @@ pub struct UsageWindow {
     pub resets_at: Option<i64>,
 }
 
+/// Contagem de tokens lida de um evento oficial. Ausente quando a fonte não traz esses campos.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageMeters {
+    pub input_tokens: Option<u64>,
+    pub output_tokens: Option<u64>,
+    pub cached_input_tokens: Option<u64>,
+    pub total_tokens: Option<u64>,
+    /// `sessao-local` não é a cota da conta: é o acumulado do arquivo de sessão mais recente.
+    pub scope: String,
+}
+
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentUsage {
@@ -32,6 +44,31 @@ pub struct AgentUsage {
     pub source: String,
     /// Quando a CLI registrou o dado (epoch s); pode ser antigo.
     pub observed_at: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub meters: Option<UsageMeters>,
+}
+
+fn meter_u64(value: &serde_json::Value, key: &str) -> Option<u64> {
+    let raw = value.get(key)?;
+    raw.as_u64()
+        .or_else(|| raw.as_i64().filter(|n| *n >= 0).map(|n| n as u64))
+}
+
+/// Só números do objeto `total_token_usage`. O restante da linha (texto da conversa) é ignorado.
+fn meters_from_payload(payload: &serde_json::Value) -> Option<UsageMeters> {
+    let usage = payload.get("info")?.get("total_token_usage")?;
+    let meters = UsageMeters {
+        input_tokens: meter_u64(usage, "input_tokens"),
+        output_tokens: meter_u64(usage, "output_tokens"),
+        cached_input_tokens: meter_u64(usage, "cached_input_tokens"),
+        total_tokens: meter_u64(usage, "total_tokens"),
+        scope: "sessao-local".into(),
+    };
+    (meters.input_tokens.is_some()
+        || meters.output_tokens.is_some()
+        || meters.cached_input_tokens.is_some()
+        || meters.total_tokens.is_some())
+    .then_some(meters)
 }
 
 fn window_label(minutes: u64) -> String {
@@ -94,11 +131,13 @@ pub(crate) fn codex_usage_from_text(text: &str, now: i64) -> Option<AgentUsage> 
             .and_then(|v| v.as_str())
             .and_then(|ts| chrono::DateTime::parse_from_rfc3339(ts).ok())
             .map(|dt| dt.timestamp());
+        let meters = value.get("payload").and_then(meters_from_payload);
         return Some(AgentUsage {
             agent_id: "codex".into(),
             windows,
             source: "Sessões locais do Codex CLI (somente rate_limits)".into(),
             observed_at,
+            meters,
         });
     }
     None
@@ -253,6 +292,7 @@ pub(crate) fn claude_usage_from_body(body: &str, now: i64) -> Option<AgentUsage>
         windows,
         source: "API de uso da conta Claude (consentimento do usuário)".into(),
         observed_at: Some(now),
+        meters: None,
     })
 }
 
@@ -487,5 +527,25 @@ mod tests {
         );
         assert!(claude_usage_from_body("{}", now).is_none());
         assert!(claude_usage_from_body("lixo", now).is_none());
+        assert!(usage.meters.is_none());
+    }
+
+    #[test]
+    fn tokens_do_codex_so_entram_quando_o_evento_traz_os_numeros() {
+        let with_tokens = format!(
+            r#"{{"timestamp":"2026-10-26T22:05:00Z","type":"event_msg","payload":{{"type":"token_count","info":{{"total_token_usage":{{"input_tokens":10,"cached_input_tokens":4,"output_tokens":3,"total_tokens":17}}}},"rate_limits":{{"limit_id":"codex","primary":{{"used_percent":17.0,"window_minutes":300,"resets_at":{}}}}},"prompt":"nao-copiar-este-texto"}}}}"#,
+            NOW + 1000
+        );
+        let usage = codex_usage_from_text(&with_tokens, NOW).unwrap();
+        let meters = usage.meters.clone().unwrap();
+        assert_eq!(meters.total_tokens, Some(17));
+        assert_eq!(meters.cached_input_tokens, Some(4));
+        assert_eq!(meters.scope, "sessao-local");
+        let json = serde_json::to_string(&usage).unwrap();
+        assert!(!json.contains("nao-copiar-este-texto"));
+        assert!(codex_usage_from_text(&event("2026-10-26T22:00:00Z", 10.0, NOW + 600), NOW)
+            .unwrap()
+            .meters
+            .is_none());
     }
 }

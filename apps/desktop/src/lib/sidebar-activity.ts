@@ -15,7 +15,18 @@ export function isConnected(tabs: WorkspaceTab[], projectId: string, worktreePat
   });
 }
 
-export type AgentRow = { id: string; agentId: string; agentName: string; title: string; state: 'running' | 'waiting' | 'error' | 'done'; elapsed: string | null };
+export type WorktreeActivity = 'complete' | 'running' | 'attention';
+
+/** Atenção prevalece sobre execução; um PTY aberto conta como atividade até ser encerrado. */
+export function worktreeActivity(tabs: WorkspaceTab[], sessions: AgentSessionRecord[], projectId: string, projectPath: string, worktreePath: string): WorktreeActivity {
+  const ownTabs = tabs.filter((tab) => tab.kind === 'terminal' && tab.projectId === projectId && samePath(tab.cwd ?? projectPath, worktreePath));
+  const ownSessions = sessions.filter((session) => samePath(session.cwd, worktreePath));
+  if (ownTabs.some((tab) => tab.attention) || ownSessions.some((session) => ['waiting', 'error'].includes(agentStatusKind(session.status)))) return 'attention';
+  if (ownTabs.some((tab) => tab.live !== false) || ownSessions.some((session) => ['running', 'idle'].includes(agentStatusKind(session.status)))) return 'running';
+  return 'complete';
+}
+
+export type AgentRow = { id: string; source: 'chat' | 'cli' | 'terminal'; agentId: string | null; agentName: string; title: string; state: 'running' | 'waiting' | 'error' | 'done' | 'open'; elapsed: string | null };
 
 const DONE_WINDOW_MS = 30 * 60_000;
 const MAX_ROWS = 8;
@@ -36,6 +47,7 @@ export function agentRows(sessions: AgentSessionRecord[], now = Date.now()): Age
     if (state === 'done' && now - (endedMs || startedMs) > DONE_WINDOW_MS) continue;
     rows.push({
       id: session.id,
+      source: 'chat',
       agentId: session.agentId,
       agentName: agentDisplayName(session.agentId),
       title: sessionTitle(session),
@@ -44,6 +56,21 @@ export function agentRows(sessions: AgentSessionRecord[], now = Date.now()): Age
       startedMs,
     });
   }
-  const order = { running: 0, waiting: 1, error: 2, done: 3 } as const;
-  return rows.sort((a, b) => order[a.state] - order[b.state] || b.startedMs - a.startedMs).slice(0, MAX_ROWS).map((entry): AgentRow => ({ id: entry.id, agentId: entry.agentId, agentName: entry.agentName, title: entry.title, state: entry.state, elapsed: entry.elapsed }));
+  const order: Record<AgentRow['state'], number> = { running: 0, open: 0, waiting: 1, error: 2, done: 3 };
+  return rows.sort((a, b) => order[a.state] - order[b.state] || b.startedMs - a.startedMs).slice(0, MAX_ROWS).map((entry): AgentRow => ({ id: entry.id, source: entry.source, agentId: entry.agentId, agentName: entry.agentName, title: entry.title, state: entry.state, elapsed: entry.elapsed }));
+}
+
+/** Terminais abertos no worktree; a mesma linha se torna CLI quando um agente é detectado. */
+export function terminalRows(tabs: WorkspaceTab[], projectId: string, projectPath: string, worktreePath: string): AgentRow[] {
+  return tabs
+    .filter((tab) => tab.kind === 'terminal' && tab.projectId === projectId && samePath(tab.cwd ?? projectPath, worktreePath))
+    .map((tab) => ({
+      id: tab.id,
+      source: tab.agentId ? 'cli' as const : 'terminal' as const,
+      agentId: tab.agentId ?? null,
+      agentName: tab.agentId ? agentDisplayName(tab.agentId) : 'Terminal',
+      title: tab.title,
+      state: 'open' as const,
+      elapsed: null,
+    }));
 }

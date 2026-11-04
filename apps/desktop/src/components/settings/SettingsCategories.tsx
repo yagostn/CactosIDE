@@ -1,5 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Bell } from 'lucide-react';
+import { emit, listen } from '@tauri-apps/api/event';
+import { notifications, NOTIFICATION_LABELS, activeTenant, type NotificationEntry, type NotificationPref } from '../../lib/tenancy';
+import { useTenancyStore } from '../../stores/tenancy-store';
+import { isTauriRuntime } from '../../lib/runtime';
 import type { Project, SshConnection } from '@cactos-ide/shared-types';
 import { SshPanel } from '../SshPanel';
 import { EmptyState } from '../shared/EmptyState';
@@ -235,10 +238,61 @@ function GitCategory(ctx: CategoryContext) {
 }
 
 function NotificationsCategory() {
+  const active = useTenancyStore((state) => state.active);
+  const revision = useTenancyStore((state) => state.revision);
+  const [tenantId, setTenantId] = useState('personal');
+  const [entries, setEntries] = useState<NotificationEntry[]>([]);
+  const [prefs, setPrefs] = useState<NotificationPref[]>([]);
+  const [filter, setFilter] = useState('all');
+  const [message, setMessage] = useState('');
+  useEffect(() => {
+    if (!isTauriRuntime) return;
+    let cancelled = false;
+    void activeTenant().then((tenant) => { if (!cancelled) setTenantId(tenant.id); }).catch((error: unknown) => { if (!cancelled) setMessage(String(error)); });
+    return () => { cancelled = true; };
+  }, [active?.id, revision]);
+  useEffect(() => {
+    if (!isTauriRuntime) return;
+    let cancelled = false;
+    const refresh = () => {
+      void Promise.all([notifications.list(tenantId), notifications.prefs(tenantId)])
+        .then(([nextEntries, nextPrefs]) => { if (!cancelled) { setEntries(nextEntries); setPrefs(nextPrefs); } })
+        .catch((error: unknown) => { if (!cancelled) setMessage(String(error)); });
+    };
+    refresh();
+    let cleanup: (() => void) | undefined;
+    void listen('notification-created', refresh).then((unlisten) => { if (cancelled) unlisten(); else cleanup = unlisten; });
+    return () => { cancelled = true; cleanup?.(); };
+  }, [tenantId]);
+  const visible = entries.filter((entry) => filter === 'all' || entry.kind === filter);
+  const unread = entries.filter((entry) => !entry.readAt).length;
+  const openEntry = (entry: NotificationEntry) => {
+    void notifications.markRead(entry.id).then(async () => {
+      setEntries((current) => current.map((item) => item.id === entry.id ? { ...item, readAt: new Date().toISOString() } : item));
+      await emit('notification-open', entry);
+    }).catch((error: unknown) => setMessage(String(error)));
+  };
+  const toggle = (pref: NotificationPref) => {
+    void notifications.set(tenantId, pref.event, !pref.enabled)
+      .then(() => setPrefs((current) => current.map((item) => item.event === pref.event ? { ...item, enabled: !pref.enabled } : item)))
+      .catch((error: unknown) => setMessage(String(error)));
+  };
   return (
-    <Setting id="notifications-info">
-      <EmptyState icon={<Bell size={18} />} title="Sem fontes de notificação" description="A Cactos ainda não emite notificações de sistema. Quando houver, as opções aparecerão aqui." />
-    </Setting>
+    <>
+      <Setting id="notifications-info">
+        <div className="settings-setting-row"><div><div className="settings-setting-title">Notificações nativas</div><p className="settings-setting-description">Eventos reais de agentes e fluxos. Avisos comuns não aparecem enquanto a IDE está em foco; aprovações aparecem sempre.</p></div>
+          <button type="button" className="settings-reset-button" onClick={() => void notifications.sendTest().then(() => setMessage('Teste enviado; confirme a entrega nas notificações do sistema.')).catch((error: unknown) => setMessage(`Falha no teste: ${String(error)}`))}>Enviar teste</button>
+        </div>
+        {!isTauriRuntime && <p role="status">Notificações nativas disponíveis apenas no aplicativo desktop.</p>}
+        {message && <p role="status">{message}</p>}
+        {prefs.map((pref) => <label key={pref.event} className="settings-setting-row"><span>{NOTIFICATION_LABELS[pref.event] ?? pref.event}</span><input type="checkbox" checked={pref.enabled} onChange={() => toggle(pref)} /></label>)}
+      </Setting>
+      <Setting id="notifications-history">
+        <div className="settings-setting-row"><div className="settings-setting-title">Central de notificações · {unread} não lidas</div><select aria-label="Filtrar notificações" value={filter} onChange={(event) => setFilter(event.target.value)}><option value="all">Todos os tipos</option>{Object.entries(NOTIFICATION_LABELS).map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}</select></div>
+        {visible.length === 0 && <p className="settings-setting-description">Nenhuma notificação neste espaço.</p>}
+        <ul className="cx-search-results">{visible.map((entry) => <li key={entry.id}><button type="button" onClick={() => openEntry(entry)}><strong>{entry.readAt ? '' : '● '}{entry.title}</strong><span>{entry.agent ? `${entry.agent} · ` : ''}{entry.body}</span><span>{new Date(entry.createdAt).toLocaleString('pt-BR')}</span></button></li>)}</ul>
+      </Setting>
+    </>
   );
 }
 

@@ -3,9 +3,24 @@ import { useIdeStore } from '../stores/ide-store';
 import { useWorkspaceTabs } from '../stores/workspace-tabs-store';
 import { useExecFocus } from '../stores/exec-focus-store';
 import { useCanvasCommands } from '../components/canvas/canvas-commands-store';
-import { openExecInChat, openExecLog, showExecOnCanvas } from './exec-nav';
+import { openExecInChat, openExecLog, resolveNotificationProject, showExecOnCanvas } from './exec-nav';
+import type { Project } from '@cactos-ide/shared-types';
 
 const task = { id: 't1', title: 'Explique o projeto', sessionId: 's1' };
+
+describe('navegação de notificação entre espaços', () => {
+  const project = { id: 'p2', name: 'Projeto', path: '/projeto' } as Project;
+  const entry = { tenantId: 'local:equipe', projectPath: '/projeto' };
+
+  it('aguarda a lista do espaço de destino, sem concluir que o projeto sumiu', () => {
+    expect(resolveNotificationProject(entry, 'personal', [])).toEqual({ state: 'wait' });
+  });
+
+  it('abre o projeto correto depois da troca e distingue um projeto removido', () => {
+    expect(resolveNotificationProject(entry, 'local:equipe', [project])).toEqual({ state: 'ready', project });
+    expect(resolveNotificationProject(entry, 'local:equipe', [])).toEqual({ state: 'missing' });
+  });
+});
 
 describe('navegação da execução (Chat ↔ Canvas ↔ Terminal)', () => {
   beforeEach(() => {

@@ -4,7 +4,7 @@ import type { Project } from '@cactos-ide/shared-types';
 import { DialogHost } from './shared/dialogs';
 import { TooltipProvider } from './shared/Tooltip';
 
-const mocks = vi.hoisted(() => ({ read: vi.fn(), write: vi.fn(), checkpoint: vi.fn(), listeners: new Map<string, (event: { payload: unknown }) => void>() }));
+const mocks = vi.hoisted(() => ({ read: vi.fn(), write: vi.fn(), watch: vi.fn(), unwatch: vi.fn(), checkpoint: vi.fn(), listeners: new Map<string, (event: { payload: unknown }) => void>() }));
 
 vi.mock('monaco-editor', () => ({}));
 vi.mock('monaco-editor/editor/editor.worker?worker', () => ({ default: class {} }));
@@ -19,7 +19,7 @@ vi.mock('@monaco-editor/react', () => ({
 }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async (name: string, handler: (event: { payload: unknown }) => void) => { mocks.listeners.set(name, handler); return () => mocks.listeners.delete(name); }) }));
 vi.mock('../lib/editor-themes', async (importOriginal) => ({ ...(await importOriginal<typeof import('../lib/editor-themes')>()), registerEditorThemes: vi.fn() }));
-vi.mock('../lib/runtime', async (importOriginal) => ({ ...(await importOriginal<typeof import('../lib/runtime')>()), isTauriRuntime: true, readProjectFile: mocks.read, writeProjectFile: mocks.write, readProjectImage: vi.fn(), startLanguageServer: vi.fn(), stopLanguageServer: vi.fn(), sendLanguageServerMessage: vi.fn() }));
+vi.mock('../lib/runtime', async (importOriginal) => ({ ...(await importOriginal<typeof import('../lib/runtime')>()), isTauriRuntime: true, readProjectFile: mocks.read, writeProjectFile: mocks.write, watchProjectFiles: mocks.watch, unwatchProjectFiles: mocks.unwatch, readProjectImage: vi.fn(), startLanguageServer: vi.fn(), stopLanguageServer: vi.fn(), sendLanguageServerMessage: vi.fn() }));
 vi.mock('../lib/checkpoints', async (importOriginal) => ({ ...(await importOriginal<typeof import('../lib/checkpoints')>()), checkpointCreate: mocks.checkpoint }));
 
 import { EditorPane } from './EditorPane';
@@ -37,6 +37,8 @@ describe('Editor: proteção contra sobrescrita silenciosa', () => {
     mocks.listeners.clear();
     mocks.read.mockReset().mockResolvedValue({ relativePath: 'a.txt', content: 'v1\n' });
     mocks.write.mockReset().mockResolvedValue(undefined);
+    mocks.watch.mockReset().mockResolvedValue(undefined);
+    mocks.unwatch.mockReset().mockResolvedValue(undefined);
     mocks.checkpoint.mockReset().mockResolvedValue({ checkpoint: {}, deduplicated: false });
   });
 
@@ -150,5 +152,12 @@ describe('Editor: proteção contra sobrescrita silenciosa', () => {
     await act(async () => { mocks.listeners.get('file-change')?.({ payload: { projectPath: '/work/proj', paths: ['a.txt'] } }); });
     expect(await screen.findByText('O arquivo mudou fora da IDE.')).toBeInTheDocument();
     expect(screen.getByLabelText('Editor')).toHaveValue('minha edição\n');
+  });
+
+  it('inicia e encerra o watcher real do projeto enquanto o editor está aberto', async () => {
+    const view = setup();
+    await waitFor(() => expect(mocks.watch).toHaveBeenCalledWith('/work/proj'));
+    view.unmount();
+    await waitFor(() => expect(mocks.unwatch).toHaveBeenCalledWith('/work/proj'));
   });
 });

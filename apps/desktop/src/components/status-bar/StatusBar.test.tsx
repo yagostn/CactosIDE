@@ -14,7 +14,7 @@ const adapter = (id: string, name: string, installed: boolean): AgentAdapterInfo
 
 function setup(props: Partial<React.ComponentProps<typeof StatusBar>> = {}) {
   const handlers = { onOpenGit: vi.fn(), onOpenUpdate: vi.fn(), onOpenHosts: vi.fn(), onOpenSshTerminal: vi.fn() };
-  render(<TooltipProvider><StatusBar project={project} agentSessions={[]} terminalCount={2} nodeCount={3} edgeCount={1} updateVersion={null} {...handlers} {...props} /></TooltipProvider>);
+  render(<TooltipProvider><StatusBar project={project} terminalCount={2} nodeCount={3} edgeCount={1} updateVersion={null} {...handlers} {...props} /></TooltipProvider>);
   return handlers;
 }
 
@@ -28,24 +28,10 @@ describe('StatusBar', () => {
     mocks.listSshConnections.mockResolvedValue([{ id: 'ssh-1', name: 'VPS prod', host: '203.0.113.9', port: 22, username: 'deploy', identityFile: null, forwardAgent: 0, createdAt: '', updatedAt: '' }]);
   });
 
-  it('mostra os agentes instalados com cota Indisponível e nunca números inventados', async () => {
+  it('não mostra consumo dos agentes na barra inferior', async () => {
     setup();
-    const claude = await screen.findByRole('button', { name: /Claude Code.*Cota: Indisponível/ });
-    expect(claude).toHaveTextContent('Claude');
-    expect(claude).toHaveTextContent('Ativar');
-    expect(claude).toHaveAttribute('title', expect.stringMatching(/clique para ativar/));
-    expect(screen.queryByText(/Gemini/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/%/)).not.toBeInTheDocument();
-    fireEvent.click(claude);
-    expect(await screen.findByText(/Definido pela sessão\/CLI; a Cactos não o infere/)).toBeInTheDocument();
-    expect(screen.getByText(/Desativado\. Ative abaixo para mostrar o uso desta conta/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Ativar uso do Claude' })).toBeInTheDocument();
-  });
-
-  it('indica sessões ativas por agente sem confundir com cota', async () => {
-    setup({ agentSessions: [{ id: 's', agentId: 'codex', projectPath: '/work/p', cwd: '/work/p', externalSessionId: null, status: 'running', sandbox: 'read-only', createdAt: '', startedAt: '', endedAt: null }] });
-    const codex = await screen.findByRole('button', { name: /Codex, 1 sessão ativa/ });
-    expect(codex).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /branch main/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Claude Code.*Cota/ })).not.toBeInTheDocument();
   });
 
   it('mostra host local, branch com ahead e alerta de conflito acionável', async () => {
@@ -93,8 +79,8 @@ describe('StatusBar', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Atualização 0\.2\.0/ }));
     expect(handlers.onOpenUpdate).toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: /Personalizar barra|Mais/ }));
-    fireEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Agentes e cotas' }));
-    await waitFor(() => expect(screen.queryByRole('button', { name: /Claude Code/ })).not.toBeInTheDocument());
-    expect(JSON.parse(localStorage.getItem('cactos-ide.status-bar.v1')!).agents).toBe(false);
+    expect(screen.queryByRole('menuitemcheckbox', { name: 'Agentes e cotas' })).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Alertas' }));
+    expect(JSON.parse(localStorage.getItem('cactos-ide.status-bar.v1')!).alerts).toBe(false);
   });
 });

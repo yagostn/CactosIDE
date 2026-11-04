@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentSessionRecord } from '@cactos-ide/shared-types';
 import type { WorkspaceTab } from '../stores/workspace-tabs-store';
-import { agentRows, isConnected } from './sidebar-activity';
+import { agentRows, terminalRows, isConnected, worktreeActivity } from './sidebar-activity';
 
 const tab = (kind: WorkspaceTab['kind'], projectId: string, cwd?: string | null): WorkspaceTab => ({ id: `${kind}-${projectId}-${cwd}`, kind, projectId, workspaceId: null, title: 't', cwd });
 const NOW = Date.parse('2026-10-26T12:00:00Z');
@@ -20,6 +20,23 @@ describe('isConnected', () => {
     expect(isConnected(tabs, 'p1', '/p1-wt', false)).toBe(true);
     expect(isConnected(tabs, 'p1', '/p1', true)).toBe(false);
     expect(isConnected([tab('canvas', 'p1')], 'p1', '/p1-wt', false)).toBe(false);
+  });
+});
+
+describe('worktreeActivity', () => {
+  it('fica amarelo com terminal ou agente em execução e verde quando ambos terminam', () => {
+    const runningTab = { ...tab('terminal', 'p1', '/p'), live: true };
+    const ended = session('a', 'ended', '2026-10-26T11:00:00Z');
+    expect(worktreeActivity([runningTab], [ended], 'p1', '/p', '/p')).toBe('running');
+    expect(worktreeActivity([{ ...runningTab, live: false }], [ended], 'p1', '/p', '/p')).toBe('complete');
+    expect(worktreeActivity([], [session('b', 'running', '2026-10-26T11:00:00Z')], 'p1', '/p', '/p')).toBe('running');
+  });
+  it('intervenção e permissão prevalecem sobre outras execuções, sem afetar outro worktree', () => {
+    const runningTab = { ...tab('terminal', 'p1', '/p'), live: true };
+    const needsPermission = { ...tab('terminal', 'p1', '/p'), id: 'cli', attention: true };
+    expect(worktreeActivity([runningTab, needsPermission], [], 'p1', '/p', '/p')).toBe('attention');
+    expect(worktreeActivity([runningTab], [session('a', 'paused', '2026-10-26T11:00:00Z')], 'p1', '/p', '/p')).toBe('attention');
+    expect(worktreeActivity([needsPermission], [], 'p1', '/p', '/p-wt')).toBe('complete');
   });
 });
 
@@ -44,5 +61,21 @@ describe('agentRows', () => {
   it('limita a 8 linhas', () => {
     const many = Array.from({ length: 12 }, (_, i) => session(`s${i}`, 'running', '2026-10-26T11:00:00Z'));
     expect(agentRows(many, NOW)).toHaveLength(8);
+  });
+});
+
+describe('terminalRows', () => {
+  it('inclui terminais comuns e CLI somente no worktree correspondente', () => {
+    const tabs: WorkspaceTab[] = [
+      { ...tab('terminal', 'p1', null), id: 'cli-raiz', title: 'Codex CLI', agentId: 'codex' },
+      { ...tab('terminal', 'p1', '/p-wt'), id: 'cli-worktree', title: 'Claude Code', agentId: 'claude' },
+      { ...tab('terminal', 'p1', '/p-wt'), id: 'terminal-comum', agentId: undefined },
+      { ...tab('terminal', 'p2', '/p-wt'), id: 'outro-projeto', agentId: 'codex' },
+    ];
+    expect(terminalRows(tabs, 'p1', '/p', '/p').map((row) => row.id)).toEqual(['cli-raiz']);
+    expect(terminalRows(tabs, 'p1', '/p', '/p-wt')).toMatchObject([
+      { id: 'cli-worktree', source: 'cli', agentId: 'claude', state: 'open' },
+      { id: 'terminal-comum', source: 'terminal', agentId: null, state: 'open' },
+    ]);
   });
 });

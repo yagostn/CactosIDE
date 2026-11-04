@@ -1,19 +1,16 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AlertTriangle, ArrowDown, ArrowUp, Download, GitBranch, SquareTerminal } from 'lucide-react';
-import type { AgentSessionRecord, Project } from '@cactos-ide/shared-types';
+import type { Project } from '@cactos-ide/shared-types';
 import { formatShortcut } from '../../lib/platform';
 import { selectRepo, useRepoStatus } from '../../stores/repo-status-store';
 import { branchState } from '../right-panel/git-model';
-import { AgentQuotaItem } from './AgentQuotaItem';
 import { HostIndicator } from './HostIndicator';
 import { StatusOverflow } from './StatusOverflow';
-import { describeQuota, fitItems } from './status-model';
+import { fitItems } from './status-model';
 import { useStatusPrefs } from './status-prefs';
-import { useAgentStatuses } from './use-agent-statuses';
 
 type StatusBarProps = {
   project: Project | null;
-  agentSessions: AgentSessionRecord[];
   terminalCount: number;
   nodeCount: number;
   edgeCount: number;
@@ -29,11 +26,10 @@ const GAP = 4;
 const MORE_WIDTH = 32;
 
 /** Barra inferior de uma linha: host, branch, agentes/cotas reais, alertas e contadores, com overflow responsivo. */
-export function StatusBar({ project, agentSessions, terminalCount, nodeCount, edgeCount, updateVersion, onOpenGit, onOpenUpdate, onOpenHosts, onOpenSshTerminal }: StatusBarProps) {
+export function StatusBar({ project, terminalCount, nodeCount, edgeCount, updateVersion, onOpenGit, onOpenUpdate, onOpenHosts, onOpenSshTerminal }: StatusBarProps) {
   const { prefs, toggle } = useStatusPrefs();
   const repo = useRepoStatus(selectRepo(project?.id ?? null));
   const refreshRepo = useRepoStatus((state) => state.refresh);
-  const { statuses, loading, checkedAt, refresh } = useAgentStatuses(project, agentSessions);
   const containerRef = useRef<HTMLDivElement>(null);
   const [hiddenIds, setHiddenIds] = useState<string[]>([]);
   const [measuring, setMeasuring] = useState(true);
@@ -62,9 +58,6 @@ export function StatusBar({ project, agentSessions, terminalCount, nodeCount, ed
           </button>
         ),
       });
-    if (prefs.agents)
-      for (const status of statuses.filter((item) => item.installed || item.runningSessions > 0))
-        list.push({ id: `agent:${status.id}`, label: `${status.name} · ${describeQuota(status).label}`, node: <AgentQuotaItem status={status} checkedAt={checkedAt} loading={loading} onRefresh={() => void refresh()} /> });
     if (prefs.alerts) {
       if (conflicts > 0)
         list.push({ id: 'alert:conflicts', label: `${conflicts} conflito(s) de merge`, onSelect: onOpenGit, node: <button type="button" className="cx-status-item cx-status-alert" onClick={onOpenGit} title="Há arquivos em conflito de merge"><AlertTriangle size={12} aria-hidden /> {conflicts} conflito{conflicts === 1 ? '' : 's'}</button> });
@@ -74,7 +67,7 @@ export function StatusBar({ project, agentSessions, terminalCount, nodeCount, ed
     if (prefs.counts)
       list.push({ id: 'counts', label: `Terminais: ${terminalCount} · ${nodeCount} nós`, node: <span className="cx-status-item cx-status-static" title="Terminais abertos neste projeto e nós do canvas"><SquareTerminal size={12} aria-hidden />{terminalCount} · {nodeCount} nós / {edgeCount} conexões</span> });
     return list;
-  }, [prefs, project, repo.status, branch, conflicts, statuses, checkedAt, loading, refresh, terminalCount, nodeCount, edgeCount, updateVersion, onOpenGit, onOpenUpdate, onOpenHosts, onOpenSshTerminal]);
+  }, [prefs, project, repo.status, branch, conflicts, terminalCount, nodeCount, edgeCount, updateVersion, onOpenGit, onOpenUpdate, onOpenHosts, onOpenSshTerminal]);
 
   const itemsKey = items.map((item) => item.id).join('|');
   // Remede quando muda a largura ou o conjunto de itens.

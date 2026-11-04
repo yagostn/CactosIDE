@@ -1,3 +1,4 @@
+mod agent_activity;
 mod agent_detection;
 mod agent_models;
 mod agent_usage;
@@ -71,6 +72,14 @@ struct SpawnedTerminalPty {
 fn apply_terminal_environment(command: &mut CommandBuilder) {
     command.env("TERM", "xterm-256color");
     command.env("COLORTERM", "truecolor");
+    // Finder launches GUI apps without the interactive shell environment. Keep the
+    // user's values when present, but provide a UTF-8 locale for that launch path.
+    if command.get_env("LANG").is_none() {
+        command.env("LANG", "en_US.UTF-8");
+    }
+    if command.get_env("LC_CTYPE").is_none() {
+        command.env("LC_CTYPE", "en_US.UTF-8");
+    }
     for inherited in [
         "NO_COLOR",
         "FORCE_COLOR",
@@ -966,6 +975,13 @@ impl Utf8Stream {
         self.pending.drain(..consumed);
         output
     }
+
+    fn finish(&mut self) -> String {
+        if self.pending.is_empty() {
+            return String::new();
+        }
+        String::from_utf8_lossy(&std::mem::take(&mut self.pending)).into_owned()
+    }
 }
 
 fn append_terminal_output(buffer: &Arc<Mutex<String>>, data: &str) {
@@ -1379,12 +1395,14 @@ fn gemini_adapter() -> AgentAdapterInfo {
     )
 }
 
+fn gemini_prompt_arg(prompt: &str) -> String {
+    format!("--prompt={prompt}")
+}
+
 fn gemini_args(sandbox: &str, external_session_id: Option<&str>) -> Vec<String> {
-    let mut args = vec![
-        "-p".to_string(),
-        "--output-format".to_string(),
-        "stream-json".to_string(),
-    ];
+    // O prompt vai em `--prompt=<texto>` (ver `gemini_prompt_arg`): `-p` exige o valor logo em seguida e o Gemini CLI
+    // 0.65 recusa `-p --output-format …` com "Not enough arguments following: p".
+    let mut args = vec!["--output-format".to_string(), "stream-json".to_string()];
     if sandbox == "read-only" {
         args.extend(["--approval-mode".to_string(), "plan".to_string()]);
     }
@@ -1958,12 +1976,15 @@ async fn handle_claude_permission_request(
         return Ok(());
     }
 
+    // A sessão executa no worktree, mas a aprovação pertence ao projeto registrado.
+    // Assim a consulta do painel e o Workspace da notificação usam a mesma origem.
+    let approval_project_path = crate::tenancy::owning_project(database, project_path).await?;
     let approval_id = Uuid::new_v4().to_string();
     let now = Utc::now().to_rfc3339();
     let mut transaction = database.begin().await?;
     sqlx::query("INSERT INTO approvals (id, project_path, session_id, action, target, reason, status, requested_at) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)")
         .bind(&approval_id)
-        .bind(project_path)
+        .bind(&approval_project_path)
         .bind(session_id)
         .bind(format!("claude.tool.{tool_name}"))
         .bind(&target)
@@ -1995,6 +2016,11 @@ async fn handle_claude_permission_request(
     let _ = app.emit(
         "approval-requested",
         serde_json::json!({ "approvalId": approval_id, "sessionId": session_id }),
+    );
+    notifications::dispatch(
+        database.clone(), approval_project_path, approval_id, None,
+        Some(session_id.to_string()), "chat.approval".into(),
+        format!("Claude Code aguarda autorização para {tool_name}."),
     );
     Ok(())
 }
@@ -5229,6 +5255,23 @@ fn spawn_agent_exit_watcher(
                         }
                     }
                 }
+                let session_info = sqlx::query_as::<_, (String, String)>(
+                    "SELECT project_path, agent_id FROM agent_sessions WHERE id = ?",
+                ).bind(&database_session_id).fetch_optional(&database).await.ok().flatten();
+                if let Some((project_path, agent_id)) = session_info {
+                    let linked = sqlx::query_scalar::<_, i64>(
+                        "SELECT COUNT(*) FROM orch_tasks WHERE session_id = ?",
+                    ).bind(&database_session_id).fetch_one(&database).await.unwrap_or(0) > 0;
+                    if !linked {
+                        notifications::dispatch(
+                            database.clone(), project_path,
+                            format!("chat-exit:{database_session_id}"), None,
+                            Some(database_session_id.clone()),
+                            if next_status == "completed" { "chat.completed" } else { "chat.failed" }.into(),
+                            if next_status == "completed" { format!("{agent_id} concluiu a solicitação.") } else { format!("{agent_id} terminou com erro.") },
+                        );
+                    }
+                }
                 let _ = app.emit(
                     "agent-session-exit",
                     serde_json::json!({ "sessionId": event_session_id, "status": next_status }),
@@ -5400,7 +5443,7 @@ async fn start_agent_runtime(
         agent_arguments.extend(gemini_args(sandbox, None));
         append_model_arg(&mut agent_arguments, model.as_deref());
         agent_arguments.extend(manual_arguments.clone());
-        agent_arguments.push(prompt.to_string());
+        agent_arguments.push(gemini_prompt_arg(prompt));
     } else if headless_agent_definition(&adapter.id).is_some() {
         agent_arguments.extend(headless_agent_args(
             &adapter.id,
@@ -5658,7 +5701,7 @@ async fn resume_agent_runtime(
         agent_arguments.extend(gemini_args(sandbox, Some(external_session_id.as_str())));
         append_model_arg(&mut agent_arguments, model.as_deref());
         agent_arguments.extend(manual_arguments.clone());
-        agent_arguments.push(prompt.to_string());
+        agent_arguments.push(gemini_prompt_arg(prompt));
     } else if headless_agent_definition(&adapter.id).is_some() {
         agent_arguments.extend(headless_agent_args(
             &adapter.id,
@@ -6900,7 +6943,10 @@ async fn list_approvals(
     crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "VIEWER").await?;
     let project_path = project_scope_path(&project_path)?;
     let database = pool(&state)?;
-    Ok(sqlx::query_as::<_, ApprovalRecord>("SELECT id, project_path, session_id, action, target, reason, status, requested_at, decided_at, decided_by FROM approvals WHERE project_path = ? ORDER BY requested_at DESC LIMIT 50")
+    Ok(sqlx::query_as::<_, ApprovalRecord>("SELECT id, project_path, session_id, action, target, reason, status, requested_at, decided_at, decided_by FROM approvals WHERE project_path = ?1 \
+        OR project_path IN (SELECT path FROM git_worktrees WHERE project_path = ?1 \
+                            UNION SELECT worktree_path FROM orch_tasks WHERE project_path = ?1 AND worktree_path IS NOT NULL) \
+        ORDER BY requested_at DESC LIMIT 50")
         .bind(project_path)
         .fetch_all(&database)
         .await?)
@@ -8522,7 +8568,22 @@ fn default_shell() -> String {
     }
     #[cfg(not(windows))]
     {
-        std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into())
+        std::env::var("SHELL").unwrap_or_else(|_| login_shell_from_system().unwrap_or_else(|| "/bin/zsh".into()))
+    }
+}
+
+#[cfg(not(windows))]
+fn login_shell_from_system() -> Option<String> {
+    let output = std::process::Command::new("/usr/bin/id")
+        .arg("-P")
+        .output()
+        .ok()?;
+    let record = String::from_utf8(output.stdout).ok()?;
+    let shell = record.trim().rsplit(':').next()?.trim();
+    if shell.starts_with('/') && shell.len() > 1 {
+        Some(shell.to_string())
+    } else {
+        None
     }
 }
 
@@ -8893,6 +8954,17 @@ async fn create_terminal(
                 }
             }
         }
+        let trailing = utf8.finish();
+        if !trailing.is_empty() {
+            append_terminal_output(&output_buffer, &trailing);
+            let _ = app.emit(
+                "terminal-output",
+                TerminalOutput {
+                    session_id: session_id.clone(),
+                    data: trailing,
+                },
+            );
+        }
         let exit_code = terminal_exit_code(&child_for_exit);
         let ended_at = Utc::now().to_rfc3339();
         let persisted_exit_code = exit_code.map(i64::from);
@@ -8907,6 +8979,9 @@ async fn create_terminal(
             .await
             {
                 tracing::warn!("falha ao persistir encerramento do terminal: {error}");
+            }
+            if let Err(error) = notifications::terminal_exited(&database_for_exit, &session_id, exit_code).await {
+                tracing::warn!(%error, "falha ao notificar encerramento de agente CLI");
             }
             let _ = app.emit(
                 "terminal-exit",
@@ -8960,6 +9035,7 @@ async fn spawn_ssh_terminal(
     for arg in args {
         command.arg(arg);
     }
+    apply_terminal_environment(&mut command);
     let child = pair
         .slave
         .spawn_command(command)
@@ -9026,6 +9102,17 @@ async fn spawn_ssh_terminal(
                 }
             }
         }
+        let trailing = utf8.finish();
+        if !trailing.is_empty() {
+            append_terminal_output(&output_buffer, &trailing);
+            let _ = app.emit(
+                "terminal-output",
+                TerminalOutput {
+                    session_id: session_id.clone(),
+                    data: trailing,
+                },
+            );
+        }
         let exit_code = terminal_exit_code(&child_for_exit);
         let ended_at = Utc::now().to_rfc3339();
         let persisted_exit_code = exit_code.map(i64::from);
@@ -9040,6 +9127,9 @@ async fn spawn_ssh_terminal(
             .await
             {
                 tracing::warn!("falha ao persistir encerramento do terminal SSH: {error}");
+            }
+            if let Err(error) = notifications::terminal_exited(&database_for_exit, &session_id, exit_code).await {
+                tracing::warn!(%error, "falha ao notificar encerramento de agente CLI SSH");
             }
             let _ = app.emit(
                 "terminal-exit",
@@ -9191,24 +9281,58 @@ async fn terminate_terminal(
     state: State<'_, AppState>,
 ) -> Result<(), AppError> {
     let database = pool(&state)?;
-    let terminal = state
-        .terminals
-        .lock()
-        .map_err(|_| AppError::Terminal("não foi possível acessar as sessões".into()))?
-        .remove(&session_id);
-    if let Some(terminal) = terminal {
-        terminal
-            .killer
+    let terminated = {
+        let mut terminals = state
+            .terminals
             .lock()
-            .map_err(|_| AppError::Terminal("controle do child indisponível".into()))?
-            .kill()
-            .map_err(|error| AppError::Terminal(error.to_string()))?;
+            .map_err(|_| AppError::Terminal("não foi possível acessar as sessões".into()))?;
+        if let Some(terminal) = terminals.get(&session_id) {
+            // A CLI em primeiro plano costuma estar em outro grupo de processos que o shell.
+            // Encerrar apenas o PID do shell pode deixar o agente órfão após fechar a aba.
+            #[cfg(unix)]
+            if let Ok(master) = terminal.master.lock() {
+                if let Some(fd) = master.as_raw_fd() {
+                    let foreground = unsafe { libc::tcgetpgrp(fd) };
+                    let own_group = unsafe { libc::getpgrp() };
+                    if foreground > 1 && foreground != own_group {
+                        unsafe { libc::kill(-foreground, libc::SIGHUP) };
+                    }
+                }
+            }
+            terminal
+                .killer
+                .lock()
+                .map_err(|_| AppError::Terminal("controle do child indisponível".into()))?
+                .kill()
+                .map_err(|error| AppError::Terminal(error.to_string()))?;
+            terminals.remove(&session_id);
+            true
+        } else {
+            false
+        }
+    };
+    if terminated {
         sqlx::query("UPDATE terminals SET status = 'terminated', ended_at = ? WHERE id = ?")
             .bind(Utc::now().to_rfc3339())
             .bind(session_id)
             .execute(&database)
             .await?;
     }
+    Ok(())
+}
+
+#[tauri::command]
+async fn terminal_set_agent(session_id: String, agent_id: String, state: State<'_, AppState>) -> Result<(), AppError> {
+    if agent_id.is_empty() || agent_id.len() > 64 || !agent_id.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_') {
+        return Err(AppError::Terminal("identificador de agente inválido".into()));
+    }
+    let database = pool(&state)?;
+    let project_path = sqlx::query_scalar::<_, String>("SELECT project_path FROM terminals WHERE id = ? AND status = 'running'")
+        .bind(&session_id).fetch_optional(&database).await?
+        .ok_or_else(|| AppError::Terminal("terminal ativo não encontrado".into()))?;
+    tenancy::require_project_access(&database, &project_path, "VIEWER").await?;
+    sqlx::query("UPDATE terminals SET agent_id = ? WHERE id = ? AND status = 'running'")
+        .bind(agent_id).bind(session_id).execute(&database).await?;
     Ok(())
 }
 
@@ -14596,11 +14720,15 @@ pub fn run() {
             tenancy::tenancy_list,
             tenancy::tenancy_active,
             tenancy::tenancy_set_active,
+            tenancy::tenancy_create_local,
             tenancy::tenancy_sync,
             tenancy::tenancy_forget,
             tenancy::tenancy_orphans,
             notifications::notification_prefs_get,
             notifications::notification_send_test,
+            notifications::notification_entries_list,
+            notifications::notification_entry_mark_read,
+            notifications::notification_terminal_attention,
             profiles::profile_get,
             orch_commands::flow_templates,
             orch_commands::flow_list,
@@ -14647,6 +14775,7 @@ pub fn run() {
             agent_detection::probe_executable,
             agent_models::list_agent_models,
             agent_usage::agent_usage,
+            agent_activity::scan_agent_processes,
             mcp_hub::mcp_hub_list,
             mcp_hub::mcp_hub_save,
             mcp_hub::mcp_hub_delete,
@@ -14713,6 +14842,7 @@ pub fn run() {
             write_terminal,
             resize_terminal,
             terminate_terminal,
+            terminal_set_agent,
             list_terminals,
             start_process,
             agent_execute_command,
@@ -14894,6 +15024,15 @@ mod tests {
         assert_eq!(stream.push(&[0xE2, b'x']), "\u{FFFD}x");
         assert_eq!(stream.push(&[]), "");
     }
+
+    #[test]
+    fn fim_do_pty_nao_descarta_sequencia_utf8_incompleta() {
+        let mut stream = Utf8Stream::default();
+        assert_eq!(stream.push(&[0xE2, 0x94]), "");
+        assert_eq!(stream.finish(), "\u{FFFD}");
+        assert_eq!(stream.finish(), "");
+    }
+
     #[test]
     fn terminal_embutido_tem_cores_completas_e_nao_herda_marcadores_de_outra_sessao() {
         let mut command = CommandBuilder::new("sh");
@@ -14928,6 +15067,8 @@ mod tests {
             Some("fica"),
             "o resto do ambiente do usuário é preservado"
         );
+        assert_eq!(get("LANG").as_deref(), Some("en_US.UTF-8"));
+        assert_eq!(get("LC_CTYPE").as_deref(), Some("en_US.UTF-8"));
     }
 
     use super::*;
@@ -15904,6 +16045,9 @@ mod tests {
             .windows(2)
             .any(|pair| pair[0] == "--approval-mode" && pair[1] == "plan"));
         assert!(start.iter().any(|argument| argument == "--output-format"));
+        // Regressão: `-p` solto antes de outras flags quebra o Gemini CLI 0.65; o prompt vai em `--prompt=<texto>`.
+        assert!(!start.iter().any(|argument| argument == "-p"));
+        assert_eq!(gemini_prompt_arg("-x diga OK"), "--prompt=-x diga OK");
         assert!(!start.iter().any(|argument| argument == "-r"));
         assert!(resume
             .windows(2)

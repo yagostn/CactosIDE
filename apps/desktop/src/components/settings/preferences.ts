@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { normalizeEditorTheme } from '../../lib/editor-themes';
+import { isTerminalThemeId, type TerminalThemeId } from '../../lib/terminal-theme';
 import { PREFERENCES_STORAGE_KEY, readStoredPreferences } from '../../lib/preferences-storage';
 
 export type ThemeName =
@@ -24,6 +25,8 @@ export type Preferences = {
   /** Tema do código (Monaco): "auto" segue a IDE ou o id de um tema de `lib/editor-themes`. */
   editorTheme: string;
   editorFontSize: number;
+  /** Multiplicador da altura de linha do Monaco (1 a 2). Vira pixels no editor. */
+  editorLineHeight: number;
   tabSize: number;
   wordWrap: boolean;
   ligatures: boolean;
@@ -31,7 +34,7 @@ export type Preferences = {
   scrollback: number;
   language: 'pt-BR' | 'en';
   telemetryConsent: boolean;
-  terminalTheme: 'black' | 'white' | 'gray' | 'custom';
+  terminalTheme: TerminalThemeId;
   terminalCustom: { background: string; foreground: string; cursor: string; selection: string };
   terminalFontSize: number;
   terminalLineHeight: number;
@@ -57,7 +60,8 @@ export const DEFAULTS: Preferences = {
   minimap: true,
   editorFont: 'Geist Mono',
   editorTheme: 'auto',
-  editorFontSize: 12,
+  editorFontSize: 13,
+  editorLineHeight: 1.5,
   tabSize: 2,
   wordWrap: true,
   ligatures: true,
@@ -171,7 +175,17 @@ export function loadPreferences(): Preferences {
     if (!saved) return DEFAULTS;
     const parsed = JSON.parse(saved) as Partial<Preferences>;
     // Mantém arquivos de preferências antigos compatíveis, mas fixa a identidade Cactos em verde.
-    return { ...DEFAULTS, ...parsed, accent: 'Emerald', editorTheme: normalizeEditorTheme(parsed.editorTheme) };
+    const lineHeight = typeof parsed.editorLineHeight === 'number' && Number.isFinite(parsed.editorLineHeight)
+      ? Math.min(2, Math.max(1, parsed.editorLineHeight))
+      : DEFAULTS.editorLineHeight;
+    return {
+      ...DEFAULTS,
+      ...parsed,
+      accent: 'Emerald',
+      editorTheme: normalizeEditorTheme(parsed.editorTheme),
+      editorLineHeight: lineHeight,
+      terminalTheme: isTerminalThemeId(parsed.terminalTheme) ? parsed.terminalTheme : DEFAULTS.terminalTheme,
+    };
   } catch {
     return DEFAULTS;
   }

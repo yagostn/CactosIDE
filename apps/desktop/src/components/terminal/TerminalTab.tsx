@@ -7,6 +7,7 @@ import { autoCheckpoint, autoCheckpointNotice } from '../../lib/checkpoints';
 import { agentDisplayName } from '../../lib/agent-meta';
 import { desktopOs } from '../../lib/platform';
 import { isTauriRuntime } from '../../lib/runtime';
+import { setTerminalAgent, notifyTerminalAttention } from '../../lib/runtime';
 import { agentLaunchLine } from '../canvas/shell-command';
 import type { WorkspaceTab } from '../../stores/workspace-tabs-store';
 import { TerminalView } from './TerminalView';
@@ -33,6 +34,8 @@ export function TerminalTab({ tab, project, onPatch }: TerminalTabProps) {
   useEffect(() => releaseLease, [releaseLease]);
   const onSessionId = useCallback(
     (sessionId: string | null) => {
+      sessionForNotification.current = sessionId;
+      if (!sessionId) attentionNotified.current = false;
       if (sessionId === null) releaseLease(); // o PTY terminou: o arquivo temporário com segredos não deve sobrar
       onPatch(tab.id, { sessionId, live: sessionId !== null });
     },
@@ -46,6 +49,14 @@ export function TerminalTab({ tab, project, onPatch }: TerminalTabProps) {
   const initialInput = useRef<string | null | undefined>(undefined);
   const [ready, setReady] = useState(!needsMcp);
   const [notice, setNotice] = useState<string | null>(null);
+  const attentionNotified = useRef(false);
+  const sessionForNotification = useRef(tab.sessionId);
+  const detectedAgentId = useRef(tab.agentId);
+  useEffect(() => { detectedAgentId.current = tab.agentId; }, [tab.agentId]);
+  useEffect(() => {
+    if (!tab.sessionId || !tab.agentId) return;
+    void setTerminalAgent(tab.sessionId, tab.agentId).catch((error: unknown) => setNotice(`Notificações do agente indisponíveis: ${String(error)}`));
+  }, [tab.sessionId, tab.agentId]);
   const started = useRef(false);
   if (!needsMcp && initialInput.current === undefined) {
     try {
@@ -78,6 +89,23 @@ export function TerminalTab({ tab, project, onPatch }: TerminalTabProps) {
     },
     [onPatch, tab.id, tab.sshConnectionId, tab.agentId, tab.cwd, project?.path],
   );
+  const onAgentDetected = useCallback((agentId: string) => {
+    if (tab.agentId) return;
+    detectedAgentId.current = agentId;
+    const where = basename(tab.cwd ?? project?.path ?? '');
+    const name = agentDisplayName(agentId);
+    onPatch(tab.id, { agentId, title: where ? `${name} · ${where}` : name });
+  }, [onPatch, tab.id, tab.agentId, tab.cwd, project?.path]);
+  const onAttentionChange = useCallback((attention: boolean) => {
+    onPatch(tab.id, { attention });
+    if (!attention) { attentionNotified.current = false; return; }
+    const agentId = detectedAgentId.current;
+    const sessionId = sessionForNotification.current;
+    if (attentionNotified.current || !agentId || !sessionId) return;
+    attentionNotified.current = true;
+    void notifyTerminalAttention(sessionId, agentId, crypto.randomUUID())
+      .catch((error: unknown) => setNotice(`Notificação de aprovação indisponível: ${String(error)}`));
+  }, [onPatch, tab.id]);
   if (!ready) return <div className="terminal-launching" role="status">Preparando o agente…</div>;
   return (
     <TerminalView
@@ -89,6 +117,8 @@ export function TerminalTab({ tab, project, onPatch }: TerminalTabProps) {
       reuseRunning={false}
       onSessionId={onSessionId}
       onShell={onShell}
+      onAgentDetected={onAgentDetected}
+      onAttentionChange={onAttentionChange}
       initialInput={initialInput.current}
       banner={notice ? <div className="cx-terminal-banner" role="status"><span>{notice}</span><button type="button" aria-label="Dispensar aviso" onClick={() => setNotice(null)}><X size={12} aria-hidden /></button></div> : null}
       onInitialInputSent={onInitialInputSent}

@@ -13,6 +13,7 @@ import { useProjectGitInfo } from '../projects/use-project-worktrees';
 import { AccountBadge } from './AccountBadge';
 import { HelpMenu } from './HelpMenu';
 import { CanvasIcon } from '../shared/CanvasIcon';
+import { WorkspaceSwitcher } from './WorkspaceSwitcher';
 
 export type SidebarNavKind = Extract<TabKind, 'home' | 'canvas' | 'terminal' | 'chat'>;
 
@@ -36,6 +37,8 @@ type SidebarProps = {
   onOpenWorktreeTerminal: (project: Project, path: string) => void;
   onOpenWorktreeAsProject: (project: Project, item: WorktreeItem) => void;
   onOpenAgents: () => void;
+  onOpenAgentSession: (project: Project, cwd: string, sessionId: string) => void;
+  onOpenCliAgentTab: (tabId: string) => void;
   onCloseProject?: (project: Project) => void;
   onRenameCanvas?: (workspace: Workspace, name: string) => Promise<void>;
   onDuplicateCanvas?: (workspace: Workspace, project: Project) => void;
@@ -57,7 +60,7 @@ export function Sidebar(props: SidebarProps) {
   const {
     activeKind, tasksActive, projects, activeProject, workspacesByProject, activeWorkspace, agentSessions,
     onSearch, onOpenTasks, onOpenKind, onNewInstance, onProjectSelect, onWorkspaceSelect, onCreateWorkspace,
-    onAddProject, onCreateWorktree, onOpenWorktreeTerminal, onOpenWorktreeAsProject, onOpenAgents, onCloseProject, onRenameCanvas, onDuplicateCanvas, onDeleteCanvas, onOpenSettings,
+    onAddProject, onCreateWorktree, onOpenWorktreeTerminal, onOpenWorktreeAsProject, onOpenAgents, onOpenAgentSession, onOpenCliAgentTab, onCloseProject, onRenameCanvas, onDuplicateCanvas, onDeleteCanvas, onOpenSettings,
     onRestart, gitRefreshToken = 0,
   } = props;
   const [options, setOptions] = useState<WorkspaceOptions>(loadWorkspaceOptions);
@@ -116,6 +119,10 @@ export function Sidebar(props: SidebarProps) {
             </button>
           </div>
         </nav>
+        <div className="cx-sidebar-workspace">
+          <span className="cx-sidebar-workspace-label">Espaço atual</span>
+          <WorkspaceSwitcher />
+        </div>
       </div>
 
       <section className="cx-projects" aria-label="Projetos">
@@ -152,6 +159,8 @@ export function Sidebar(props: SidebarProps) {
             onOpenWorktreeTerminal={onOpenWorktreeTerminal}
             onOpenWorktreeAsProject={onOpenWorktreeAsProject}
             onOpenAgents={onOpenAgents}
+            onOpenAgentSession={onOpenAgentSession}
+            onOpenCliAgentTab={onOpenCliAgentTab}
             onCloseProject={onCloseProject}
             onRenameCanvas={onRenameCanvas}
             onDuplicateCanvas={onDuplicateCanvas}

@@ -16,6 +16,7 @@ import {
   type CactosUser,
 } from '../lib/auth-client';
 import { StartupSplash } from '../startup/StartupSplash';
+import { BrandLogo } from '../startup/shared/BrandLogo';
 import { isTelemetryConsentEnabled } from '../lib/preferences-storage';
 
 const pendingTelemetryKeys = new Set<string>();
@@ -169,7 +170,6 @@ export function AuthGate({ children }: { children: ReactNode }) {
   return (
     <AuthShell>
       <form className="cactos-auth-card" onSubmit={(event) => void submit(event)}>
-        <img className="cactos-auth-logo" src="/brand/cactos-wordmark-green.png" alt="Cactos IDE" />
         <h1>
           {recovery
             ? 'Recupere seu acesso'
@@ -183,6 +183,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
         {!recovery && !cactosAuthConfigured && (
           <p>O build exige autenticação, mas a URL da API não foi configurada.</p>
         )}
+        {!recovery && cactosAuthConfigured && <p className="cactos-auth-sub">{register ? 'Crie sua conta para reunir código, projetos e agentes.' : 'Acesse seus projetos e seus agentes de IA.'}</p>}
         {!recovery && (
           <>
             <div className="cactos-auth-oauth">
@@ -389,7 +390,10 @@ function AuthShell({ children }: { children: ReactNode }) {
     <main className="cactos-auth-shell">
       <div className="fr-drag" data-tauri-drag-region />
       <div className="cactos-auth-glow" />
-      {children}
+      <div className="fr-stack">
+        <BrandLogo variant="md" className="fr-logo" />
+        {children}
+      </div>
     </main>
   );
 }

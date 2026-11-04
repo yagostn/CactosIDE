@@ -1,48 +1,30 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { STARTUP_STORAGE_KEY, defaultStartupState } from '../startup-state';
-import { useStartupStore } from '../startup-store';
-import { OnboardingGate } from '../OnboardingGate';
+import { describe, expect, it, vi } from 'vitest';
 import { BrandPresentation } from './BrandPresentation';
 
-vi.mock('../../lib/runtime', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../lib/runtime')>()), isTauriRuntime: true }));
-vi.mock('./FirstRunFlow', () => ({ FirstRunFlow: () => <div>fluxo de configuração</div> }));
-
-describe('apresentação de marca', () => {
-  beforeEach(() => {
-    localStorage.clear();
-    useStartupStore.setState({ ...defaultStartupState(), reviewing: false });
+describe('BrandPresentation', () => {
+  it('mostra a logo completa, a nova mensagem e só as duas ações', () => {
+    const view = render(<BrandPresentation onStart={vi.fn()} onSkip={vi.fn()} />);
+    expect(screen.getByRole('heading', { level: 1, name: 'Um novo jeito de desenvolver.' })).toBeInTheDocument();
+    expect(screen.getByText(/Seu código, seus projetos e seus agentes de IA trabalhando em sintonia\. Tudo em um único ambiente, do planejamento à execução\./)).toBeInTheDocument();
+    // Logo completa (símbolo + "Cactos IDE") a partir do arquivo oficial, com nome acessível único.
+    expect(screen.getByRole('img', { name: 'Cactos IDE' })).toHaveClass('cx-brand--hero', 'cx-brand--animated');
+    expect(view.container.querySelectorAll('img[src="/brand/cactos-wordmark-green.png"]')).toHaveLength(2);
+    expect(screen.getAllByRole('button').map((button) => button.textContent?.trim())).toEqual(['Começar', 'Pular apresentação']);
+    expect(screen.queryByText('Seu código. Seus agentes. Tudo em sintonia.')).not.toBeInTheDocument();
+    for (const label of ['Canvas', 'Terminal', 'Chat', 'Agente']) expect(screen.queryByText(label)).not.toBeInTheDocument();
+    expect(view.container.querySelector('.fr-flow, .fr-brand-pillars')).toBeNull();
   });
 
-  it('mostra a logo original, o nome, o botão principal e a opção de pular', () => {
-    render(<BrandPresentation onStart={vi.fn()} />);
-    expect(screen.getByRole('heading', { name: /Cactos\s*IDE/ })).toBeInTheDocument();
-    const logo = screen.getByRole('img', { name: 'Cactos' });
-    expect(logo).toHaveAttribute('src', '/brand/cactos-mark-green.png');
-    expect(screen.getByRole('button', { name: /Começar configuração/ })).toHaveFocus();
-    expect(screen.getByRole('button', { name: 'Pular apresentação' })).toBeInTheDocument();
-  });
-
-  it('primeiro acesso: apresentação → fluxo; depois de vista não volta (persistido)', () => {
-    const { unmount } = render(<OnboardingGate><div>app</div></OnboardingGate>);
-    expect(screen.queryByText('fluxo de configuração')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Começar configuração/ }));
-    expect(screen.getByText('fluxo de configuração')).toBeInTheDocument();
-    expect(JSON.parse(localStorage.getItem(STARTUP_STORAGE_KEY)!).onboarding.presentedAt).toBeTruthy();
-    unmount();
-    render(<OnboardingGate><div>app</div></OnboardingGate>);
-    expect(screen.getByText('fluxo de configuração')).toBeInTheDocument();
-  });
-
-  it('quem já concluiu o onboarding vai direto ao app, sem apresentação', () => {
-    useStartupStore.setState({ onboarding: { ...defaultStartupState().onboarding, presentedAt: '2026-10-01T00:00:00.000Z', completedAt: '2026-10-01T00:00:00.000Z' } });
-    render(<OnboardingGate><div>app</div></OnboardingGate>);
-    expect(screen.getByText('app')).toBeInTheDocument();
-  });
-
-  it('"Rever introdução" pula a apresentação e abre direto o fluxo', () => {
-    useStartupStore.setState({ onboarding: { ...defaultStartupState().onboarding, presentedAt: '2026-10-01T00:00:00.000Z', completedAt: '2026-10-01T00:00:00.000Z' }, reviewing: true });
-    render(<OnboardingGate><div>app</div></OnboardingGate>);
-    expect(screen.getByText('fluxo de configuração')).toBeInTheDocument();
+  it('Começar e Pular chamam ações distintas e o botão principal já nasce com foco (nada espera a animação)', () => {
+    const onStart = vi.fn();
+    const onSkip = vi.fn();
+    render(<BrandPresentation onStart={onStart} onSkip={onSkip} />);
+    expect(screen.getByRole('button', { name: /Começar/ })).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Pular apresentação' }));
+    expect(onSkip).toHaveBeenCalledTimes(1);
+    expect(onStart).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /Começar/ }));
+    expect(onStart).toHaveBeenCalledTimes(1);
   });
 });

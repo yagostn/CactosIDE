@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
+import { useExecFocus } from './stores/exec-focus-store';
+import { resolveNotificationProject } from './lib/exec-nav';
+import { activeTenant, listTenants, setActiveTenant, type NotificationEntry } from './lib/tenancy';
 import { relaunch } from '@tauri-apps/plugin-process';
 import {
   Activity,
@@ -43,7 +46,10 @@ import { Sidebar, type SidebarNavKind } from './components/layout/Sidebar';
 import { WorkspaceTabBar } from './components/layout/WorkspaceTabBar';
 import { SearchHubDialog } from './components/layout/SearchHubDialog';
 import { AddProjectDialog } from './components/projects/AddProjectDialog';
-import { CreateWorktreeDialog, type WorktreeCreated } from './components/projects/CreateWorktreeDialog';
+import {
+  CreateWorktreeDialog,
+  type WorktreeCreated,
+} from './components/projects/CreateWorktreeDialog';
 import { RightPanelShell } from './components/right-panel/RightPanelShell';
 import { RightPanelTabs } from './components/right-panel/RightPanelTabs';
 import type { PathChange } from './components/right-panel/FileExplorer';
@@ -93,6 +99,7 @@ import {
 } from './lib/runtime';
 import {
   checkForUpdatesWithRetry,
+  startUpdateChecks,
   dismissUpdate,
   installAvailableUpdate,
   readUpdatePreferences,
@@ -112,8 +119,13 @@ import { useRightPanelStore, type RightTab } from './stores/right-panel-store';
 import { buildAgentTab } from './components/layout/agent-menu-model';
 import { hostSettings, isEnabled, readAgentSettings } from './lib/agent-settings';
 import { desktopOs } from './lib/platform';
-import { selectProjectTabs, useWorkspaceTabs, type ToolKind, type WorkspaceTab } from './stores/workspace-tabs-store';
-import { readStoredPreferences } from './lib/preferences-storage';
+import {
+  selectProjectTabs,
+  useWorkspaceTabs,
+  type ToolKind,
+  type WorkspaceTab,
+} from './stores/workspace-tabs-store';
+import { PREFERENCES_STORAGE_KEY, readStoredPreferences } from './lib/preferences-storage';
 
 type CanvasPreferences = { snapToGrid: boolean; minimap: boolean };
 type ChatLaunchIntent = { provider: 'codex' | 'claude' | 'gemini'; prompt: string };
@@ -122,7 +134,8 @@ type ConfirmRequest = {
   description: string;
   confirmLabel: string;
   destructive?: boolean;
-  onConfirm: () => void;
+  dontAskAgainLabel?: string;
+  onConfirm: (dontAskAgain: boolean) => void;
 };
 
 const TOOL_TITLES: Record<ToolKind, string> = {
@@ -160,7 +173,9 @@ export function App() {
   const [settingsLoadAttempt, setSettingsLoadAttempt] = useState(0);
   const [canvasCounts, setCanvasCounts] = useState({ nodes: 0, edges: 0 });
   const [commandOpen, setCommandOpen] = useState(false);
-  const [addProjectMode, setAddProjectMode] = useState<'menu' | 'clone' | 'create' | 'remote-folder' | null>(null);
+  const [addProjectMode, setAddProjectMode] = useState<
+    'menu' | 'clone' | 'create' | 'remote-folder' | null
+  >(null);
   const [booted, setBooted] = useState(false);
   const [homeError, setHomeError] = useState<string | null>(null);
   const [homeBusy, setHomeBusy] = useState<HomeAction | null>(null);
@@ -185,6 +200,7 @@ export function App() {
   const [updateProgress, setUpdateProgress] = useState<UpdateProgress | null>(null);
   const [updateSafety, setUpdateSafety] = useState<UpdateSafety | null>(null);
   const [updateError, setUpdateError] = useState<string | null>(null);
+  const pendingNotificationRef = useRef<NotificationEntry | null>(null);
 
   const setProjects = useIdeStore((state) => state.setProjects);
   const projects = useIdeStore((state) => state.projects);
@@ -194,7 +210,11 @@ export function App() {
   const setActiveWorkspace = useIdeStore((state) => state.setActiveWorkspace);
   const { setRightOpen, toggleSidebar, toggleRight } = useLayoutStore();
   const tenantRevision = useTenancyStore((state) => state.revision);
-  const rightTab = useRightPanelStore((state) => (activeWorkspace?.id ? state.activeByWorkspace[activeWorkspace.id] : undefined) ?? state.fallback);
+  const rightTab = useRightPanelStore(
+    (state) =>
+      (activeWorkspace?.id ? state.activeByWorkspace[activeWorkspace.id] : undefined) ??
+      state.fallback,
+  );
   const toggleGlobalTerminal = useGlobalTerminal((state) => state.toggle);
 
   const tabs = useWorkspaceTabs((state) => state.tabs);
@@ -216,9 +236,7 @@ export function App() {
   const activeFile = currentTab?.kind === 'file' ? (currentTab.path ?? null) : lastFile;
   const filePaths = useMemo(
     () =>
-      scopedTabs
-        .filter((tab) => tab.kind === 'file' && tab.path)
-        .map((tab) => tab.path as string),
+      scopedTabs.filter((tab) => tab.kind === 'file' && tab.path).map((tab) => tab.path as string),
     [scopedTabs],
   );
 
@@ -252,33 +270,40 @@ export function App() {
     return dirtyFileCount === 0 && safety.safe;
   }, [dirtyFileCount]);
 
-  const installUpdate = useCallback(async () => {
-    if (!availableUpdate) return;
-    if (updateProgress?.phase === 'ready') {
-      if (!(await inspectUpdateSafety())) return;
+  const installUpdate = useCallback(
+    async (acknowledged = false) => {
+      if (!availableUpdate) return;
+      // `acknowledged`: o usuário confirmou no diálogo que aceita encerrar o trabalho em andamento.
+      const proceed = async () => (await inspectUpdateSafety()) || acknowledged;
+      if (updateProgress?.phase === 'ready') {
+        if (!(await proceed())) return;
+        try {
+          await relaunchInstalledUpdate();
+        } catch (error) {
+          setUpdateError(
+            error instanceof Error
+              ? error.message
+              : 'Não foi possível reiniciar após a atualização.',
+          );
+        }
+        return;
+      }
+      setUpdateError(null);
+      if (!(await proceed())) return;
       try {
-        await relaunchInstalledUpdate();
+        await installAvailableUpdate(setUpdateProgress, {
+          restart: !readUpdatePreferences().askBeforeRestart,
+          beforeRestart: proceed,
+        });
       } catch (error) {
+        setUpdateProgress({ phase: 'failed', downloadedBytes: 0, contentLength: null });
         setUpdateError(
-          error instanceof Error ? error.message : 'Não foi possível reiniciar após a atualização.',
+          error instanceof Error ? error.message : 'Não foi possível instalar a atualização.',
         );
       }
-      return;
-    }
-    setUpdateError(null);
-    if (!(await inspectUpdateSafety())) return;
-    try {
-      await installAvailableUpdate(setUpdateProgress, {
-        restart: !readUpdatePreferences().askBeforeRestart,
-        beforeRestart: inspectUpdateSafety,
-      });
-    } catch (error) {
-      setUpdateProgress({ phase: 'failed', downloadedBytes: 0, contentLength: null });
-      setUpdateError(
-        error instanceof Error ? error.message : 'Não foi possível instalar a atualização.',
-      );
-    }
-  }, [availableUpdate, inspectUpdateSafety, updateProgress]);
+    },
+    [availableUpdate, inspectUpdateSafety, updateProgress],
+  );
 
   const retryUpdate = useCallback(() => {
     setUpdateError(null);
@@ -289,7 +314,6 @@ export function App() {
     setUpdateProgress(null);
     void installUpdate();
   }, [installUpdate, updateProgress]);
-
 
   const [notice, setNotice] = useState<string | null>(null);
   useEffect(() => {
@@ -320,7 +344,8 @@ export function App() {
           workspaceId: workspace.id,
           title: workspace.name,
         });
-      if (useIdeStore.getState().activeWorkspace?.id !== workspace.id) void activateWorkspace(workspace);
+      if (useIdeStore.getState().activeWorkspace?.id !== workspace.id)
+        void activateWorkspace(workspace);
     },
     [activateWorkspace],
   );
@@ -378,7 +403,15 @@ export function App() {
       (item) => item.id === currentTab.workspaceId,
     );
     if (workspace) void activateWorkspace(workspace);
-  }, [currentTab?.id, currentTab?.kind, currentTab?.workspaceId, currentTab?.projectId, activeWorkspace?.id, workspacesByProject, activateWorkspace]);
+  }, [
+    currentTab?.id,
+    currentTab?.kind,
+    currentTab?.workspaceId,
+    currentTab?.projectId,
+    activeWorkspace?.id,
+    workspacesByProject,
+    activateWorkspace,
+  ]);
 
   const createCanvas = useCallback(
     async (project: Project) => {
@@ -387,9 +420,15 @@ export function App() {
         const created = await createWorkspace(project.id, nextCanvasName(existing));
         setWorkspacesByProject((current) => ({
           ...current,
-          [project.id]: [...(current[project.id] ?? []).filter((item) => item.id !== created.id), created],
+          [project.id]: [
+            ...(current[project.id] ?? []).filter((item) => item.id !== created.id),
+            created,
+          ],
         }));
-        setWorkspaceOptions((current) => [...current.filter((item) => item.id !== created.id), created]);
+        setWorkspaceOptions((current) => [
+          ...current.filter((item) => item.id !== created.id),
+          created,
+        ]);
         if (useIdeStore.getState().activeProject?.id !== project.id) setActiveProject(project);
         openCanvasTab(created);
       } catch (caught) {
@@ -401,52 +440,92 @@ export function App() {
 
   createCanvasRef.current = createCanvas;
 
-  const renameCanvas = useCallback(async (workspace: Workspace, name: string) => {
-    const updated = await renameWorkspace(workspace.id, name);
-    setWorkspacesByProject((current) => ({ ...current, [updated.projectId]: (current[updated.projectId] ?? []).map((item) => (item.id === updated.id ? updated : item)) }));
-    setWorkspaceOptions((current) => current.map((item) => (item.id === updated.id ? updated : item)));
-    if (useIdeStore.getState().activeWorkspace?.id === updated.id) setActiveWorkspace(updated);
-    const api = useWorkspaceTabs.getState();
-    for (const tab of api.tabs) if (tab.kind === 'canvas' && tab.workspaceId === updated.id) api.patch(tab.id, { title: updated.name });
-  }, [setActiveWorkspace]);
+  const renameCanvas = useCallback(
+    async (workspace: Workspace, name: string) => {
+      const updated = await renameWorkspace(workspace.id, name);
+      setWorkspacesByProject((current) => ({
+        ...current,
+        [updated.projectId]: (current[updated.projectId] ?? []).map((item) =>
+          item.id === updated.id ? updated : item,
+        ),
+      }));
+      setWorkspaceOptions((current) =>
+        current.map((item) => (item.id === updated.id ? updated : item)),
+      );
+      if (useIdeStore.getState().activeWorkspace?.id === updated.id) setActiveWorkspace(updated);
+      const api = useWorkspaceTabs.getState();
+      for (const tab of api.tabs)
+        if (tab.kind === 'canvas' && tab.workspaceId === updated.id)
+          api.patch(tab.id, { title: updated.name });
+    },
+    [setActiveWorkspace],
+  );
 
-  const duplicateCanvas = useCallback(async (workspace: Workspace, project: Project) => {
-    try {
-      const siblings = workspacesByProject[project.id] ?? [];
-      const created = await duplicateWorkspace(workspace.id, copyName(workspace.name, siblings));
-      setWorkspacesByProject((current) => ({ ...current, [project.id]: [...(current[project.id] ?? []), created] }));
-      setWorkspaceOptions((current) => [...current, created]);
-      if (useIdeStore.getState().activeProject?.id !== project.id) setActiveProject(project);
-      openCanvasTab(created);
-    } catch (caught) {
-      setNotice(runtimeErrorMessage(caught, 'Não foi possível duplicar o canvas.'));
-    }
-  }, [openCanvasTab, setActiveProject, workspacesByProject]);
-
-  const deleteCanvas = useCallback(async (workspace: Workspace, project: Project) => {
-    const api = useWorkspaceTabs.getState();
-    const bound = api.tabs.filter((tab) => tab.kind !== 'canvas' && tab.workspaceId === workspace.id);
-    const liveTerminals = bound.filter((tab) => tab.kind === 'terminal' && tab.live).length;
-    const dirty = api.tabs.filter((tab) => tab.kind === 'file' && tab.dirty && tab.workspaceId === workspace.id).length;
-    const warnings = [
-      'Painéis, conexões, anotações e a disposição deste canvas serão excluídos. Isso não pode ser desfeito.',
-      liveTerminals > 0 ? `${liveTerminals} terminal(is) ativo(s) abertos como aba continuam rodando; feche-os separadamente se quiser encerrá-los.` : '',
-      dirty > 0 ? `${dirty} arquivo(s) com alterações não salvas continuam abertos e não serão afetados.` : '',
-    ].filter(Boolean).join('\n\n');
-    const accepted = await askConfirm({ title: `Excluir o canvas “${workspace.name}”?`, description: warnings, confirmLabel: 'Excluir canvas', destructive: true });
-    if (!accepted) return;
-    try {
-      await deleteWorkspace(workspace.id);
-      for (const tab of api.tabs) if (tab.kind === 'canvas' && tab.workspaceId === workspace.id) api.close(tab.id);
-      setWorkspacesByProject((current) => ({ ...current, [project.id]: (current[project.id] ?? []).filter((item) => item.id !== workspace.id) }));
-      setWorkspaceOptions((current) => current.filter((item) => item.id !== workspace.id));
-      if (useIdeStore.getState().activeWorkspace?.id === workspace.id) {
-        setActiveWorkspace(null);
+  const duplicateCanvas = useCallback(
+    async (workspace: Workspace, project: Project) => {
+      try {
+        const siblings = workspacesByProject[project.id] ?? [];
+        const created = await duplicateWorkspace(workspace.id, copyName(workspace.name, siblings));
+        setWorkspacesByProject((current) => ({
+          ...current,
+          [project.id]: [...(current[project.id] ?? []), created],
+        }));
+        setWorkspaceOptions((current) => [...current, created]);
+        if (useIdeStore.getState().activeProject?.id !== project.id) setActiveProject(project);
+        openCanvasTab(created);
+      } catch (caught) {
+        setNotice(runtimeErrorMessage(caught, 'Não foi possível duplicar o canvas.'));
       }
-    } catch (caught) {
-      setNotice(runtimeErrorMessage(caught, 'Não foi possível excluir o canvas.'));
-    }
-  }, [setActiveWorkspace]);
+    },
+    [openCanvasTab, setActiveProject, workspacesByProject],
+  );
+
+  const deleteCanvas = useCallback(
+    async (workspace: Workspace, project: Project) => {
+      const api = useWorkspaceTabs.getState();
+      const bound = api.tabs.filter(
+        (tab) => tab.kind !== 'canvas' && tab.workspaceId === workspace.id,
+      );
+      const liveTerminals = bound.filter((tab) => tab.kind === 'terminal' && tab.live).length;
+      const dirty = api.tabs.filter(
+        (tab) => tab.kind === 'file' && tab.dirty && tab.workspaceId === workspace.id,
+      ).length;
+      const warnings = [
+        'Painéis, conexões, anotações e a disposição deste canvas serão excluídos. Isso não pode ser desfeito.',
+        liveTerminals > 0
+          ? `${liveTerminals} terminal(is) ativo(s) abertos como aba continuam rodando; feche-os separadamente se quiser encerrá-los.`
+          : '',
+        dirty > 0
+          ? `${dirty} arquivo(s) com alterações não salvas continuam abertos e não serão afetados.`
+          : '',
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+      const accepted = await askConfirm({
+        title: `Excluir o canvas “${workspace.name}”?`,
+        description: warnings,
+        confirmLabel: 'Excluir canvas',
+        destructive: true,
+      });
+      if (!accepted) return;
+      try {
+        await deleteWorkspace(workspace.id);
+        for (const tab of api.tabs)
+          if (tab.kind === 'canvas' && tab.workspaceId === workspace.id) api.close(tab.id);
+        setWorkspacesByProject((current) => ({
+          ...current,
+          [project.id]: (current[project.id] ?? []).filter((item) => item.id !== workspace.id),
+        }));
+        setWorkspaceOptions((current) => current.filter((item) => item.id !== workspace.id));
+        if (useIdeStore.getState().activeWorkspace?.id === workspace.id) {
+          setActiveWorkspace(null);
+        }
+      } catch (caught) {
+        setNotice(runtimeErrorMessage(caught, 'Não foi possível excluir o canvas.'));
+      }
+    },
+    [setActiveWorkspace],
+  );
 
   const openTerminalTab = useCallback(
     (options: { cwd?: string; sshConnectionId?: string; title?: string } = {}) => {
@@ -459,7 +538,8 @@ export function App() {
         kind: 'terminal',
         projectId: project?.id ?? null,
         workspaceId: workspace?.id ?? null,
-        title: options.title ?? (options.cwd ? basename(options.cwd) : (project?.name ?? 'Terminal')),
+        title:
+          options.title ?? (options.cwd ? basename(options.cwd) : (project?.name ?? 'Terminal')),
         cwd: options.cwd ?? null,
         sshConnectionId: options.sshConnectionId ?? null,
         sessionId: null,
@@ -468,27 +548,32 @@ export function App() {
     [],
   );
 
-  const openChatTab = useCallback((options: { cwd?: string; intent?: ChatLaunchIntent; sessionId?: string } = {}) => {
-    const { activeProject: project, activeWorkspace: workspace } = useIdeStore.getState();
-    if (!project) {
-      setNotice('Adicione ou selecione um projeto para abrir um chat.');
-      return;
-    }
-    const id = useWorkspaceTabs.getState().open({
-      kind: 'chat',
-      projectId: project.id,
-      workspaceId: workspace?.id ?? null,
-      title: `Chat · ${options.cwd ? basename(options.cwd) : project.name}`,
-      cwd: options.cwd ?? null,
-      // null = conversa nova em branco; string = abre essa conversa do histórico.
-      sessionId: options.sessionId ?? null,
-    });
-    const intent = options.intent;
-    if (intent) setChatIntents((current) => ({ ...current, [id]: intent }));
-  }, []);
+  const openChatTab = useCallback(
+    (options: { cwd?: string; intent?: ChatLaunchIntent; sessionId?: string } = {}) => {
+      const { activeProject: project, activeWorkspace: workspace } = useIdeStore.getState();
+      if (!project) {
+        setNotice('Adicione ou selecione um projeto para abrir um chat.');
+        return;
+      }
+      const id = useWorkspaceTabs.getState().open({
+        kind: 'chat',
+        projectId: project.id,
+        workspaceId: workspace?.id ?? null,
+        title: `Chat · ${options.cwd ? basename(options.cwd) : project.name}`,
+        cwd: options.cwd ?? null,
+        // null = conversa nova em branco; string = abre essa conversa do histórico.
+        sessionId: options.sessionId ?? null,
+      });
+      const intent = options.intent;
+      if (intent) setChatIntents((current) => ({ ...current, [id]: intent }));
+    },
+    [],
+  );
 
   const openHomeTab = useCallback(() => {
-    useWorkspaceTabs.getState().open({ kind: 'home', projectId: null, workspaceId: null, title: 'Início' });
+    useWorkspaceTabs
+      .getState()
+      .open({ kind: 'home', projectId: null, workspaceId: null, title: 'Início' });
   }, []);
 
   const handleOpenKind = useCallback(
@@ -496,9 +581,10 @@ export function App() {
       if (kind === 'home') return openHomeTab();
       if (kind === 'canvas') return focusCanvas();
       const api = useWorkspaceTabs.getState();
-      const existing = selectProjectTabs(api.tabs, useIdeStore.getState().activeProject?.id ?? null).filter(
-        (tab) => tab.kind === kind,
-      );
+      const existing = selectProjectTabs(
+        api.tabs,
+        useIdeStore.getState().activeProject?.id ?? null,
+      ).filter((tab) => tab.kind === kind);
       if (existing.length > 0) api.activate(existing[existing.length - 1].id);
       else if (kind === 'terminal') openTerminalTab();
       else openChatTab();
@@ -507,34 +593,64 @@ export function App() {
   );
 
   /** Aba de agente CLI: PTY próprio no projeto ativo, iniciado só por este clique explícito. */
-  const openAgentTab = useCallback((agent: { id: string; name: string; path: string }, cwd?: string) => {
-    const { activeProject: project, activeWorkspace: workspace } = useIdeStore.getState();
-    const host = hostSettings(readAgentSettings(), 'local');
-    if (!isEnabled(host, agent.id)) {
-      setNotice(`${agent.name} está desativado em Configurações → Agentes.`);
-      return;
-    }
-    const input = buildAgentTab(project, workspace, agent, useWorkspaceTabs.getState().tabs, host, desktopOs === 'windows' ? 'powershell' : 'posix');
-    if (!input) {
-      setNotice('Abra um projeto local para iniciar um agente em uma nova aba.');
-      return;
-    }
-    useWorkspaceTabs.getState().open(cwd ? { ...input, cwd } : input);
-  }, []);
+  const openAgentTab = useCallback(
+    (agent: { id: string; name: string; path: string }, cwd?: string) => {
+      const { activeProject: project, activeWorkspace: workspace } = useIdeStore.getState();
+      const host = hostSettings(readAgentSettings(), 'local');
+      if (!isEnabled(host, agent.id)) {
+        setNotice(`${agent.name} está desativado em Configurações → Agentes.`);
+        return;
+      }
+      const input = buildAgentTab(
+        project,
+        workspace,
+        agent,
+        useWorkspaceTabs.getState().tabs,
+        host,
+        desktopOs === 'windows' ? 'powershell' : 'posix',
+      );
+      if (!input) {
+        setNotice('Abra um projeto local para iniciar um agente em uma nova aba.');
+        return;
+      }
+      useWorkspaceTabs.getState().open(cwd ? { ...input, cwd } : input);
+    },
+    [],
+  );
 
   const handleNewInstance = useCallback(
     (kind: Exclude<SidebarNavKind, 'home'>) => {
       if (kind === 'terminal') openTerminalTab();
       else if (kind === 'chat') openChatTab();
-      else if (useIdeStore.getState().activeProject) void createCanvas(useIdeStore.getState().activeProject!);
+      else if (useIdeStore.getState().activeProject)
+        void createCanvas(useIdeStore.getState().activeProject!);
       else setNotice('Adicione ou selecione um projeto para criar um canvas.');
     },
     [createCanvas, openChatTab, openTerminalTab],
   );
 
-  const closeTabNow = useCallback((tab: WorkspaceTab) => {
-    if (tab.kind === 'terminal' && tab.sessionId && tab.live)
-      void terminateTerminal(tab.sessionId).catch(() => undefined);
+  const closeTabNow = useCallback(async (tab: WorkspaceTab, skipConfirmation = false) => {
+    if (tab.kind === 'terminal' && tab.sessionId && tab.live) {
+      try {
+        await terminateTerminal(tab.sessionId);
+      } catch (caught) {
+        setNotice(
+          runtimeErrorMessage(caught, 'Não foi possível parar o agente. A aba permanece aberta.'),
+        );
+        return;
+      }
+    }
+    if (skipConfirmation) {
+      try {
+        const stored = JSON.parse(readStoredPreferences() ?? '{}') as Record<string, unknown>;
+        localStorage.setItem(
+          PREFERENCES_STORAGE_KEY,
+          JSON.stringify({ ...stored, confirmCloseRunningTerminal: false }),
+        );
+      } catch {
+        /* Preferências indisponíveis: a aba ainda pode ser fechada. */
+      }
+    }
     if (tab.kind === 'file') setDiffOriginal(null);
     useWorkspaceTabs.getState().close(tab.id);
     setChatIntents((current) => {
@@ -555,22 +671,29 @@ export function App() {
           description: `${tab.path ?? tab.title} tem alterações não salvas. Elas serão descartadas.`,
           confirmLabel: 'Descartar e fechar',
           destructive: true,
-          onConfirm: () => closeTabNow(tab),
+          onConfirm: () => {
+            void closeTabNow(tab);
+          },
         });
         return;
       }
       if (tab.kind === 'terminal' && tab.live && readTerminalPreferences().confirmCloseRunning) {
+        const agent = Boolean(tab.agentId);
         setConfirmRequest({
-          title: 'Encerrar o terminal?',
-          description:
-            'A sessão está ativa. Fechar a aba encerra o shell e qualquer comando ou agente em execução nele.',
-          confirmLabel: 'Encerrar e fechar',
+          title: agent ? 'Parar este agente?' : 'Encerrar o terminal?',
+          description: agent
+            ? 'Fechar este terminal vai parar o trabalho atual do agente.\n\nEste terminal não vai retomar automaticamente. Cancele e coloque o espaço de trabalho em suspensão para retomá-lo depois.\n\nCactos IDE workspaces e orquestração'
+            : 'A sessão está ativa. Fechar a aba encerra o shell e qualquer comando em execução nele.',
+          confirmLabel: agent ? 'Parar Agente' : 'Encerrar e fechar',
           destructive: true,
-          onConfirm: () => closeTabNow(tab),
+          dontAskAgainLabel: 'Não perguntar novamente para terminais em execução',
+          onConfirm: (dontAskAgain) => {
+            void closeTabNow(tab, dontAskAgain);
+          },
         });
         return;
       }
-      closeTabNow(tab);
+      void closeTabNow(tab);
     },
     [closeTabNow],
   );
@@ -599,10 +722,9 @@ export function App() {
     [],
   );
 
-  const patchTab = useCallback<(id: string, patch: Partial<Omit<WorkspaceTab, 'id' | 'kind'>>) => void>(
-    (id, patch) => useWorkspaceTabs.getState().patch(id, patch),
-    [],
-  );
+  const patchTab = useCallback<
+    (id: string, patch: Partial<Omit<WorkspaceTab, 'id' | 'kind'>>) => void
+  >((id, patch) => useWorkspaceTabs.getState().patch(id, patch), []);
 
   const showRightTab = useCallback(
     (tab: RightTab) => {
@@ -624,10 +746,61 @@ export function App() {
     });
   }, []);
 
+  const showNotificationTarget = useCallback(
+    (entry: NotificationEntry) => {
+      setView('workspace');
+      if (entry.taskId) {
+        useExecFocus.getState().focus(entry.taskId);
+        openTool('tasks');
+      } else if (entry.sessionId) {
+        const terminal = useWorkspaceTabs
+          .getState()
+          .tabs.find((tab) => tab.kind === 'terminal' && tab.sessionId === entry.sessionId);
+        if (terminal) useWorkspaceTabs.getState().activate(terminal.id);
+        else if (entry.sourceKey.startsWith('terminal-')) openTool('logs');
+        else openChatTab({ sessionId: entry.sessionId });
+      }
+    },
+    [openTool, openChatTab],
+  );
+
+  useEffect(() => {
+    if (!isTauriRuntime) return;
+    let disposed = false;
+    let cleanup: (() => void) | undefined;
+    void listen<NotificationEntry>('notification-open', (event) => {
+      // O projeto pode pertencer a outro Workspace; a lista atual contém somente o tenant ativo.
+      // A hidratação disparada por `bump` abre o destino depois que a nova lista estiver pronta.
+      pendingNotificationRef.current = event.payload;
+      void (async () => {
+        const current = useTenancyStore.getState().active ?? (await activeTenant());
+        if (current.id !== event.payload.tenantId) {
+          const next = await setActiveTenant(event.payload.tenantId);
+          useTenancyStore.getState().set(next, await listTenants());
+        }
+        useTenancyStore.getState().bump();
+      })().catch((caught) => {
+        if (pendingNotificationRef.current?.id === event.payload.id)
+          pendingNotificationRef.current = null;
+        setNotice(runtimeErrorMessage(caught, 'Não foi possível abrir a notificação.'));
+      });
+    }).then((unlisten) => {
+      if (disposed) unlisten();
+      else cleanup = unlisten;
+    });
+    return () => {
+      disposed = true;
+      cleanup?.();
+    };
+  }, []);
+
   const handlePathChange = useCallback((change: PathChange) => {
     const api = useWorkspaceTabs.getState();
     const affected = api.tabs.filter(
-      (tab) => tab.kind === 'file' && tab.path && (tab.path === change.from || tab.path.startsWith(`${change.from}/`)),
+      (tab) =>
+        tab.kind === 'file' &&
+        tab.path &&
+        (tab.path === change.from || tab.path.startsWith(`${change.from}/`)),
     );
     for (const tab of affected) {
       if (change.type === 'delete') api.close(tab.id);
@@ -641,9 +814,15 @@ export function App() {
 
   /** Impede renomear/mover/excluir caminhos com arquivos abertos e não salvos. */
   const guardPath = useCallback((path: string): string | null => {
-    const dirty = useWorkspaceTabs.getState().tabs.find(
-      (tab) => tab.kind === 'file' && tab.dirty && tab.path && (tab.path === path || tab.path.startsWith(`${path}/`)),
-    );
+    const dirty = useWorkspaceTabs
+      .getState()
+      .tabs.find(
+        (tab) =>
+          tab.kind === 'file' &&
+          tab.dirty &&
+          tab.path &&
+          (tab.path === path || tab.path.startsWith(`${path}/`)),
+      );
     return dirty ? `Salve ou feche “${dirty.path}” antes de alterar este caminho.` : null;
   }, []);
 
@@ -671,7 +850,11 @@ export function App() {
   );
 
   const openSettings = useCallback((section?: string) => {
-    setSettingsCategory(SETTINGS_CATEGORIES.find((item) => item.id === section)?.id ?? SETTINGS_SHORTCUT_CATEGORIES[section ?? ''] ?? 'general');
+    setSettingsCategory(
+      SETTINGS_CATEGORIES.find((item) => item.id === section)?.id ??
+        SETTINGS_SHORTCUT_CATEGORIES[section ?? ''] ??
+        'general',
+    );
     setView('settings');
   }, []);
 
@@ -680,12 +863,16 @@ export function App() {
   }, []);
 
   const restartApp = useCallback(() => {
-    const doRestart = () => void relaunch().catch((caught) => setNotice(runtimeErrorMessage(caught, 'Não foi possível reiniciar o app.')));
+    const doRestart = () =>
+      void relaunch().catch((caught) =>
+        setNotice(runtimeErrorMessage(caught, 'Não foi possível reiniciar o app.')),
+      );
     if (!isTauriRuntime) return setNotice('Reiniciar o app só está disponível na janela desktop.');
     if (dirtyFileCount > 0 || liveTerminalCount > 0) {
       setConfirmRequest({
         title: 'Reiniciar a Cactos IDE?',
-        description: `${dirtyFileCount > 0 ? `${dirtyFileCount} arquivo(s) com alterações não salvas serão descartados. ` : ''}${liveTerminalCount > 0 ? `${liveTerminalCount} terminal(is) ativo(s) serão encerrados.` : ''}`.trim(),
+        description:
+          `${dirtyFileCount > 0 ? `${dirtyFileCount} arquivo(s) com alterações não salvas serão descartados. ` : ''}${liveTerminalCount > 0 ? `${liveTerminalCount} terminal(is) ativo(s) serão encerrados.` : ''}`.trim(),
         confirmLabel: 'Reiniciar',
         destructive: true,
         onConfirm: doRestart,
@@ -697,7 +884,10 @@ export function App() {
 
   const handleProjectAdded = useCallback(
     async (project: Project) => {
-      setProjects([...useIdeStore.getState().projects.filter((item) => item.id !== project.id), project]);
+      setProjects([
+        ...useIdeStore.getState().projects.filter((item) => item.id !== project.id),
+        project,
+      ]);
       await activateProject(project);
       setGitRefreshToken((token) => token + 1);
     },
@@ -730,9 +920,6 @@ export function App() {
     [handleProjectAdded],
   );
 
-
-
-
   useEffect(() => {
     applySavedAppearance();
     const updatePreferences = (event: Event) => {
@@ -749,24 +936,22 @@ export function App() {
   useEffect(() => {
     if (!isTauriRuntime) return;
     let cancelled = false;
-    const timer = window.setTimeout(() => {
-      const preferences = readUpdatePreferences();
-      if (!preferences.autoCheck) return;
-      void checkForUpdatesWithRetry()
-        .then(async (result) => {
-          if (cancelled || !result.available || !result.version || !preferences.notify) return;
-          const safety = await getUpdateSafety().catch(() => null);
-          if (cancelled) return;
-          setAvailableUpdate(result);
-          setUpdateSafety(safety);
-        })
-        .catch(() => {
-          // Endpoint indisponível não bloqueia a abertura do workspace.
-        });
-    }, 1_500);
+    // Primeira verificação 1,5 s depois de abrir e depois a cada 6 h; nunca simultâneas e sem consultar com a janela oculta.
+    const stop = startUpdateChecks({
+      enabled: () => readUpdatePreferences().autoCheck,
+      run: async () => {
+        const preferences = readUpdatePreferences();
+        const result = await checkForUpdatesWithRetry();
+        if (cancelled || !result.available || !result.version || !preferences.notify) return;
+        const safety = await getUpdateSafety().catch(() => null);
+        if (cancelled) return;
+        setAvailableUpdate((current) => (current?.version === result.version ? current : result));
+        setUpdateSafety(safety);
+      },
+    });
     return () => {
       cancelled = true;
-      window.clearTimeout(timer);
+      stop();
     };
   }, []);
 
@@ -787,7 +972,13 @@ export function App() {
         const api = useWorkspaceTabs.getState();
         for (const path of state?.openFiles ?? [])
           api.open(
-            { kind: 'file', projectId: hydratedProjectId, workspaceId: hydratedWorkspaceId, title: basename(path), path },
+            {
+              kind: 'file',
+              projectId: hydratedProjectId,
+              workspaceId: hydratedWorkspaceId,
+              title: basename(path),
+              path,
+            },
             { activate: false },
           );
         setEditorStateHydrated(true);
@@ -882,6 +1073,7 @@ export function App() {
     let cancelled = false;
     void (async () => {
       await initializeRuntime();
+      const loadedTenantId = (await activeTenant()).id;
       const list = await listProjects();
       if (cancelled) return;
       setProjects(list);
@@ -895,8 +1087,24 @@ export function App() {
         projectIds: list.map((project) => project.id),
         workspaceIds: workspaceEntries.flatMap(([, items]) => items.map((item) => item.id)),
       });
+      const pending = pendingNotificationRef.current;
+      const destination = pending
+        ? resolveNotificationProject(pending, loadedTenantId, list)
+        : null;
+      if (pending && destination && destination.state !== 'wait') {
+        pendingNotificationRef.current = null;
+        if (destination.state === 'missing') {
+          setNotice('O projeto desta notificação não está disponível neste Workspace.');
+          return;
+        }
+        await activateProject(destination.project);
+        if (!cancelled) showNotificationTarget(pending);
+        return;
+      }
       // Sem "reabrir o projeto mais recente", o app inicia na Home limpa (os projetos seguem como recentes).
-      const defaultProj = useStartupStore.getState().onboarding.choices.restoreLastProject ? list[0] : undefined;
+      const defaultProj = useStartupStore.getState().onboarding.choices.restoreLastProject
+        ? list[0]
+        : undefined;
       setActiveProject(defaultProj ?? null);
       if (!defaultProj) {
         setWorkspaceOptions([]);
@@ -908,7 +1116,10 @@ export function App() {
       const api = useWorkspaceTabs.getState();
       const remembered = api.tabs.find((tab) => tab.id === api.activeByProject[defaultProj.id]);
       // Só restaura um canvas que estava aberto; nunca cria nem abre um por conta própria.
-      const chosen = (remembered?.kind === 'canvas' && available.find((item) => item.id === remembered.workspaceId)) || null;
+      const chosen =
+        (remembered?.kind === 'canvas' &&
+          available.find((item) => item.id === remembered.workspaceId)) ||
+        null;
       if (!chosen) {
         setActiveWorkspace(null);
         return;
@@ -916,7 +1127,8 @@ export function App() {
       await activateWorkspace(chosen);
     })()
       .catch((caught: unknown) => {
-        if (!cancelled) setNotice(runtimeErrorMessage(caught, 'Não foi possível carregar os projetos.'));
+        if (!cancelled)
+          setNotice(runtimeErrorMessage(caught, 'Não foi possível carregar os projetos.'));
       })
       .finally(() => {
         if (cancelled) return;
@@ -926,7 +1138,15 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [activateWorkspace, setActiveProject, setActiveWorkspace, setProjects, tenantRevision]);
+  }, [
+    activateWorkspace,
+    activateProject,
+    setActiveProject,
+    setActiveWorkspace,
+    setProjects,
+    showNotificationTarget,
+    tenantRevision,
+  ]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -980,7 +1200,9 @@ export function App() {
         case 'right-git':
         case 'right-processes':
           event.preventDefault();
-          showRightTab(action === 'right-files' ? 'files' : action === 'right-git' ? 'git' : 'processes');
+          showRightTab(
+            action === 'right-files' ? 'files' : action === 'right-git' ? 'git' : 'processes',
+          );
           break;
         case 'global-terminal':
           event.preventDefault();
@@ -998,7 +1220,18 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [currentTab, openTerminalTab, requestCloseTab, scopedTabs, selectTab, showRightTab, toggleGlobalTerminal, toggleRight, toggleSidebar, view]);
+  }, [
+    currentTab,
+    openTerminalTab,
+    requestCloseTab,
+    scopedTabs,
+    selectTab,
+    showRightTab,
+    toggleGlobalTerminal,
+    toggleRight,
+    toggleSidebar,
+    view,
+  ]);
 
   useRestoreTerminals(activeProject, activeWorkspace);
 
@@ -1025,18 +1258,31 @@ export function App() {
       const toolProject = projectOf(tab);
       return (
         <div className="cx-tool-tab">
-          {tab.tool === 'tasks' && <TaskHubPane project={toolProject} workspace={activeWorkspace} />}
+          {tab.tool === 'tasks' && (
+            <TaskHubPane project={toolProject} workspace={activeWorkspace} />
+          )}
           {tab.tool === 'agents' && <AgentsPanel project={toolProject} />}
-          {tab.tool === 'workflows' && <WorkflowPanel project={toolProject} workspace={activeWorkspace} />}
+          {tab.tool === 'workflows' && (
+            <WorkflowPanel project={toolProject} workspace={activeWorkspace} />
+          )}
           {tab.tool === 'browser' && <BrowserPane project={toolProject} />}
           {tab.tool === 'notes' && <NotesPane project={toolProject} />}
           {tab.tool === 'logs' && <LogsPane project={toolProject} />}
-          {tab.tool === 'exec' && <ExecutionLogPane project={toolProject} taskId={tab.taskId ?? null} />}
-          {tab.tool === 'debug' && <DebugPanel project={toolProject} activeFile={activeFile} onOpenFile={(filePath, line) => openEditorFile(filePath, null, line)} />}
+          {tab.tool === 'exec' && (
+            <ExecutionLogPane project={toolProject} taskId={tab.taskId ?? null} />
+          )}
+          {tab.tool === 'debug' && (
+            <DebugPanel
+              project={toolProject}
+              activeFile={activeFile}
+              onOpenFile={(filePath, line) => openEditorFile(filePath, null, line)}
+            />
+          )}
         </div>
       );
     }
-    if (tab.kind === 'terminal') return <TerminalTab tab={tab} project={projectOf(tab)} onPatch={patchTab} />;
+    if (tab.kind === 'terminal')
+      return <TerminalTab tab={tab} project={projectOf(tab)} onPatch={patchTab} />;
     if (tab.kind === 'chat')
       return (
         <ChatTab
@@ -1058,11 +1304,15 @@ export function App() {
           diffOriginal={activeFile === filePath ? diffOriginal : null}
           showTabs={false}
           onSelectFile={(path) => {
-            const target = useWorkspaceTabs.getState().tabs.find((item) => item.kind === 'file' && item.path === path);
+            const target = useWorkspaceTabs
+              .getState()
+              .tabs.find((item) => item.kind === 'file' && item.path === path);
             if (target) selectTab(target.id);
           }}
           onCloseFile={(path) => {
-            const target = useWorkspaceTabs.getState().tabs.find((item) => item.kind === 'file' && item.path === path);
+            const target = useWorkspaceTabs
+              .getState()
+              .tabs.find((item) => item.kind === 'file' && item.path === path);
             if (target) requestCloseTab(target.id);
           }}
           onDirtyChange={(dirty) => patchTab(tab.id, { dirty })}
@@ -1071,42 +1321,111 @@ export function App() {
       );
     }
     return (
-                    <CanvasWorkspace
-                      project={activeProject}
-                      workspace={activeWorkspace}
-                      snapToGrid={canvasPreferences.snapToGrid}
-                      minimap={canvasPreferences.minimap}
-                      onOpenTool={openCanvasTool}
-                      onOpenFile={(path, line) => openEditorFile(path, null, line)}
-                      onOpenDiff={(path, original) => openEditorFile(path, original)}
-                      onOpenAgentSettings={() => openSettings('agents')}
-                      onCountsChange={(nodes, edges) => setCanvasCounts((current) => (current.nodes === nodes && current.edges === edges ? current : { nodes, edges }))}
-                      onNotice={setNotice}
-                    />
+      <CanvasWorkspace
+        project={activeProject}
+        workspace={activeWorkspace}
+        snapToGrid={canvasPreferences.snapToGrid}
+        minimap={canvasPreferences.minimap}
+        onOpenTool={openCanvasTool}
+        onOpenFile={(path, line) => openEditorFile(path, null, line)}
+        onOpenDiff={(path, original) => openEditorFile(path, original)}
+        onOpenAgentSettings={() => openSettings('agents')}
+        onCountsChange={(nodes, edges) =>
+          setCanvasCounts((current) =>
+            current.nodes === nodes && current.edges === edges ? current : { nodes, edges },
+          )
+        }
+        onNotice={setNotice}
+      />
     );
   };
 
-  const commands: Array<{ id: string; label: string; icon: LucideIcon | typeof CanvasIcon; run: () => void }> = [
+  const commands: Array<{
+    id: string;
+    label: string;
+    icon: LucideIcon | typeof CanvasIcon;
+    run: () => void;
+  }> = [
     { id: 'home', label: 'Ir para Início e templates', icon: LayoutGrid, run: openHomeTab },
-    { id: 'close-project', label: 'Fechar projeto e voltar à Home', icon: LayoutGrid, run: () => closeProject() },
+    {
+      id: 'close-project',
+      label: 'Fechar projeto e voltar à Home',
+      icon: LayoutGrid,
+      run: () => closeProject(),
+    },
     { id: 'canvas', label: 'Abrir Canvas', icon: CanvasIcon, run: () => handleOpenKind('canvas') },
     { id: 'terminal', label: 'Novo terminal', icon: SquareTerminal, run: () => openTerminalTab() },
     { id: 'chat', label: 'Novo chat', icon: Users, run: () => openChatTab() },
     { id: 'agents', label: 'Configurar agentes', icon: Users, run: () => openSettings('agents') },
-    { id: 'tasks', label: 'Abrir Tarefas (Task Hub)', icon: ListTodo, run: () => openTool('tasks') },
+    {
+      id: 'tasks',
+      label: 'Abrir Tarefas (Task Hub)',
+      icon: ListTodo,
+      run: () => openTool('tasks'),
+    },
     { id: 'workflows', label: 'Abrir Workflows', icon: Workflow, run: () => openTool('workflows') },
     { id: 'debug', label: 'Abrir depuração (DAP)', icon: Bug, run: () => openTool('debug') },
-    { id: 'browser', label: 'Abrir navegador integrado', icon: Search, run: () => openTool('browser') },
-    { id: 'notes', label: 'Abrir notas e contexto compartilhado', icon: Search, run: () => openTool('notes') },
+    {
+      id: 'browser',
+      label: 'Abrir navegador integrado',
+      icon: Search,
+      run: () => openTool('browser'),
+    },
+    {
+      id: 'notes',
+      label: 'Abrir notas e contexto compartilhado',
+      icon: Search,
+      run: () => openTool('notes'),
+    },
     { id: 'logs', label: 'Abrir logs dos agentes', icon: Search, run: () => openTool('logs') },
-    { id: 'right-files', label: 'Painel direito: Arquivos', icon: FolderTree, run: () => showRightTab('files') },
-    { id: 'right-git', label: 'Painel direito: Git', icon: GitBranch, run: () => showRightTab('git') },
-    { id: 'right-processes', label: 'Painel direito: Processos e portas', icon: Activity, run: () => showRightTab('processes') },
-    { id: 'global-terminal', label: 'Terminal global', icon: SquareTerminal, run: toggleGlobalTerminal },
-    { id: 'worktree', label: 'Criar worktree…', icon: GitBranch, run: () => setWorktreeDialog({ projectId: activeProject?.id ?? null }) },
-    { id: 'project', label: 'Adicionar projeto…', icon: Plus, run: () => setAddProjectMode('menu') },
-    { id: 'run', label: 'Executar processo no projeto…', icon: Play, run: () => setRunDialogOpen(true) },
-    { id: 'settings', label: 'Abrir configurações', icon: SlidersHorizontal, run: () => openSettings() },
+    {
+      id: 'right-files',
+      label: 'Painel direito: Arquivos',
+      icon: FolderTree,
+      run: () => showRightTab('files'),
+    },
+    {
+      id: 'right-git',
+      label: 'Painel direito: Git',
+      icon: GitBranch,
+      run: () => showRightTab('git'),
+    },
+    {
+      id: 'right-processes',
+      label: 'Painel direito: Processos e portas',
+      icon: Activity,
+      run: () => showRightTab('processes'),
+    },
+    {
+      id: 'global-terminal',
+      label: 'Terminal global',
+      icon: SquareTerminal,
+      run: toggleGlobalTerminal,
+    },
+    {
+      id: 'worktree',
+      label: 'Criar worktree…',
+      icon: GitBranch,
+      run: () => setWorktreeDialog({ projectId: activeProject?.id ?? null }),
+    },
+    {
+      id: 'project',
+      label: 'Adicionar projeto…',
+      icon: Plus,
+      run: () => setAddProjectMode('menu'),
+    },
+    {
+      id: 'run',
+      label: 'Executar processo no projeto…',
+      icon: Play,
+      run: () => setRunDialogOpen(true),
+    },
+    {
+      id: 'settings',
+      label: 'Abrir configurações',
+      icon: SlidersHorizontal,
+      run: () => openSettings(),
+    },
   ];
   // Fechar projeto só o oculta: abas, terminais e arquivos continuam vivos e voltam ao reabrir (nada é destruído).
   function closeProject() {
@@ -1125,18 +1444,27 @@ export function App() {
     if (action === 'ssh') {
       const hosts = await listSshConnections().catch(() => []);
       if (hosts.length === 0) {
-        setHomeError('Nenhum host SSH cadastrado. Cadastre um host em Configurações → Remote SSH e hosts; nenhuma conexão é aberta sem sua ação.');
+        setHomeError(
+          'Nenhum host SSH cadastrado. Cadastre um host em Configurações → Remote SSH e hosts; nenhuma conexão é aberta sem sua ação.',
+        );
         return;
       }
       return setAddProjectMode('remote-folder');
     }
-    if (!isTauriRuntime) return setHomeError('Selecionar pastas exige a janela desktop da Cactos IDE.');
+    if (!isTauriRuntime)
+      return setHomeError('Selecionar pastas exige a janela desktop da Cactos IDE.');
     setHomeBusy('open');
     try {
       const selected = await selectDirectory('Escolher a pasta do projeto');
-      if (selected) await handleProjectAdded(await addExistingProject(selected, basename(selected)));
+      if (selected)
+        await handleProjectAdded(await addExistingProject(selected, basename(selected)));
     } catch (caught) {
-      setHomeError(runtimeErrorMessage(caught, 'Não foi possível abrir a pasta (verifique se ela existe e se há permissão de acesso).'));
+      setHomeError(
+        runtimeErrorMessage(
+          caught,
+          'Não foi possível abrir a pasta (verifique se ela existe e se há permissão de acesso).',
+        ),
+      );
     } finally {
       setHomeBusy(null);
     }
@@ -1148,7 +1476,12 @@ export function App() {
       await activateProject(project);
     } catch (caught) {
       setActiveProject(null);
-      setHomeError(runtimeErrorMessage(caught, `Não foi possível reabrir ${project.name}. A pasta pode ter sido movida ou o host SSH estar desconectado.`));
+      setHomeError(
+        runtimeErrorMessage(
+          caught,
+          `Não foi possível reabrir ${project.name}. A pasta pode ter sido movida ou o host SSH estar desconectado.`,
+        ),
+      );
     }
   };
 
@@ -1167,7 +1500,8 @@ export function App() {
           onOpenSettings={() => openSettings()}
           onContinueSetup={() => {
             // Integrações primeiro; a revisão da importação do VS Code só some depois de aberta (nada é importado sem prévia).
-            if (pendingSetup.some((label) => label !== VSCODE_IMPORT_LABEL)) return openSettings('integrations');
+            if (pendingSetup.some((label) => label !== VSCODE_IMPORT_LABEL))
+              return openSettings('integrations');
             useStartupStore.getState().updateChoices({ vscodeImport: false });
             openSettings('privacy');
           }}
@@ -1210,6 +1544,42 @@ export function App() {
               }}
               onOpenWorktreeAsProject={(project, item) => void openWorktreeAsProject(project, item)}
               onOpenAgents={() => openSettings('agents')}
+              onOpenAgentSession={(project, cwd, sessionId) => {
+                void (async () => {
+                  if (useIdeStore.getState().activeProject?.id !== project.id)
+                    await activateProject(project);
+                  const existing = useWorkspaceTabs
+                    .getState()
+                    .tabs.find(
+                      (tab) =>
+                        tab.kind === 'chat' &&
+                        tab.projectId === project.id &&
+                        tab.sessionId === sessionId,
+                    );
+                  if (existing) useWorkspaceTabs.getState().activate(existing.id);
+                  else openChatTab({ cwd, sessionId });
+                  setView('workspace');
+                })().catch((caught) =>
+                  setNotice(
+                    runtimeErrorMessage(caught, 'Não foi possível abrir a conversa do agente.'),
+                  ),
+                );
+              }}
+              onOpenCliAgentTab={(tabId) => {
+                void (async () => {
+                  const tab = useWorkspaceTabs.getState().tabs.find((item) => item.id === tabId);
+                  const project = projects.find((item) => item.id === tab?.projectId);
+                  if (!tab || !project) return;
+                  if (useIdeStore.getState().activeProject?.id !== project.id)
+                    await activateProject(project);
+                  useWorkspaceTabs.getState().activate(tabId);
+                  setView('workspace');
+                })().catch((caught) =>
+                  setNotice(
+                    runtimeErrorMessage(caught, 'Não foi possível abrir a aba do agente CLI.'),
+                  ),
+                );
+              }}
               onCloseProject={closeProject}
               onOpenSettings={openSettings}
               onRestart={restartApp}
@@ -1223,7 +1593,9 @@ export function App() {
                 canCreate={Boolean(activeProject)}
                 onSelect={selectTab}
                 onClose={requestCloseTab}
-                onReorder={(from, to, placement) => useWorkspaceTabs.getState().move(from, to, placement)}
+                onReorder={(from, to, placement) =>
+                  useWorkspaceTabs.getState().move(from, to, placement)
+                }
                 onCreate={handleNewInstance}
                 onCreateAgent={openAgentTab}
                 onManageAgents={() => openSettings('agents')}
@@ -1248,14 +1620,14 @@ export function App() {
               empty={<CanvasEmptyState />}
             />
           }
-          rightTitlebar={
-            <RightPanelTabs active={rightTab} onChange={showRightTab} />
-          }
+          rightTitlebar={<RightPanelTabs active={rightTab} onChange={showRightTab} />}
           right={
             <RightPanelShell
               project={activeProject}
               projects={projects}
               activeTab={rightTab}
+              agentSessions={agentSessions}
+              onOpenAgents={() => openSettings('agents')}
               onOpenFile={(filePath, line) => openEditorFile(filePath, null, line)}
               onOpenDiff={(filePath, original) => openEditorFile(filePath, original)}
               onPathChange={handlePathChange}
@@ -1265,7 +1637,6 @@ export function App() {
           footer={
             <StatusBar
               project={activeProject}
-              agentSessions={agentSessions}
               terminalCount={terminalCount}
               nodeCount={canvasCounts.nodes}
               edgeCount={canvasCounts.edges}
@@ -1306,7 +1677,21 @@ export function App() {
               }
               setView('workspace');
               // Login interativo pelo PTY (fluxo oficial da CLI, que abre o navegador quando precisa).
-              useWorkspaceTabs.getState().open({ kind: 'terminal', projectId: project.id, workspaceId: workspace?.id ?? null, title: `Login · ${agent.name}`, cwd: null, sshConnectionId: null, sessionId: null, agentId: agent.id, agentExecutable: agent.path, agentArgs: [...agent.args], launch: true });
+              useWorkspaceTabs
+                .getState()
+                .open({
+                  kind: 'terminal',
+                  projectId: project.id,
+                  workspaceId: workspace?.id ?? null,
+                  title: `Login · ${agent.name}`,
+                  cwd: null,
+                  sshConnectionId: null,
+                  sessionId: null,
+                  agentId: agent.id,
+                  agentExecutable: agent.path,
+                  agentArgs: [...agent.args],
+                  launch: true,
+                });
             }}
             onOpenSshTerminal={(connectionId) => {
               setView('workspace');
@@ -1330,8 +1715,16 @@ export function App() {
         settings={SETTINGS_CATEGORIES}
         onSelectChat={(project, sessionId) => {
           void (async () => {
-            if (useIdeStore.getState().activeProject?.id !== project.id) await activateProject(project);
-            const existing = useWorkspaceTabs.getState().tabs.find((tab) => tab.kind === 'chat' && tab.projectId === project.id && tab.sessionId === sessionId);
+            if (useIdeStore.getState().activeProject?.id !== project.id)
+              await activateProject(project);
+            const existing = useWorkspaceTabs
+              .getState()
+              .tabs.find(
+                (tab) =>
+                  tab.kind === 'chat' &&
+                  tab.projectId === project.id &&
+                  tab.sessionId === sessionId,
+              );
             if (existing) useWorkspaceTabs.getState().activate(existing.id);
             else openChatTab({ sessionId });
             setView('workspace');
@@ -1340,14 +1733,28 @@ export function App() {
         onSelectTerminal={(tab) => {
           void (async () => {
             const project = projects.find((item) => item.id === tab.projectId);
-            if (project && useIdeStore.getState().activeProject?.id !== project.id) await activateProject(project);
+            if (project && useIdeStore.getState().activeProject?.id !== project.id)
+              await activateProject(project);
             useWorkspaceTabs.getState().activate(tab.id);
             setView('workspace');
           })();
         }}
-        onSelectProject={(project) => { void handleProjectAdded(project); setView('workspace'); }}
+        onSelectProject={(project) => {
+          void handleProjectAdded(project);
+          setView('workspace');
+        }}
         onSelectWorktree={(project, worktree) => {
-          void openWorktreeAsProject(project, { key: `${project.id}:${worktree.path}`, projectId: project.id, path: worktree.path, branch: worktree.branch?.replace(/^refs\/heads\//, '') ?? null, primary: false, detached: worktree.branch === null, hostId: 'local', status: 'none', recentAt: 0 });
+          void openWorktreeAsProject(project, {
+            key: `${project.id}:${worktree.path}`,
+            projectId: project.id,
+            path: worktree.path,
+            branch: worktree.branch?.replace(/^refs\/heads\//, '') ?? null,
+            primary: false,
+            detached: worktree.branch === null,
+            hostId: 'local',
+            status: 'none',
+            recentAt: 0,
+          });
           setView('workspace');
         }}
         onOpenSettings={openSettings}
@@ -1374,11 +1781,12 @@ export function App() {
         description={confirmRequest?.description ?? ''}
         confirmLabel={confirmRequest?.confirmLabel}
         destructive={confirmRequest?.destructive}
+        dontAskAgainLabel={confirmRequest?.dontAskAgainLabel}
         onCancel={() => setConfirmRequest(null)}
-        onConfirm={() => {
+        onConfirm={(dontAskAgain) => {
           const request = confirmRequest;
           setConfirmRequest(null);
-          request?.onConfirm();
+          request?.onConfirm(dontAskAgain);
         }}
       />
 
@@ -1389,14 +1797,20 @@ export function App() {
           safety={updateSafety}
           dirtyFileCount={dirtyFileCount}
           error={updateError}
-          onInstall={() => void installUpdate()}
+          onInstall={(acknowledged) => void installUpdate(acknowledged)}
           onCheckSafety={() => void inspectUpdateSafety()}
           onLater={closeUpdateDialog}
           onRetry={retryUpdate}
         />
       )}
 
-      <Modal open={runDialogOpen} onOpenChange={setRunDialogOpen} title="Executar processo" description="O comando roda no diretório do projeto, sem shell intermediário." width={480}>
+      <Modal
+        open={runDialogOpen}
+        onOpenChange={setRunDialogOpen}
+        title="Executar processo"
+        description="O comando roda no diretório do projeto, sem shell intermediário."
+        width={480}
+      >
         <form
           className="cx-form"
           onSubmit={async (event) => {
@@ -1404,7 +1818,8 @@ export function App() {
             if (!activeProject || !runCommand.trim()) return;
             setRunError('');
             try {
-              if (!isTauriRuntime) throw new Error('Execute processos pela janela desktop da Cactos IDE.');
+              if (!isTauriRuntime)
+                throw new Error('Execute processos pela janela desktop da Cactos IDE.');
               await startProcess(activeProject.path, runCommand.trim());
               setRunDialogOpen(false);
               showRightTab('processes');
@@ -1415,14 +1830,35 @@ export function App() {
         >
           <label className="cx-field">
             <span className="cx-label">Comando</span>
-            <input className="cx-input cx-mono" autoFocus value={runCommand} onChange={(event) => setRunCommand(event.target.value)} placeholder="pnpm dev" spellCheck={false} />
+            <input
+              className="cx-input cx-mono"
+              autoFocus
+              value={runCommand}
+              onChange={(event) => setRunCommand(event.target.value)}
+              placeholder="pnpm dev"
+              spellCheck={false}
+            />
           </label>
-          {runError && <p role="alert" className="cx-form-error">{runError}</p>}
+          {runError && (
+            <p role="alert" className="cx-form-error">
+              {runError}
+            </p>
+          )}
           {!activeProject && <p className="cx-hint">Selecione um projeto antes de executar.</p>}
-          {!isTauriRuntime && <p className="cx-hint">Execução de processos exige a janela desktop.</p>}
+          {!isTauriRuntime && (
+            <p className="cx-hint">Execução de processos exige a janela desktop.</p>
+          )}
           <div className="cx-modal-footer">
-            <button type="button" className="cx-button" onClick={() => setRunDialogOpen(false)}>Cancelar</button>
-            <button type="submit" className="cx-button cx-button--primary" disabled={!isTauriRuntime || !activeProject || !runCommand.trim()}>Executar</button>
+            <button type="button" className="cx-button" onClick={() => setRunDialogOpen(false)}>
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              className="cx-button cx-button--primary"
+              disabled={!isTauriRuntime || !activeProject || !runCommand.trim()}
+            >
+              Executar
+            </button>
           </div>
         </form>
       </Modal>
@@ -1430,7 +1866,9 @@ export function App() {
       {notice && (
         <div className="cx-toast" role="alert">
           <span>{notice}</span>
-          <button type="button" aria-label="Dispensar aviso" onClick={() => setNotice(null)}>×</button>
+          <button type="button" aria-label="Dispensar aviso" onClick={() => setNotice(null)}>
+            ×
+          </button>
         </div>
       )}
     </>
@@ -1441,10 +1879,20 @@ export function App() {
 function openNewChat(from: WorkspaceTab, sessionId?: string) {
   const tabs = useWorkspaceTabs.getState();
   if (sessionId) {
-    const existing = tabs.tabs.find((item) => item.kind === 'chat' && item.projectId === from.projectId && item.sessionId === sessionId);
+    const existing = tabs.tabs.find(
+      (item) =>
+        item.kind === 'chat' && item.projectId === from.projectId && item.sessionId === sessionId,
+    );
     if (existing) return tabs.activate(existing.id);
   }
-  tabs.open({ kind: 'chat', projectId: from.projectId, workspaceId: from.workspaceId, title: from.title, cwd: from.cwd ?? null, sessionId: sessionId ?? null });
+  tabs.open({
+    kind: 'chat',
+    projectId: from.projectId,
+    workspaceId: from.workspaceId,
+    title: from.title,
+    cwd: from.cwd ?? null,
+    sessionId: sessionId ?? null,
+  });
 }
 
 function ChatTab({
@@ -1473,10 +1921,20 @@ function ChatTab({
       initialProvider={intent?.provider}
       initialPrompt={intent?.prompt || undefined}
       initialSessionId={tab.sessionId}
-      onSessionChange={(sessionId) => { if (sessionId !== (tab.sessionId ?? null)) patch(tab.id, { sessionId }); }}
+      onSessionChange={(sessionId) => {
+        if (sessionId !== (tab.sessionId ?? null)) patch(tab.id, { sessionId });
+      }}
       onNewChat={() => openNewChat(tab)}
       onFocusSession={(sessionId) => {
-        const existing = useWorkspaceTabs.getState().tabs.find((item) => item.kind === 'chat' && item.id !== tab.id && item.projectId === tab.projectId && item.sessionId === sessionId);
+        const existing = useWorkspaceTabs
+          .getState()
+          .tabs.find(
+            (item) =>
+              item.kind === 'chat' &&
+              item.id !== tab.id &&
+              item.projectId === tab.projectId &&
+              item.sessionId === sessionId,
+          );
         if (existing) useWorkspaceTabs.getState().activate(existing.id);
         return Boolean(existing);
       }}

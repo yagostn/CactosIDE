@@ -584,12 +584,16 @@ pub(crate) async fn add_event(
     message: &str,
     data: serde_json::Value,
 ) -> Result<(), AppError> {
+    let event_id = new_id("evt");
     sqlx::query("INSERT INTO orch_events (id, project_path, task_id, kind, actor, message, data, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-        .bind(new_id("evt")).bind(project_path).bind(task_id).bind(kind).bind(actor).bind(message.chars().take(2000).collect::<String>()).bind(data.to_string()).bind(now())
+        .bind(&event_id).bind(project_path).bind(task_id).bind(kind).bind(actor).bind(message.chars().take(2000).collect::<String>()).bind(data.to_string()).bind(now())
         .execute(db).await?;
     crate::notifications::dispatch(
         db.clone(),
         project_path.to_string(),
+        event_id,
+        task_id.map(ToString::to_string),
+        None,
         kind.to_string(),
         message.to_string(),
     );

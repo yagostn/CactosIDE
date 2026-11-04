@@ -3,39 +3,42 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#131418" />
+    <meta name="theme-color" content="#080b09" />
     <title>Cactos IDE — IDE visual multiagente</title>
     <link rel="icon" type="image/png" href="/brand/cactos-mark-green.png" />
     <style>
       @font-face { font-family: "Geist"; font-weight: 100 900; font-display: swap; src: url("/fonts/geist-latin.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122; }
       @font-face { font-family: "Geist"; font-weight: 100 900; font-display: swap; src: url("/fonts/geist-latin-ext.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
       @font-face { font-family: "Geist Mono"; font-weight: 100 900; font-display: swap; src: url("/fonts/geist-mono-latin.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122; }
-      @font-face { font-family: "Symbols Nerd Font Mono"; font-display: swap; src: url("/fonts/SymbolsNerdFontMono-Regular.ttf") format("truetype"); unicode-range: U+E000-F8FF, U+F0000-FFFFD, U+23FB-23FE, U+2B58, U+2665, U+26A1; }
+      @font-face { font-family: "MesloLGM Nerd Font Mono"; font-weight: 400; font-style: normal; font-display: block; src: url("asset://localhost/fonts/MesloLGMNerdFontMono-Regular.ttf") format("truetype"), url("/fonts/MesloLGMNerdFontMono-Regular.ttf") format("truetype"); }
+      @font-face { font-family: "Symbols Nerd Font Mono"; font-weight: 400; font-style: normal; font-display: block; src: url("asset://localhost/fonts/SymbolsNerdFontMono-Regular.ttf") format("truetype"), url("/fonts/SymbolsNerdFontMono-Regular.ttf") format("truetype"); }
       @font-face { font-family: "Geist Mono"; font-weight: 100 900; font-display: swap; src: url("/fonts/geist-mono-latin-ext.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
-      html, body { margin: 0; background: #131418; color: #e8eaed; }
-      .cx-boot { position: fixed; inset: 0; display: grid; place-items: center; background: #131418; font-family: Geist, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+      /* Tokens da landing (apps/web/src/styles.css): #080b09, #43d99a, #f4f7f4, #9aa69f, #0d1612, #1a3325. */
+      html, body { margin: 0; background: #080b09; color: #f4f7f4; }
+      .cx-boot { position: fixed; inset: 0; display: grid; place-items: center; background: radial-gradient(ellipse 70% 42% at 50% 18%, rgba(67,217,154,.16), transparent 62%), #080b09; font-family: Geist, Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #f4f7f4; }
       .cx-boot-drag { position: fixed; top: 0; left: 0; right: 0; height: 40px; }
-      .cx-boot-inner { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+      .cx-boot-inner { display: flex; flex-direction: column; align-items: center; gap: 14px; animation: cx-boot-rise 420ms ease-out both; }
       .cx-boot-mark { width: 72px; height: 72px; animation: cx-boot-breathe 2.4s ease-in-out infinite; }
-      .cx-boot-name { font-size: 18px; font-weight: 600; letter-spacing: 0.01em; }
-      .cx-boot-name small { color: #10ad78; font-weight: 500; margin-left: 4px; }
-      .cx-boot-bar { width: 120px; height: 2px; border-radius: 2px; background: rgba(255,255,255,0.08); overflow: hidden; }
-      .cx-boot-bar::after { content: ""; display: block; width: 40%; height: 100%; background: #10ad78; border-radius: 2px; animation: cx-boot-slide 1.3s ease-in-out infinite; }
-      .cx-boot-label { min-height: 18px; font-size: 12.5px; color: #9aa0a6; }
+      .cx-boot-name { font-size: 13px; font-weight: 650; letter-spacing: .18em; }
+      .cx-boot-bar { width: 120px; height: 2px; border-radius: 2px; background: #1a3325; overflow: hidden; }
+      .cx-boot-bar::after { content: ""; display: block; width: 40%; height: 100%; background: #43d99a; border-radius: 2px; animation: cx-boot-slide 1.3s ease-in-out infinite; }
+      .cx-boot-label { min-height: 18px; font-size: 12.5px; color: #9aa69f; text-align: center; }
+      .cx-boot-hint { margin: 0; max-width: 360px; text-align: center; font-size: 12px; color: #9aa69f; }
       .cx-boot-error { max-width: 420px; text-align: center; display: flex; flex-direction: column; gap: 10px; align-items: center; }
       .cx-boot-error p { margin: 0; font-size: 13px; color: #f1b0b0; }
       .cx-boot-actions { display: flex; gap: 8px; }
-      .cx-boot-actions button { font: inherit; font-size: 12.5px; color: #e8eaed; background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.14); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
-      .cx-boot-actions button:first-child { background: #10ad78; color: #04130d; border-color: transparent; font-weight: 600; }
-      .cx-boot-actions button:focus-visible { outline: 2px solid #14c488; outline-offset: 2px; }
-      .cx-boot-details { max-width: 520px; max-height: 140px; overflow: auto; text-align: left; font: 11.5px/1.5 ui-monospace, monospace; color: #9aa0a6; background: rgba(255,255,255,0.04); border-radius: 6px; padding: 8px 10px; white-space: pre-wrap; margin: 0; }
+      .cx-boot-actions button { font: inherit; font-size: 12.5px; color: #f4f7f4; background: #ffffff10; border: 1px solid #1a3325; border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+      .cx-boot-actions button:first-child { background: #43d99a; color: #07120c; border-color: transparent; font-weight: 700; }
+      .cx-boot-actions button:focus-visible { outline: 2px solid #67f0b2; outline-offset: 2px; }
+      .cx-boot-details { max-width: 520px; max-height: 140px; overflow: auto; text-align: left; font: 11.5px/1.5 ui-monospace, monospace; color: #9aa69f; background: #0d1612; border: 1px solid #1a3325; border-radius: 8px; padding: 8px 10px; white-space: pre-wrap; margin: 0; }
       .cx-boot-reveal { animation: cx-boot-reveal 220ms ease-out both; }
-      @keyframes cx-boot-breathe { 0%, 100% { transform: scale(1); opacity: 0.92; } 50% { transform: scale(1.05); opacity: 1; } }
+      @keyframes cx-boot-breathe { 0%, 100% { transform: scale(1); opacity: .92; } 50% { transform: scale(1.04); opacity: 1; } }
       @keyframes cx-boot-slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(260%); } }
+      @keyframes cx-boot-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
       @keyframes cx-boot-reveal { from { opacity: 0; } to { opacity: 1; } }
       @media (prefers-reduced-motion: reduce) {
-        .cx-boot-mark, .cx-boot-reveal { animation: none; }
-        .cx-boot-bar::after { animation: none; width: 100%; opacity: 0.5; }
+        .cx-boot-mark, .cx-boot-reveal, .cx-boot-inner { animation: none; }
+        .cx-boot-bar::after { animation: none; width: 100%; opacity: .5; }
       }
     </style>
   </head>
@@ -45,7 +48,7 @@
         <div class="cx-boot-drag" data-tauri-drag-region></div>
         <div class="cx-boot-inner">
           <img class="cx-boot-mark" src="/brand/cactos-mark-green.png" alt="" width="72" height="72" />
-          <div class="cx-boot-name">Cactos <small>IDE</small></div>
+          <div class="cx-boot-name">CACTOS IDE</div>
           <div class="cx-boot-bar" aria-hidden="true"></div>
           <div class="cx-boot-label">Inicializando ambiente…</div>
         </div>

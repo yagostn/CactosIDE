@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
 import { ArrowLeft, ArrowRight, Check } from 'lucide-react';
+import { SETUP_STEPS } from '../startup-state';
 
-export const STEP_TITLES = ['Boas-vindas', 'Agentes de IA', 'Git e GitHub', 'Integrações', 'Revisão'] as const;
+export const STEP_TITLES = SETUP_STEPS.map((step) => step.label);
 
 type Props = {
   step: number;
@@ -15,16 +16,21 @@ type Props = {
   nextLabel?: string;
   nextDisabled?: boolean;
   nextBusy?: boolean;
-  /** `Pular por enquanto` só nas etapas em que pular é seguro. */
+  /** `Pular por enquanto`: só nas etapas em que adiar é seguro. */
   onSkip?: () => void;
   final?: boolean;
   labels?: readonly string[];
+  /** Largura do cartão (etapas com galerias usam o formato largo). */
+  wide?: boolean;
 };
 
-/** Casca comum das 5 etapas: progresso `n de 5`, título, ações consistentes e foco no título ao trocar de etapa. */
-export function OnboardingStepShell({ step, total, icon, title, description, children, onBack, onNext, nextLabel, nextDisabled, nextBusy, onSkip, final, labels = STEP_TITLES }: Props) {
+/**
+ * Casca comum das etapas: progresso `n de N`, título, ações consistentes e foco no título ao trocar de etapa.
+ * O cartão cresce com o conteúdo e a página rola: nenhum botão fica fora da área visível.
+ */
+export function OnboardingStepShell({ step, total, icon, title, description, children, onBack, onNext, nextLabel, nextDisabled, nextBusy, onSkip, final, labels = STEP_TITLES, wide }: Props) {
   return (
-    <section className="fr-card" aria-labelledby="fr-title">
+    <section className="fr-card" data-wide={wide || undefined} aria-labelledby="fr-title">
       <header className="fr-head">
         <div className="fr-progress" role="progressbar" aria-valuemin={1} aria-valuemax={total} aria-valuenow={step + 1} aria-label={`Etapa ${step + 1} de ${total}`}>
           {Array.from({ length: total }, (_, index) => <span key={index} data-state={index < step ? 'done' : index === step ? 'current' : 'todo'} />)}
@@ -38,7 +44,7 @@ export function OnboardingStepShell({ step, total, icon, title, description, chi
           <p>{description}</p>
         </div>
       </div>
-      <div className="fr-body">{children}</div>
+      <div className="fr-body fr-step-motion" key={step}>{children}</div>
       <footer className="fr-foot">
         <button type="button" className="fr-btn fr-btn--ghost" onClick={onBack} disabled={!onBack}><ArrowLeft size={14} aria-hidden /> Voltar</button>
         <span className="fr-spacer" />

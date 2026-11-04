@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { RUNTIME_TIMEOUT_MS, StartupGate, buildDiagnostics, withTimeout } from './StartupGate';
+import { RUNTIME_TIMEOUT_MS, StartupGate, buildDiagnostics, readSplashContext, withTimeout } from './StartupGate';
+import { STARTUP_STORAGE_KEY } from './startup-state';
 
 const mocks = vi.hoisted(() => ({ initializeRuntime: vi.fn() }));
 vi.mock('../lib/runtime', async (importOriginal) => ({ ...(await importOriginal<typeof import('../lib/runtime')>()), isTauriRuntime: true, initializeRuntime: mocks.initializeRuntime }));
@@ -14,7 +15,10 @@ describe('StartupGate / splash', () => {
     let resolve!: () => void;
     mocks.initializeRuntime.mockReturnValue(new Promise<void>((done) => { resolve = done; }));
     render(<StartupGate><p>interface</p></StartupGate>);
-    expect(screen.getByRole('status', { name: 'Carregando a Cactos IDE' })).toHaveTextContent('Inicializando ambiente…');
+    const splash = screen.getByRole('status', { name: 'Carregando a Cactos IDE' });
+    expect(splash).toHaveTextContent('Inicializando ambiente…');
+    expect(splash).toHaveTextContent('CACTOS IDE');
+    expect(splash).not.toHaveTextContent(/%/);
     expect(screen.queryByText('interface')).not.toBeInTheDocument();
     expect(screen.queryByText(/%/)).not.toBeInTheDocument();
     await act(async () => resolve());
@@ -38,6 +42,14 @@ describe('StartupGate / splash', () => {
     const assertion = expect(pending).rejects.toThrow('sem resposta');
     await vi.advanceTimersByTimeAsync(RUNTIME_TIMEOUT_MS + 1);
     await assertion;
+  });
+
+  it('distingue primeira execução, sessão salva e offline sem porcentagem', () => {
+    const memory = { getItem: () => null } as unknown as Storage;
+    expect(readSplashContext(memory, true)).toEqual({ state: 'first-run', hint: 'Primeira execução neste dispositivo.' });
+    const saved = { getItem: (key: string) => key === STARTUP_STORAGE_KEY ? JSON.stringify({ onboarding: { completedAt: '2026-10-01T00:00:00.000Z' } }) : null } as unknown as Storage;
+    expect(readSplashContext(saved, true).state).toBe('session');
+    expect(readSplashContext(saved, false)).toEqual({ state: 'offline', hint: 'Sem conexão. A inicialização local continua.' });
   });
 
   it('o diagnóstico lista apenas build, sistema, Tauri e erro', () => {

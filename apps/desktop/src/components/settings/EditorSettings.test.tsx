@@ -19,6 +19,7 @@ describe('Configurações → Editor', () => {
     for (const name of ['Cactos Preto', 'Dracula', 'One Dark', 'GitHub Escuro', 'GitHub Claro', 'Tokyo Night', 'Catppuccin Mocha', 'Nord', 'Monokai', 'Solarized Escuro', 'Solarized Claro', 'VS Code Escuro', 'VS Code Claro']) expect(within(themes).getByRole('radio', { name: new RegExp(name) })).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'Pré-visualização do editor' })).toBeInTheDocument();
     expect(screen.getByRole('radiogroup', { name: 'Tamanho da fonte' })).toBeInTheDocument();
+    expect(screen.getByRole('radiogroup', { name: 'Altura da linha' })).toBeInTheDocument();
     expect(screen.getByRole('switch', { name: 'Quebra de linha' })).toBeInTheDocument();
     expect(screen.getByRole('switch', { name: 'Ligaduras' })).toBeInTheDocument();
   });
@@ -45,7 +46,7 @@ describe('Configurações → Editor', () => {
     fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Tamanho da tabulação' })).getByRole('radio', { name: '4' }));
     fireEvent.click(screen.getByRole('switch', { name: 'Quebra de linha' }));
     fireEvent.click(screen.getByRole('switch', { name: 'Ligaduras' }));
-    expect(prefs()).toMatchObject({ editorFont: 'JetBrains Mono', editorFontSize: 14, tabSize: 4, wordWrap: false, ligatures: false });
+    expect(prefs()).toMatchObject({ editorFont: 'JetBrains Mono', editorFontSize: 14, tabSize: 4, editorLineHeight: 1.5, wordWrap: false, ligatures: false });
   });
 
   it('preferência antiga sem tema continua válida; valor inválido vira automático', async () => {

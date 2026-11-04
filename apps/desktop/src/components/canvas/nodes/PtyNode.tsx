@@ -4,7 +4,7 @@ import { Play, Plug, SquareTerminal } from 'lucide-react';
 import { launchNotice, mcpLaunchArgs, releaseMcpLease } from '../../../lib/agent-mcp';
 import { autoCheckpoint, autoCheckpointNotice } from '../../../lib/checkpoints';
 import { desktopOs } from '../../../lib/platform';
-import { runtimeErrorMessage, terminateTerminal, writeTerminal } from '../../../lib/runtime';
+import { runtimeErrorMessage, terminateTerminal, writeTerminal, setTerminalAgent, notifyTerminalAttention } from '../../../lib/runtime';
 import { agentDisplayName } from '../../../lib/agent-meta';
 import { AgentAvatar } from '../../chat/AgentAvatar';
 import { TerminalView } from '../../terminal/TerminalView';
@@ -39,6 +39,8 @@ export function PtyNode({ id, data, selected, agent }: NodeProps & { agent?: boo
   const [copied, setCopied] = useState<string | null>(null);
   const [mcpNotice, setMcpNotice] = useState<string | null>(null);
   const lease = useRef<string | null>(null);
+  const sessionForNotification = useRef<string | null>(null);
+  const attentionNotified = useRef(false);
   const releaseLease = () => {
     releaseMcpLease(lease.current);
     lease.current = null;
@@ -69,13 +71,16 @@ export function PtyNode({ id, data, selected, agent }: NodeProps & { agent?: boo
   };
 
   const onSessionId = (sessionId: string | null) => {
+    sessionForNotification.current = sessionId;
     if (!sessionId) {
+      attentionNotified.current = false;
       releaseLease(); // sessão encerrada: apaga os arquivos temporários de MCP
       if (runtime.phase !== 'idle') stop(id);
       return;
     }
     patch(id, { phase: 'running', sessionId });
     actions.updateNode(id, { data: { terminalSessionId: sessionId } }, { history: false });
+    if (agent && provider) void setTerminalAgent(sessionId, provider).catch((caught: unknown) => setMcpNotice(`Notificações do agente indisponíveis: ${String(caught)}`));
     if (agent && executable && !launched.current.has(sessionId)) {
       launched.current.add(sessionId);
       void (async () => {
@@ -176,6 +181,13 @@ export function PtyNode({ id, data, selected, agent }: NodeProps & { agent?: boo
           reuseRunning={false}
           variant="tab"
           onSessionId={onSessionId}
+          onAttentionChange={(attention) => {
+            if (!attention) { attentionNotified.current = false; return; }
+            if (attentionNotified.current || !agent || !provider || !sessionForNotification.current) return;
+            attentionNotified.current = true;
+            void notifyTerminalAttention(sessionForNotification.current, provider, crypto.randomUUID())
+              .catch((caught: unknown) => setMcpNotice(`Notificação de aprovação indisponível: ${String(caught)}`));
+          }}
           onTerminal={(next) => { handle.current = next; }}
           banner={mcpNotice ? <div className="cx-terminal-banner" role="status"><span>{mcpNotice}</span><button type="button" aria-label="Dispensar aviso" onClick={() => setMcpNotice(null)}>×</button></div> : null}
         />

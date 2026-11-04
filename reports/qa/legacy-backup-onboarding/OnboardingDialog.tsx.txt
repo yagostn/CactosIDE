@@ -20,7 +20,7 @@ type OnboardingDialogProps = {
 
 const steps = [
   {
-    title: 'Bem-vindo à Cactos IDE',
+    title: 'Bem-vindo ao Cactos IDE',
     eyebrow: '01 · COMEÇAR',
     description:
       'Uma mesa local-first para organizar seu projeto, conversar com agentes e executar trabalho no ambiente escolhido.',

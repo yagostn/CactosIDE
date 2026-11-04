@@ -1,4 +1,4 @@
-//! Workspaces (tenants) no desktop: Pessoal + organizações sincronizadas da API.
+//! Workspaces (tenants) no desktop: Pessoal, espaços locais e organizações sincronizadas da API.
 //!
 //! - O Workspace ativo só decide o que a UI **lista**; processos e agentes em execução não são tocados na troca.
 //! - A autorização dos executores usa o tenant **do projeto** (não o ativo): uma tarefa de uma organização
@@ -49,7 +49,7 @@ pub fn role_rank(role: &str) -> Option<u8> {
 pub async fn list(db: &SqlitePool) -> Result<Vec<Tenant>, AppError> {
     Ok(sqlx::query_as::<_, Tenant>(
         "SELECT id, kind, name, remote_org_id, role FROM tenants WHERE available = 1 \
-         ORDER BY kind = 'personal' DESC, name COLLATE NOCASE",
+         ORDER BY id = 'personal' DESC, kind = 'personal' DESC, name COLLATE NOCASE",
     )
     .fetch_all(db)
     .await?)
@@ -95,6 +95,31 @@ pub async fn set_active(db: &SqlitePool, id: &str) -> Result<Tenant, AppError> {
     active(db).await
 }
 
+/// Cria um espaço local isolado do Pessoal, sem conta Cactos ou chamada à API.
+pub async fn create_local(db: &SqlitePool, name: &str) -> Result<Tenant, AppError> {
+    let clean = name.trim();
+    if clean.chars().count() < 2 || clean.chars().count() > 80 {
+        return Err(AppError::Permission("Nome deve ter de 2 a 80 caracteres.".into()));
+    }
+    let duplicate: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM tenants WHERE kind = 'personal' AND name = ? COLLATE NOCASE",
+    )
+    .bind(clean)
+    .fetch_one(db)
+    .await?;
+    if duplicate > 0 {
+        return Err(AppError::Permission("Já existe um espaço local com este nome.".into()));
+    }
+    let id = format!("local:{}", uuid::Uuid::new_v4());
+    sqlx::query("INSERT INTO tenants (id, kind, name, remote_org_id, role, available, updated_at) VALUES (?, 'personal', ?, NULL, 'OWNER', 1, ?)")
+        .bind(&id)
+        .bind(clean)
+        .bind(Utc::now().to_rfc3339())
+        .execute(db)
+        .await?;
+    Ok(Tenant { id, kind: "personal".into(), name: clean.into(), remote_org_id: None, role: "OWNER".into() })
+}
+
 /// Substitui o conjunto de organizações pelo que a API devolveu. Lista vazia (sem sessão) deixa só o Pessoal.
 /// Linhas de organizações que sumiram ficam ocultas, não apagadas: os dados voltam se o usuário reentrar.
 pub async fn sync(db: &SqlitePool, remote: &[RemoteWorkspace]) -> Result<Vec<Tenant>, AppError> {
@@ -125,8 +150,26 @@ pub async fn sync(db: &SqlitePool, remote: &[RemoteWorkspace]) -> Result<Vec<Ten
     list(db).await
 }
 
+/// Projeto registrado dono do caminho. Um worktree (criado por tarefa do orquestrador ou pelo Git) não é um projeto:
+/// pertence ao projeto de origem, registrado em `orch_tasks.worktree_path` ou `git_worktrees.path`. Caminho já
+/// registrado como projeto, ou desconhecido, volta inalterado.
+pub async fn owning_project(db: &SqlitePool, path: &str) -> Result<String, AppError> {
+    let owner: Option<String> = sqlx::query_scalar(
+        "SELECT path FROM projects WHERE path = ?1 \
+         UNION ALL SELECT p.path FROM git_worktrees w JOIN projects p ON p.path = w.project_path WHERE w.path = ?1 \
+         UNION ALL SELECT p.path FROM orch_tasks t JOIN projects p ON p.path = t.project_path WHERE t.worktree_path = ?1 \
+         LIMIT 1",
+    )
+    .bind(path)
+    .fetch_optional(db)
+    .await?;
+    Ok(owner.unwrap_or_else(|| path.to_string()))
+}
+
 /// Tenant ao qual o projeto pertence. Caminho não registrado pertence ao Pessoal.
 pub async fn project_tenant(db: &SqlitePool, project_path: &str) -> Result<Tenant, AppError> {
+    let owner = owning_project(db, project_path).await?;
+    let project_path = owner.as_str();
     let tenant = sqlx::query_as::<_, Tenant>(
         "SELECT t.id, t.kind, t.name, t.remote_org_id, t.role FROM projects p \
          JOIN tenants t ON t.id = p.tenant_id WHERE p.path = ?",
@@ -417,6 +460,14 @@ pub(crate) async fn tenancy_set_active(
 }
 
 #[tauri::command]
+pub(crate) async fn tenancy_create_local(
+    name: String,
+    state: tauri::State<'_, crate::AppState>,
+) -> Result<Tenant, AppError> {
+    create_local(&crate::pool(&state)?, &name).await
+}
+
+#[tauri::command]
 pub(crate) async fn tenancy_sync(
     workspaces: Vec<RemoteWorkspace>,
     state: tauri::State<'_, crate::AppState>,
@@ -455,6 +506,50 @@ mod tests {
     async fn add_project(db: &SqlitePool, path: &str, tenant: &str) {
         sqlx::query("INSERT INTO projects (id, name, path, created_at, updated_at, tenant_id) VALUES (?, ?, ?, 'x', 'x', ?)")
             .bind(path).bind(path).bind(path).bind(tenant).execute(db).await.unwrap();
+    }
+
+    /// Regressão da homologação real: aprovação/notificação de agente em worktree caía no Workspace Pessoal.
+    #[tokio::test]
+    async fn worktree_pertence_ao_projeto_e_ao_workspace_de_origem_sem_vazar_para_outro() {
+        let db = db().await;
+        let a = create_local(&db, "Equipe A").await.unwrap();
+        let b = create_local(&db, "Equipe B").await.unwrap();
+        add_project(&db, "/proj/a", &a.id).await;
+        add_project(&db, "/proj/b", &b.id).await;
+        sqlx::query("INSERT INTO orch_tasks (id, project_path, title, status, worktree_path, created_at, updated_at) VALUES ('t1', '/proj/a', 't', 'running', '/tmp/a-cactos-1', 'x', 'x')")
+            .execute(&db).await.unwrap();
+        sqlx::query("INSERT INTO git_worktrees (id, project_path, path, branch, status, created_at) VALUES ('w1', '/proj/b', '/tmp/b-wt', 'x', 'active', 'x')")
+            .execute(&db).await.unwrap();
+
+        assert_eq!(owning_project(&db, "/tmp/a-cactos-1").await.unwrap(), "/proj/a");
+        assert_eq!(owning_project(&db, "/tmp/b-wt").await.unwrap(), "/proj/b");
+        assert_eq!(owning_project(&db, "/proj/a").await.unwrap(), "/proj/a");
+        assert_eq!(owning_project(&db, "/desconhecido").await.unwrap(), "/desconhecido");
+        assert_eq!(project_tenant(&db, "/tmp/a-cactos-1").await.unwrap().id, a.id);
+        assert_eq!(project_tenant(&db, "/tmp/b-wt").await.unwrap().id, b.id);
+        assert_eq!(project_tenant(&db, "/desconhecido").await.unwrap().id, PERSONAL);
+    }
+
+    #[tokio::test]
+    async fn espaco_local_persiste_e_continua_apos_sincronizar_organizacoes() {
+        let db = db().await;
+        let local = create_local(&db, "Equipe A").await.unwrap();
+        assert!(local.id.starts_with("local:"));
+        assert_eq!(local.kind, "personal");
+        set_active(&db, &local.id).await.unwrap();
+        sync(&db, &[]).await.unwrap();
+        assert_eq!(active(&db).await.unwrap().id, local.id);
+        assert_eq!(list(&db).await.unwrap().len(), 2);
+        add_project(&db, "/local", &local.id).await;
+        set_active(&db, PERSONAL).await.unwrap();
+        let personal_projects: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM projects WHERE tenant_id = ?")
+            .bind(PERSONAL)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        assert_eq!(personal_projects, 0);
+        assert!(create_local(&db, "equipe a").await.is_err());
+        assert!(create_local(&db, " ").await.is_err());
     }
 
     #[tokio::test]

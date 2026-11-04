@@ -1,22 +1,17 @@
-import { contrastRatio, customThemeProblem, MIN_TERMINAL_CONTRAST, resolveTerminalTheme, TERMINAL_THEMES, type TerminalThemeId } from '../../lib/terminal-theme';
+import { contrastRatio, customThemeProblem, MIN_TERMINAL_CONTRAST, resolveTerminalTheme, TERMINAL_THEME_OPTIONS, TERMINAL_THEMES } from '../../lib/terminal-theme';
 import { DEFAULTS, type Preferences } from './preferences';
-
-const OPTIONS: Array<{ id: TerminalThemeId; label: string }> = [
-  { id: 'black', label: 'Preto' },
-  { id: 'gray', label: 'Cinza' },
-  { id: 'white', label: 'Branco' },
-  { id: 'custom', label: 'Personalizado' },
-];
 
 type Props = { preferences: Preferences; update: <K extends keyof Preferences>(key: K, value: Preferences[K]) => void };
 
-function Preview({ background, foreground, cursor, selection }: { background: string; foreground: string; cursor: string; selection: string }) {
+function Preview({ background, foreground, cursor, selection, green, fontFamily, fontSize, lineHeight }: { background: string; foreground: string; cursor: string; selection: string; green: string; fontFamily: string; fontSize: number; lineHeight: number }) {
   const ratio = contrastRatio(foreground, background);
   return (
-    <div className="cx-term-preview" style={{ background, color: foreground }} role="img" aria-label={`Pré-visualização do terminal, contraste ${ratio ? ratio.toFixed(1) : 'indefinido'} para 1`}>
-      <div><span style={{ color: cursor }}>➜</span> cactos-ide <span style={{ opacity: 0.7 }}>git:(main)</span> pnpm test</div>
-      <div><span style={{ background: selection }}>✓ 52 testes aprovados</span></div>
-      <div style={{ opacity: 0.75 }}>Duração 12,0 s</div>
+    <div className="cx-term-preview" style={{ background, color: foreground, fontFamily, fontSize, lineHeight }} role="img" aria-label={`Pré-visualização do terminal, contraste ${ratio ? ratio.toFixed(1) : 'indefinido'} para 1`}>
+      <div><span style={{ color: green }}>~/projects/cactos</span> $ git status</div>
+      <div>On branch <span style={{ background: selection }}>main</span></div>
+      <div style={{ opacity: 0.8 }}>nothing to commit, working tree clean</div>
+      <div><span style={{ color: green }}>~/projects/cactos</span> $ pnpm dev</div>
+      <div><span style={{ color: green }}>✓</span> Development server ready<span className="cx-term-caret" style={{ background: cursor }} /></div>
     </div>
   );
 }
@@ -28,15 +23,15 @@ export function TerminalThemeSettings({ preferences, update }: Props) {
   const setColor = (key: keyof Preferences['terminalCustom'], value: string) => update('terminalCustom', { ...preferences.terminalCustom, [key]: value });
   return (
     <div className="cx-term-theme">
-      <div role="radiogroup" aria-label="Tema do terminal" className="cx-segmented cx-segmented--wide">
-        {OPTIONS.map(({ id, label }) => (
+      <div role="radiogroup" aria-label="Tema do terminal" className="cx-segmented cx-segmented--wide cx-term-themes">
+        {TERMINAL_THEME_OPTIONS.map(({ id, label }) => (
           <button key={id} type="button" role="radio" aria-checked={preferences.terminalTheme === id} data-active={preferences.terminalTheme === id || undefined} onClick={() => update('terminalTheme', id)}>
             {id !== 'custom' && <i className="cx-swatch" style={{ background: TERMINAL_THEMES[id].background }} aria-hidden />}
             {label}
           </button>
         ))}
       </div>
-      <Preview background={resolved.background ?? '#000'} foreground={resolved.foreground ?? '#fff'} cursor={resolved.cursor ?? '#fff'} selection={resolved.selectionBackground ?? '#333'} />
+      <Preview background={resolved.background ?? '#000'} foreground={resolved.foreground ?? '#fff'} cursor={resolved.cursor ?? '#fff'} selection={resolved.selectionBackground ?? '#333'} green={resolved.green ?? '#7ee2a8'} fontFamily={preferences.terminalFont} fontSize={preferences.terminalFontSize} lineHeight={preferences.terminalLineHeight} />
       {preferences.terminalTheme === 'custom' && (
         <div className="cx-color-grid">
           {([['background', 'Fundo'], ['foreground', 'Texto'], ['cursor', 'Cursor'], ['selection', 'Seleção']] as const).map(([key, label]) => (

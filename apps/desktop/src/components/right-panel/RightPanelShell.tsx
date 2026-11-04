@@ -1,14 +1,17 @@
-import type { Project } from '@cactos-ide/shared-types';
+import type { AgentSessionRecord, Project } from '@cactos-ide/shared-types';
 import type { RightTab } from '../../stores/right-panel-store';
 import { FileExplorer, type PathChange } from './FileExplorer';
 import { GitPanel } from './GitPanel';
 import { ProcessPanel } from './ProcessPanel';
 import { rightTabPanelId } from './RightPanelTabs';
+import { AgentUsagePanel } from '../layout/AgentUsagePanel';
 
 type RightPanelShellProps = {
   project: Project | null;
   projects: Project[];
   activeTab: RightTab;
+  agentSessions: AgentSessionRecord[];
+  onOpenAgents: () => void;
   onOpenFile: (path: string, line?: number) => void;
   onOpenDiff: (path: string, original: string) => void;
   onPathChange: (change: PathChange) => void;
@@ -16,10 +19,10 @@ type RightPanelShellProps = {
 };
 
 /**
- * Corpo do painel direito. As três abas ficam montadas (ocultas) para preservar a expansão da árvore,
- * buscas e rascunhos; cada uma recebe `active` e só atualiza/consulta quando está visível.
+ * Corpo do painel direito. Arquivos, Git e Processos ficam montados (ocultos) para preservar
+ * expansão, buscas e rascunhos; Agentes consulta o consumo apenas quando sua aba está visível.
  */
-export function RightPanelShell({ project, projects, activeTab, onOpenFile, onOpenDiff, onPathChange, guardPath }: RightPanelShellProps) {
+export function RightPanelShell({ project, projects, activeTab, agentSessions, onOpenAgents, onOpenFile, onOpenDiff, onPathChange, guardPath }: RightPanelShellProps) {
   const panel = (tab: RightTab, content: React.ReactNode) => (
     <div role="tabpanel" id={rightTabPanelId(tab)} aria-labelledby={`tab-${tab}`} hidden={activeTab !== tab} className="cx-rightpanel-page">
       {content}
@@ -30,6 +33,7 @@ export function RightPanelShell({ project, projects, activeTab, onOpenFile, onOp
       {panel('files', <FileExplorer project={project} active={activeTab === 'files'} onOpenFile={onOpenFile} onPathChange={onPathChange} guardPath={guardPath} />)}
       {panel('git', <GitPanel project={project} active={activeTab === 'git'} onOpenDiff={onOpenDiff} onOpenFile={onOpenFile} />)}
       {panel('processes', <ProcessPanel project={project} projects={projects} active={activeTab === 'processes'} />)}
+      {panel('agents', activeTab === 'agents' ? <AgentUsagePanel project={project} sessions={agentSessions} onOpenSettings={onOpenAgents} /> : null)}
     </div>
   );
 }
