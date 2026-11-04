@@ -144,12 +144,16 @@ struct Delivery<'a> {
     message: &'a str,
 }
 
-async fn deliver(
-    app: &AppHandle,
-    db: &SqlitePool,
-    delivery: Delivery<'_>,
-) -> Result<(), AppError> {
-    let Delivery { project_path, source_key, task_id, session_id, kind, event_kind, message } = delivery;
+async fn deliver(app: &AppHandle, db: &SqlitePool, delivery: Delivery<'_>) -> Result<(), AppError> {
+    let Delivery {
+        project_path,
+        source_key,
+        task_id,
+        session_id,
+        kind,
+        event_kind,
+        message,
+    } = delivery;
     // Aprovações de agentes em worktree chegam com o caminho do worktree: a notificação pertence ao projeto de origem
     // (Workspace correto e destino do clique).
     let owner = tenancy::owning_project(db, project_path).await?;

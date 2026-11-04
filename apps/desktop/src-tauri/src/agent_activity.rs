@@ -167,7 +167,13 @@ fn parse_tasklist_csv(output: &str) -> Vec<TableRow> {
         .collect()
 }
 
-fn origin_of(pid: u32, parents: &HashMap<u32, u32>, owned: &HashSet<u32>, integrated: &HashSet<u32>, app_pid: u32) -> Origin {
+fn origin_of(
+    pid: u32,
+    parents: &HashMap<u32, u32>,
+    owned: &HashSet<u32>,
+    integrated: &HashSet<u32>,
+    app_pid: u32,
+) -> Origin {
     let mut current = pid;
     for _ in 0..12 {
         if owned.contains(&current) {
@@ -192,7 +198,12 @@ fn origin_of(pid: u32, parents: &HashMap<u32, u32>, owned: &HashSet<u32>, integr
 }
 
 #[cfg(test)]
-fn match_rows(rows: &[TableRow], names: &[String], owned: &HashSet<u32>, integrated: &HashSet<u32>) -> Vec<AgentProcessMatch> {
+fn match_rows(
+    rows: &[TableRow],
+    names: &[String],
+    owned: &HashSet<u32>,
+    integrated: &HashSet<u32>,
+) -> Vec<AgentProcessMatch> {
     match_rows_for_app(rows, names, owned, integrated, 0)
 }
 
@@ -220,7 +231,10 @@ fn match_rows_for_app(
         })
         .collect();
     for row in rows {
-        let Some(name) = names.iter().find(|name| row.hits.iter().any(|hit| hit == *name)) else {
+        let Some(name) = names
+            .iter()
+            .find(|name| row.hits.iter().any(|hit| hit == *name))
+        else {
             continue;
         };
         let Some(slot) = matches.iter_mut().find(|slot| &slot.executable == name) else {
@@ -379,7 +393,11 @@ pub(crate) async fn scan_agent_processes(
     };
     if scan.available {
         if let Ok(mut guard) = cache().lock() {
-            *guard = Some(CachedScan { at: Instant::now(), key, scan: scan.clone() });
+            *guard = Some(CachedScan {
+                at: Instant::now(),
+                key,
+                scan: scan.clone(),
+            });
         }
     }
     Ok(scan)
@@ -400,13 +418,35 @@ mod tests {
 301 1 S /usr/local/bin/codex\n\
 302 1 S /bin/echo claude esta no texto\n";
         let rows = parse_ps_table(table);
-        let matches = match_rows(&rows, &["claude".into(), "codex".into()], &HashSet::new(), &HashSet::new());
-        assert_eq!(matches.iter().find(|m| m.executable == "claude").unwrap().external, 1);
-        assert_eq!(matches.iter().find(|m| m.executable == "codex").unwrap().external, 1);
+        let matches = match_rows(
+            &rows,
+            &["claude".into(), "codex".into()],
+            &HashSet::new(),
+            &HashSet::new(),
+        );
+        assert_eq!(
+            matches
+                .iter()
+                .find(|m| m.executable == "claude")
+                .unwrap()
+                .external,
+            1
+        );
+        assert_eq!(
+            matches
+                .iter()
+                .find(|m| m.executable == "codex")
+                .unwrap()
+                .external,
+            1
+        );
         let json = serde_json::to_string(&matches).unwrap();
         assert!(!json.contains("SEGREDO"));
         assert!(!json.contains("esta no texto"));
-        assert!(row("302 1 S /bin/echo claude").hits.iter().all(|hit| hit != "claude"));
+        assert!(row("302 1 S /bin/echo claude")
+            .hits
+            .iter()
+            .all(|hit| hit != "claude"));
     }
 
     #[test]
@@ -423,11 +463,33 @@ mod tests {
         integrated.insert(100);
         let mut owned = HashSet::new();
         owned.insert(600);
-        let matches = match_rows(&rows, &["claude".into(), "gemini".into(), "codex".into()], &owned, &integrated);
+        let matches = match_rows(
+            &rows,
+            &["claude".into(), "gemini".into(), "codex".into()],
+            &owned,
+            &integrated,
+        );
         let claude = matches.iter().find(|m| m.executable == "claude").unwrap();
-        assert_eq!((claude.integrated, claude.owned, claude.external), (1, 1, 0));
-        assert_eq!(matches.iter().find(|m| m.executable == "gemini").unwrap().external, 1);
-        assert_eq!(matches.iter().find(|m| m.executable == "codex").unwrap().paused, 1);
+        assert_eq!(
+            (claude.integrated, claude.owned, claude.external),
+            (1, 1, 0)
+        );
+        assert_eq!(
+            matches
+                .iter()
+                .find(|m| m.executable == "gemini")
+                .unwrap()
+                .external,
+            1
+        );
+        assert_eq!(
+            matches
+                .iter()
+                .find(|m| m.executable == "codex")
+                .unwrap()
+                .paused,
+            1
+        );
     }
 
     #[test]
@@ -436,7 +498,10 @@ mod tests {
         assert!(match_rows(&rows, &["claude".into()], &HashSet::new(), &HashSet::new()).is_empty());
         assert!(!valid_scan_name("../claude"));
         assert!(!valid_scan_name("claude;rm"));
-        assert!(normalize_names(&["/usr/bin/Claude.EXE".into(), "claude".into(), "a b".into()]).eq(&["claude".to_string()]));
+        assert!(
+            normalize_names(&["/usr/bin/Claude.EXE".into(), "claude".into(), "a b".into()])
+                .eq(&["claude".to_string()])
+        );
     }
 
     #[test]
@@ -446,9 +511,11 @@ mod tests {
         let matches = match_rows(&rows, &["claude".into()], &HashSet::new(), &HashSet::new());
         assert_eq!(matches.len(), 1);
         assert_eq!(matches[0].executable, "claude");
-        assert!(match_rows(&rows, &["node".into()], &HashSet::new(), &HashSet::new())
-            .iter()
-            .any(|item| item.executable == "node"));
+        assert!(
+            match_rows(&rows, &["node".into()], &HashSet::new(), &HashSet::new())
+                .iter()
+                .any(|item| item.executable == "node")
+        );
         assert!(!serde_json::to_string(&matches).unwrap().contains("20.000"));
     }
 
@@ -459,9 +526,17 @@ mod tests {
             table.push_str(&format!("{pid} 1 S /usr/bin/sleep {pid}\n"));
         }
         table.push_str("4000 1 S /usr/local/bin/claude\n");
-        let names: Vec<String> = (0..20).map(|n| format!("agent{n}")).chain(["claude".into()]).collect();
+        let names: Vec<String> = (0..20)
+            .map(|n| format!("agent{n}"))
+            .chain(["claude".into()])
+            .collect();
         let started = Instant::now();
-        let matches = match_rows(&parse_ps_table(&table), &names, &HashSet::new(), &HashSet::new());
+        let matches = match_rows(
+            &parse_ps_table(&table),
+            &names,
+            &HashSet::new(),
+            &HashSet::new(),
+        );
         assert!(started.elapsed().as_millis() < 200);
         assert_eq!(matches.len(), 1);
     }
@@ -473,13 +548,28 @@ mod tests {
         let table = "100 1 S /Applications/Cactos IDE.app/Contents/MacOS/cactos-ide\n101 100 S /Users/x/.local/bin/claude auth status\n200 100 S /bin/zsh\n201 200 S /Users/x/.local/bin/claude\n300 1 S /Users/x/.local/bin/claude";
         let rows = parse_ps_table(table);
         let integrated: HashSet<u32> = [200].into_iter().collect();
-        let with_app = match_rows_for_app(&rows, &["claude".into()], &HashSet::new(), &integrated, 100);
-        assert_eq!((with_app[0].external, with_app[0].integrated, with_app[0].owned), (1, 1, 0));
+        let with_app =
+            match_rows_for_app(&rows, &["claude".into()], &HashSet::new(), &integrated, 100);
+        assert_eq!(
+            (
+                with_app[0].external,
+                with_app[0].integrated,
+                with_app[0].owned
+            ),
+            (1, 1, 0)
+        );
         // sem conhecer o pid do app (comportamento antigo) o auxiliar viraria um falso "externo"
         let legacy = match_rows(&rows, &["claude".into()], &HashSet::new(), &integrated);
         assert_eq!(legacy[0].external, 2);
         // só o auxiliar rodando: nenhuma atividade
         let only_helper = parse_ps_table("100 1 S /Applications/Cactos IDE.app/Contents/MacOS/cactos-ide\n101 100 S /Users/x/.local/bin/codex login status");
-        assert!(match_rows_for_app(&only_helper, &["codex".into()], &HashSet::new(), &HashSet::new(), 100).is_empty());
+        assert!(match_rows_for_app(
+            &only_helper,
+            &["codex".into()],
+            &HashSet::new(),
+            &HashSet::new(),
+            100
+        )
+        .is_empty());
     }
 }

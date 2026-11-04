@@ -99,7 +99,9 @@ pub async fn set_active(db: &SqlitePool, id: &str) -> Result<Tenant, AppError> {
 pub async fn create_local(db: &SqlitePool, name: &str) -> Result<Tenant, AppError> {
     let clean = name.trim();
     if clean.chars().count() < 2 || clean.chars().count() > 80 {
-        return Err(AppError::Permission("Nome deve ter de 2 a 80 caracteres.".into()));
+        return Err(AppError::Permission(
+            "Nome deve ter de 2 a 80 caracteres.".into(),
+        ));
     }
     let duplicate: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM tenants WHERE kind = 'personal' AND name = ? COLLATE NOCASE",
@@ -108,7 +110,9 @@ pub async fn create_local(db: &SqlitePool, name: &str) -> Result<Tenant, AppErro
     .fetch_one(db)
     .await?;
     if duplicate > 0 {
-        return Err(AppError::Permission("Já existe um espaço local com este nome.".into()));
+        return Err(AppError::Permission(
+            "Já existe um espaço local com este nome.".into(),
+        ));
     }
     let id = format!("local:{}", uuid::Uuid::new_v4());
     sqlx::query("INSERT INTO tenants (id, kind, name, remote_org_id, role, available, updated_at) VALUES (?, 'personal', ?, NULL, 'OWNER', 1, ?)")
@@ -117,7 +121,13 @@ pub async fn create_local(db: &SqlitePool, name: &str) -> Result<Tenant, AppErro
         .bind(Utc::now().to_rfc3339())
         .execute(db)
         .await?;
-    Ok(Tenant { id, kind: "personal".into(), name: clean.into(), remote_org_id: None, role: "OWNER".into() })
+    Ok(Tenant {
+        id,
+        kind: "personal".into(),
+        name: clean.into(),
+        remote_org_id: None,
+        role: "OWNER".into(),
+    })
 }
 
 /// Substitui o conjunto de organizações pelo que a API devolveu. Lista vazia (sem sessão) deixa só o Pessoal.
@@ -521,13 +531,25 @@ mod tests {
         sqlx::query("INSERT INTO git_worktrees (id, project_path, path, branch, status, created_at) VALUES ('w1', '/proj/b', '/tmp/b-wt', 'x', 'active', 'x')")
             .execute(&db).await.unwrap();
 
-        assert_eq!(owning_project(&db, "/tmp/a-cactos-1").await.unwrap(), "/proj/a");
+        assert_eq!(
+            owning_project(&db, "/tmp/a-cactos-1").await.unwrap(),
+            "/proj/a"
+        );
         assert_eq!(owning_project(&db, "/tmp/b-wt").await.unwrap(), "/proj/b");
         assert_eq!(owning_project(&db, "/proj/a").await.unwrap(), "/proj/a");
-        assert_eq!(owning_project(&db, "/desconhecido").await.unwrap(), "/desconhecido");
-        assert_eq!(project_tenant(&db, "/tmp/a-cactos-1").await.unwrap().id, a.id);
+        assert_eq!(
+            owning_project(&db, "/desconhecido").await.unwrap(),
+            "/desconhecido"
+        );
+        assert_eq!(
+            project_tenant(&db, "/tmp/a-cactos-1").await.unwrap().id,
+            a.id
+        );
         assert_eq!(project_tenant(&db, "/tmp/b-wt").await.unwrap().id, b.id);
-        assert_eq!(project_tenant(&db, "/desconhecido").await.unwrap().id, PERSONAL);
+        assert_eq!(
+            project_tenant(&db, "/desconhecido").await.unwrap().id,
+            PERSONAL
+        );
     }
 
     #[tokio::test]
@@ -542,11 +564,12 @@ mod tests {
         assert_eq!(list(&db).await.unwrap().len(), 2);
         add_project(&db, "/local", &local.id).await;
         set_active(&db, PERSONAL).await.unwrap();
-        let personal_projects: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM projects WHERE tenant_id = ?")
-            .bind(PERSONAL)
-            .fetch_one(&db)
-            .await
-            .unwrap();
+        let personal_projects: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM projects WHERE tenant_id = ?")
+                .bind(PERSONAL)
+                .fetch_one(&db)
+                .await
+                .unwrap();
         assert_eq!(personal_projects, 0);
         assert!(create_local(&db, "equipe a").await.is_err());
         assert!(create_local(&db, " ").await.is_err());

@@ -2018,8 +2018,12 @@ async fn handle_claude_permission_request(
         serde_json::json!({ "approvalId": approval_id, "sessionId": session_id }),
     );
     notifications::dispatch(
-        database.clone(), approval_project_path, approval_id, None,
-        Some(session_id.to_string()), "chat.approval".into(),
+        database.clone(),
+        approval_project_path,
+        approval_id,
+        None,
+        Some(session_id.to_string()),
+        "chat.approval".into(),
         format!("Claude Code aguarda autorização para {tool_name}."),
     );
     Ok(())
@@ -5257,18 +5261,39 @@ fn spawn_agent_exit_watcher(
                 }
                 let session_info = sqlx::query_as::<_, (String, String)>(
                     "SELECT project_path, agent_id FROM agent_sessions WHERE id = ?",
-                ).bind(&database_session_id).fetch_optional(&database).await.ok().flatten();
+                )
+                .bind(&database_session_id)
+                .fetch_optional(&database)
+                .await
+                .ok()
+                .flatten();
                 if let Some((project_path, agent_id)) = session_info {
                     let linked = sqlx::query_scalar::<_, i64>(
                         "SELECT COUNT(*) FROM orch_tasks WHERE session_id = ?",
-                    ).bind(&database_session_id).fetch_one(&database).await.unwrap_or(0) > 0;
+                    )
+                    .bind(&database_session_id)
+                    .fetch_one(&database)
+                    .await
+                    .unwrap_or(0)
+                        > 0;
                     if !linked {
                         notifications::dispatch(
-                            database.clone(), project_path,
-                            format!("chat-exit:{database_session_id}"), None,
+                            database.clone(),
+                            project_path,
+                            format!("chat-exit:{database_session_id}"),
+                            None,
                             Some(database_session_id.clone()),
-                            if next_status == "completed" { "chat.completed" } else { "chat.failed" }.into(),
-                            if next_status == "completed" { format!("{agent_id} concluiu a solicitação.") } else { format!("{agent_id} terminou com erro.") },
+                            if next_status == "completed" {
+                                "chat.completed"
+                            } else {
+                                "chat.failed"
+                            }
+                            .into(),
+                            if next_status == "completed" {
+                                format!("{agent_id} concluiu a solicitação.")
+                            } else {
+                                format!("{agent_id} terminou com erro.")
+                            },
                         );
                     }
                 }
@@ -8568,7 +8593,8 @@ fn default_shell() -> String {
     }
     #[cfg(not(windows))]
     {
-        std::env::var("SHELL").unwrap_or_else(|_| login_shell_from_system().unwrap_or_else(|| "/bin/zsh".into()))
+        std::env::var("SHELL")
+            .unwrap_or_else(|_| login_shell_from_system().unwrap_or_else(|| "/bin/zsh".into()))
     }
 }
 
@@ -8980,7 +9006,9 @@ async fn create_terminal(
             {
                 tracing::warn!("falha ao persistir encerramento do terminal: {error}");
             }
-            if let Err(error) = notifications::terminal_exited(&database_for_exit, &session_id, exit_code).await {
+            if let Err(error) =
+                notifications::terminal_exited(&database_for_exit, &session_id, exit_code).await
+            {
                 tracing::warn!(%error, "falha ao notificar encerramento de agente CLI");
             }
             let _ = app.emit(
@@ -9128,7 +9156,9 @@ async fn spawn_ssh_terminal(
             {
                 tracing::warn!("falha ao persistir encerramento do terminal SSH: {error}");
             }
-            if let Err(error) = notifications::terminal_exited(&database_for_exit, &session_id, exit_code).await {
+            if let Err(error) =
+                notifications::terminal_exited(&database_for_exit, &session_id, exit_code).await
+            {
                 tracing::warn!(%error, "falha ao notificar encerramento de agente CLI SSH");
             }
             let _ = app.emit(
@@ -9322,17 +9352,35 @@ async fn terminate_terminal(
 }
 
 #[tauri::command]
-async fn terminal_set_agent(session_id: String, agent_id: String, state: State<'_, AppState>) -> Result<(), AppError> {
-    if agent_id.is_empty() || agent_id.len() > 64 || !agent_id.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_') {
-        return Err(AppError::Terminal("identificador de agente inválido".into()));
+async fn terminal_set_agent(
+    session_id: String,
+    agent_id: String,
+    state: State<'_, AppState>,
+) -> Result<(), AppError> {
+    if agent_id.is_empty()
+        || agent_id.len() > 64
+        || !agent_id
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
+    {
+        return Err(AppError::Terminal(
+            "identificador de agente inválido".into(),
+        ));
     }
     let database = pool(&state)?;
-    let project_path = sqlx::query_scalar::<_, String>("SELECT project_path FROM terminals WHERE id = ? AND status = 'running'")
-        .bind(&session_id).fetch_optional(&database).await?
-        .ok_or_else(|| AppError::Terminal("terminal ativo não encontrado".into()))?;
+    let project_path = sqlx::query_scalar::<_, String>(
+        "SELECT project_path FROM terminals WHERE id = ? AND status = 'running'",
+    )
+    .bind(&session_id)
+    .fetch_optional(&database)
+    .await?
+    .ok_or_else(|| AppError::Terminal("terminal ativo não encontrado".into()))?;
     tenancy::require_project_access(&database, &project_path, "VIEWER").await?;
     sqlx::query("UPDATE terminals SET agent_id = ? WHERE id = ? AND status = 'running'")
-        .bind(agent_id).bind(session_id).execute(&database).await?;
+        .bind(agent_id)
+        .bind(session_id)
+        .execute(&database)
+        .await?;
     Ok(())
 }
 

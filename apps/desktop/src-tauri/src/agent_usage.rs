@@ -543,9 +543,11 @@ mod tests {
         assert_eq!(meters.scope, "sessao-local");
         let json = serde_json::to_string(&usage).unwrap();
         assert!(!json.contains("nao-copiar-este-texto"));
-        assert!(codex_usage_from_text(&event("2026-10-26T22:00:00Z", 10.0, NOW + 600), NOW)
-            .unwrap()
-            .meters
-            .is_none());
+        assert!(
+            codex_usage_from_text(&event("2026-10-26T22:00:00Z", 10.0, NOW + 600), NOW)
+                .unwrap()
+                .meters
+                .is_none()
+        );
     }
 }
