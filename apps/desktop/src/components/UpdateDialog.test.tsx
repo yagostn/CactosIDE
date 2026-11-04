@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import type { UpdateProgress } from '../lib/updater';
 import { UpdateDialog } from './UpdateDialog';
 
 const update = {
@@ -11,136 +12,150 @@ const update = {
   notes: '<b>Notas reais</b>',
 };
 
-describe('UpdateDialog', () => {
-  it('exibe notas como texto e bloqueia instalação com trabalho ativo', () => {
-    const onInstall = vi.fn();
-    render(
-      <UpdateDialog
-        update={update}
-        progress={null}
-        safety={{
-          safe: false,
-          runningTerminals: 1,
-          runningProcesses: 0,
-          runningAgents: 0,
-          runningWorkflows: 0,
-          activeSshSessions: 1,
-          reasons: ['1 terminal(is) com processo ativo'],
-        }}
-        dirtyFileCount={1}
-        error={null}
-        onInstall={onInstall}
-        onCheckSafety={vi.fn()}
-        onLater={vi.fn()}
-        onRetry={vi.fn()}
-      />,
-    );
-    expect(screen.getByText('Notas reais')).toBeInTheDocument();
-    expect(screen.queryByText('<b>Notas reais</b>')).not.toBeInTheDocument();
-    expect(screen.getByText(/Salve e finalize o trabalho/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Atualizar agora' }));
-    expect(onInstall).not.toHaveBeenCalled();
-  });
+const safe = {
+  safe: true,
+  runningTerminals: 0,
+  runningProcesses: 0,
+  runningAgents: 0,
+  runningWorkflows: 0,
+  activeSshSessions: 0,
+  reasons: [],
+};
+const unsafe = {
+  ...safe,
+  safe: false,
+  runningTerminals: 1,
+  activeSshSessions: 1,
+  reasons: ['1 terminal(is) com processo ativo'],
+};
 
-  it('oferece reinício explícito quando o pacote já está pronto', () => {
-    const onInstall = vi.fn();
-    render(
-      <UpdateDialog
-        update={update}
-        progress={{ phase: 'ready', downloadedBytes: 10, contentLength: 10 }}
-        safety={{
-          safe: true,
-          runningTerminals: 0,
-          runningProcesses: 0,
-          runningAgents: 0,
-          runningWorkflows: 0,
-          activeSshSessions: 0,
-          reasons: [],
-        }}
-        dirtyFileCount={0}
-        error={null}
-        onInstall={onInstall}
-        onCheckSafety={vi.fn()}
-        onLater={vi.fn()}
-        onRetry={vi.fn()}
-      />,
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Reiniciar para concluir' }));
-    expect(onInstall).toHaveBeenCalledOnce();
-  });
+function setup(props: Partial<React.ComponentProps<typeof UpdateDialog>> = {}) {
+  const handlers = {
+    onInstall: vi.fn(),
+    onCheckSafety: vi.fn(),
+    onLater: vi.fn(),
+    onRetry: vi.fn(),
+  };
+  render(
+    <UpdateDialog
+      update={update}
+      progress={null}
+      safety={safe}
+      dirtyFileCount={0}
+      error={null}
+      {...handlers}
+      {...props}
+    />,
+  );
+  return handlers;
+}
 
-  it('mantém o foco dentro do modal, fecha com Escape e restaura o foco ao sair', () => {
+describe('UpdateDialog (pop-up compacto)', () => {
+  it('é uma notificação não modal: sem overlay, sem dialog modal e sem roubar o foco', () => {
     const opener = document.createElement('button');
-    opener.textContent = 'Abrir atualizações';
     document.body.append(opener);
     opener.focus();
-    const onLater = vi.fn();
-    const { unmount } = render(
-      <UpdateDialog
-        update={update}
-        progress={null}
-        safety={{
-          safe: true,
-          runningTerminals: 0,
-          runningProcesses: 0,
-          runningAgents: 0,
-          runningWorkflows: 0,
-          activeSshSessions: 0,
-          reasons: [],
-        }}
-        dirtyFileCount={0}
-        error={null}
-        onInstall={vi.fn()}
-        onCheckSafety={vi.fn()}
-        onLater={onLater}
-        onRetry={vi.fn()}
-      />,
-    );
-
-    const dialog = screen.getByRole('dialog');
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Depois' }));
-    opener.focus();
-    fireEvent.keyDown(window, { key: 'Tab' });
-    expect(dialog.contains(document.activeElement)).toBe(true);
-
-    const buttons = dialog.querySelectorAll<HTMLButtonElement>('button:not(:disabled)');
-    buttons.item(buttons.length - 1).focus();
-    fireEvent.keyDown(window, { key: 'Tab' });
-    expect(document.activeElement).toBe(buttons.item(0));
-
-    fireEvent.keyDown(window, { key: 'Escape' });
-    expect(onLater).toHaveBeenCalledOnce();
-    unmount();
+    setup();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(document.querySelector('[aria-modal]')).toBeNull();
     expect(document.activeElement).toBe(opener);
+    expect(screen.getByRole('region', { name: 'Atualização do Cactos IDE' })).toBeInTheDocument();
+    expect(screen.getByText('Atualização disponível')).toBeInTheDocument();
+    expect(screen.getByText('Uma nova versão está pronta para instalar.')).toBeInTheDocument();
+    expect(screen.getByText('Cactos IDE 0.2.0')).toBeInTheDocument();
     opener.remove();
   });
 
-  it('não permite fechar o modal por Escape durante a instalação', () => {
-    const onLater = vi.fn();
-    render(
+  it('mostra as notas só depois de "Ver novidades", como texto, com versões reais', () => {
+    setup();
+    expect(screen.queryByText('Notas reais')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Ver novidades' }));
+    expect(screen.getByText('Notas reais')).toBeInTheDocument();
+    expect(screen.queryByText('<b>Notas reais</b>')).not.toBeInTheDocument();
+    expect(screen.getByText('0.1.0')).toBeInTheDocument();
+  });
+
+  it('"Depois" fecha sem instalar, após o fade', () => {
+    vi.useFakeTimers();
+    const { onLater, onInstall } = setup();
+    fireEvent.click(screen.getByRole('button', { name: 'Depois' }));
+    expect(onLater).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(250);
+    expect(onLater).toHaveBeenCalledOnce();
+    expect(onInstall).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+
+  it('o X também fecha sem instalar', () => {
+    vi.useFakeTimers();
+    const { onLater, onInstall } = setup();
+    fireEvent.click(screen.getByRole('button', { name: 'Fechar atualização' }));
+    vi.advanceTimersByTime(250);
+    expect(onLater).toHaveBeenCalledOnce();
+    expect(onInstall).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+
+  it('"Atualizar agora" inicia a instalação', () => {
+    const { onInstall } = setup();
+    fireEvent.click(screen.getByRole('button', { name: 'Atualizar agora' }));
+    expect(onInstall).toHaveBeenCalledWith(false);
+  });
+
+  it('exige confirmação quando há trabalho em andamento', () => {
+    const { onInstall } = setup({ safety: unsafe, dirtyFileCount: 1 });
+    expect(screen.getByText(/Há trabalho em andamento/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Atualizar agora' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: 'Atualizar agora' }));
+    expect(onInstall).toHaveBeenCalledWith(true);
+  });
+
+  it('mostra progresso real, com percentual só quando o tamanho é conhecido', () => {
+    const view = (progress: UpdateProgress) => (
       <UpdateDialog
         update={update}
-        progress={{ phase: 'downloading', downloadedBytes: 1, contentLength: 10 }}
-        safety={{
-          safe: true,
-          runningTerminals: 0,
-          runningProcesses: 0,
-          runningAgents: 0,
-          runningWorkflows: 0,
-          activeSshSessions: 0,
-          reasons: [],
-        }}
+        progress={progress}
+        safety={safe}
         dirtyFileCount={0}
         error={null}
         onInstall={vi.fn()}
         onCheckSafety={vi.fn()}
-        onLater={onLater}
+        onLater={vi.fn()}
         onRetry={vi.fn()}
-      />,
+      />
     );
+    const { rerender } = render(
+      view({ phase: 'downloading', downloadedBytes: 5, contentLength: 10 }),
+    );
+    expect(screen.getByText('Baixando atualização…')).toBeInTheDocument();
+    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '50');
+    rerender(view({ phase: 'downloading', downloadedBytes: 2048, contentLength: null }));
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+    expect(screen.getByText('2.0 KB recebidos')).toBeInTheDocument();
+    rerender(view({ phase: 'verifying', downloadedBytes: 10, contentLength: 10 }));
+    expect(screen.getByText('Verificando e instalando atualização…')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Fechar atualização' })).not.toBeInTheDocument();
+  });
 
-    fireEvent.keyDown(window, { key: 'Escape' });
-    expect(onLater).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Depois' })).toBeDisabled();
+  it('oferece "Reiniciar agora" quando o pacote já está instalado', () => {
+    const { onInstall } = setup({
+      progress: { phase: 'ready', downloadedBytes: 10, contentLength: 10 },
+    });
+    expect(screen.getByText('Atualização pronta para concluir')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Reiniciar agora' }));
+    expect(onInstall).toHaveBeenCalledOnce();
+  });
+
+  it('mantém o aviso em erro, com mensagem curta, detalhes técnicos e nova tentativa', () => {
+    const { onRetry } = setup({
+      progress: { phase: 'failed', downloadedBytes: 0, contentLength: null },
+      error: 'assinatura inválida: xyz',
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent('Não foi possível concluir a atualização.');
+    expect(screen.getByText('Detalhes técnicos')).toBeInTheDocument();
+    expect(screen.getByText('assinatura inválida: xyz')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Tentar novamente/ }));
+    expect(onRetry).toHaveBeenCalledOnce();
   });
 });

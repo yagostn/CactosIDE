@@ -1,5 +1,5 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { UpdateProgress } from './updater';
+import { startUpdateChecks, type UpdateProgress } from './updater';
 
 const mocks = vi.hoisted(() => ({
   getBundleType: vi.fn(async () => 'app'),
@@ -214,5 +214,63 @@ describe('updater', () => {
     expect(beforeRestart).toHaveBeenCalledOnce();
     expect(progress.at(-1)?.phase).toBe('ready');
     expect(mocks.relaunch).not.toHaveBeenCalled();
+  });
+});
+
+describe('startUpdateChecks', () => {
+  it('verifica ao abrir, repete a cada intervalo e nunca em paralelo', async () => {
+    vi.useFakeTimers();
+    let release: (() => void) | undefined;
+    const run = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
+    const stop = startUpdateChecks({
+      run,
+      initialDelayMs: 1_000,
+      intervalMs: 10_000,
+      visible: () => true,
+    });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(run).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(run).toHaveBeenCalledTimes(1);
+    release?.();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(run).toHaveBeenCalledTimes(2);
+    stop();
+    release?.();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(run).toHaveBeenCalledTimes(2);
+    vi.useRealTimers();
+  });
+
+  it('respeita preferência desligada, janela oculta e falha de rede sem lançar', async () => {
+    vi.useFakeTimers();
+    const run = vi.fn(() => Promise.reject(new Error('offline')));
+    let enabled = false;
+    let visible = true;
+    const stop = startUpdateChecks({
+      run,
+      enabled: () => enabled,
+      visible: () => visible,
+      initialDelayMs: 100,
+      intervalMs: 1_000,
+    });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(run).not.toHaveBeenCalled();
+    enabled = true;
+    visible = false;
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(run).not.toHaveBeenCalled();
+    visible = true;
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(run).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(run).toHaveBeenCalledTimes(2);
+    stop();
+    vi.useRealTimers();
   });
 });

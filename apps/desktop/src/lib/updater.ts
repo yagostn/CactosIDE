@@ -223,7 +223,29 @@ function isDismissed(version: string, preferences: UpdatePreferences): boolean {
   );
 }
 
-export async function checkForUpdates(
+const inflightChecks = new Map<string, Promise<UpdateCheck>>();
+
+/** Consultas com as mesmas opções que chegam juntas (periódica + botão manual) compartilham UMA ida ao servidor. */
+export function checkForUpdates(
+  options: { timeout?: number; ignoreDismissed?: boolean } = {},
+): Promise<UpdateCheck> {
+  // Uma só ida ao servidor por vez e um só `pendingUpdate`; "adiada" é aplicado por chamador, depois.
+  let running = inflightChecks.get('check');
+  if (!running) {
+    running = runUpdateCheck({ timeout: options.timeout, ignoreDismissed: true }).finally(() =>
+      inflightChecks.delete('check'),
+    );
+    inflightChecks.set('check', running);
+  }
+  return running.then((result) => {
+    if (options.ignoreDismissed || !result.available || !result.version) return result;
+    return isDismissed(result.version, readUpdatePreferences())
+      ? { ...result, available: false, reason: 'adiada_pelo_usuario' }
+      : result;
+  });
+}
+
+async function runUpdateCheck(
   options: { timeout?: number; ignoreDismissed?: boolean } = {},
 ): Promise<UpdateCheck> {
   const preferences = readUpdatePreferences();
@@ -329,7 +351,7 @@ export async function installAvailableUpdate(
     } else onProgress?.({ phase: 'verifying', downloadedBytes, contentLength });
   };
   await pendingUpdate.downloadAndInstall(eventHandler, {
-    timeout: 120_000,
+    timeout: 20 * 60_000,
     restartAfterInstall: false,
   });
   onProgress?.({ phase: 'ready', downloadedBytes, contentLength });
@@ -353,4 +375,59 @@ export async function installAvailableUpdate(
 
 export async function relaunchInstalledUpdate(): Promise<void> {
   await relaunch();
+}
+
+/** Intervalo moderado entre verificações automáticas (sem polling agressivo). */
+export const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+
+/**
+ * Agenda a verificação automática: uma depois da abertura (sem bloquear a IDE) e uma a cada `intervalMs`.
+ * Nunca duas ao mesmo tempo, não consulta com a janela oculta (volta a consultar ao reaparecer, se já venceu) e
+ * respeita a preferência "verificar automaticamente" a cada disparo. Devolve a função que cancela timers e listeners.
+ */
+export function startUpdateChecks(options: {
+  run: () => Promise<void>;
+  enabled?: () => boolean;
+  initialDelayMs?: number;
+  intervalMs?: number;
+  visible?: () => boolean;
+  now?: () => number;
+}): () => void {
+  const {
+    run,
+    enabled = () => true,
+    initialDelayMs = 1_500,
+    intervalMs = UPDATE_CHECK_INTERVAL_MS,
+    now = Date.now,
+  } = options;
+  const visible =
+    options.visible ??
+    (() => typeof document === 'undefined' || document.visibilityState !== 'hidden');
+  let running = false;
+  let stopped = false;
+  let lastRunAt = 0;
+  const tick = async () => {
+    if (stopped || running || !enabled() || !visible()) return;
+    running = true;
+    lastRunAt = now();
+    try {
+      await run();
+    } catch {
+      // Endpoint indisponível/offline nunca derruba a IDE; a próxima janela tenta de novo.
+    } finally {
+      running = false;
+    }
+  };
+  const first = window.setTimeout(() => void tick(), initialDelayMs);
+  const every = window.setInterval(() => void tick(), intervalMs);
+  const onVisible = () => {
+    if (visible() && lastRunAt !== 0 && now() - lastRunAt >= intervalMs) void tick();
+  };
+  document.addEventListener?.('visibilitychange', onVisible);
+  return () => {
+    stopped = true;
+    window.clearTimeout(first);
+    window.clearInterval(every);
+    document.removeEventListener?.('visibilitychange', onVisible);
+  };
 }

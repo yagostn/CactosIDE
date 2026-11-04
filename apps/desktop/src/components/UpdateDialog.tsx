@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Download, RefreshCw, ShieldCheck, X } from 'lucide-react';
+import { ArrowDownToLine, RefreshCw, ShieldCheck, X } from 'lucide-react';
 import { sanitizeReleaseNotes, type UpdateCheck, type UpdateProgress } from '../lib/updater';
 import type { UpdateSafety } from '../lib/runtime';
 
@@ -9,7 +9,8 @@ type UpdateDialogProps = {
   safety: UpdateSafety | null;
   dirtyFileCount: number;
   error: string | null;
-  onInstall: () => void;
+  /** `acknowledged`: o usuário confirmou ciente de que o trabalho em andamento será encerrado. */
+  onInstall: (acknowledged: boolean) => void;
   onCheckSafety: () => void;
   onLater: () => void;
   onRetry: () => void;
@@ -26,9 +27,9 @@ function phaseLabel(progress: UpdateProgress | null): string {
   return {
     preparing: 'Preparando atualização…',
     downloading: 'Baixando atualização…',
-    verifying: 'Verificando assinatura…',
-    ready: 'Pronto para instalar',
-    restarting: 'Reiniciando para concluir…',
+    verifying: 'Verificando e instalando atualização…',
+    ready: 'Atualização pronta para concluir',
+    restarting: 'Reiniciando…',
     failed: 'Falha na atualização',
   }[progress.phase];
 }
@@ -45,244 +46,202 @@ export function UpdateDialog({
   onRetry,
 }: UpdateDialogProps) {
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const laterButton = useRef<HTMLButtonElement>(null);
-  const dialogRef = useRef<HTMLElement>(null);
+  const [closing, setClosing] = useState(false);
+  const [acknowledged, setAcknowledged] = useState(false);
+  const closeTimer = useRef<number | undefined>(undefined);
   const installing = Boolean(
     progress && ['preparing', 'downloading', 'verifying', 'restarting'].includes(progress.phase),
   );
   const readyToRestart = progress?.phase === 'ready';
   const blocked = dirtyFileCount > 0 || (safety !== null && !safety.safe);
+  const mustAcknowledge = blocked && !acknowledged;
   const safeNotes = sanitizeReleaseNotes(update.notes);
   const percentage =
     progress?.contentLength && progress.contentLength > 0
       ? Math.min(100, Math.round((progress.downloadedBytes / progress.contentLength) * 100))
       : null;
-  const onLaterRef = useRef(onLater);
-  const installingRef = useRef(installing);
 
-  useEffect(() => {
-    onLaterRef.current = onLater;
-    installingRef.current = installing;
-  }, [installing, onLater]);
+  useEffect(() => () => window.clearTimeout(closeTimer.current), []);
 
-  useEffect(() => {
-    const previousFocus = document.activeElement;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    laterButton.current?.focus();
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !installingRef.current) {
-        onLaterRef.current();
-        return;
-      }
-      if (event.key !== 'Tab') return;
-      const dialog = dialogRef.current;
-      if (!dialog) return;
-      const focusable = Array.from(
-        dialog.querySelectorAll<HTMLElement>(
-          'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
-        ),
-      ).filter((element) => !element.hasAttribute('hidden'));
-      if (!focusable.length) {
-        event.preventDefault();
-        dialog.focus();
-        return;
-      }
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      const active = document.activeElement;
-      if (event.shiftKey && (active === first || !dialog.contains(active))) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && (active === last || !dialog.contains(active))) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-      document.body.style.overflow = previousOverflow;
-      if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus();
-    };
-  }, []);
+  // Fecha com um fade curto (sem animação quando o usuário pede movimento reduzido).
+  const dismiss = () => {
+    if (installing || closing) return;
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (reduced) {
+      onLater();
+      return;
+    }
+    setClosing(true);
+    closeTimer.current = window.setTimeout(onLater, 200);
+  };
 
   return (
-    <div
-      className="fixed inset-0 z-[70] grid place-items-center bg-black/70 p-4 backdrop-blur-sm"
-      role="presentation"
-    >
-      <section
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="update-dialog-title"
-        ref={dialogRef}
-        tabIndex={-1}
-        className="w-[min(560px,calc(100vw-32px))] overflow-hidden rounded-2xl border border-border bg-card shadow-2xl"
-        onMouseDown={(event) => event.stopPropagation()}
-      >
-        <header className="flex items-start justify-between gap-4 border-b border-border bg-surface px-5 py-4">
-          <div className="flex items-start gap-3">
-            <img
-              src="/brand/cactos-wordmark-green.png"
-              alt=""
-              className="mt-1 h-5 w-auto max-w-[110px] object-contain object-left"
-            />
+    <div className="cx-upd-stack">
+      {detailsOpen && (
+        <section className="cx-upd-details" aria-label="Novidades desta versão">
+          <header>
+            <strong>Novidades</strong>
+            <button
+              type="button"
+              onClick={() => setDetailsOpen(false)}
+              aria-label="Fechar novidades"
+            >
+              <X size={14} />
+            </button>
+          </header>
+          <dl>
             <div>
-              <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-primary">
-                Nova atualização disponível
-              </span>
-              <h2 id="update-dialog-title" className="mt-1 text-lg font-semibold text-foreground">
-                Cactos IDE {update.version ?? '—'}
-              </h2>
+              <dt>Versão atual</dt>
+              <dd>{update.currentVersion ?? 'desconhecida'}</dd>
             </div>
+            <div>
+              <dt>Nova versão</dt>
+              <dd>{update.version ?? 'indisponível'}</dd>
+            </div>
+            {update.date && (
+              <div>
+                <dt>Publicada em</dt>
+                <dd>{new Date(update.date).toLocaleDateString('pt-BR')}</dd>
+              </div>
+            )}
+          </dl>
+          {safeNotes ? (
+            <pre className="cx-upd-notes">{safeNotes}</pre>
+          ) : (
+            <p className="cx-upd-notes-empty">
+              A fonte de release não forneceu notas para esta versão.
+            </p>
+          )}
+          <p className="cx-upd-trust">
+            <ShieldCheck size={13} /> O pacote só é instalado depois da verificação da assinatura.
+          </p>
+        </section>
+      )}
+      <section
+        role="region"
+        aria-label="Atualização do Cactos IDE"
+        aria-live="polite"
+        className={closing ? 'cx-upd closing' : 'cx-upd'}
+      >
+        <header className="cx-upd-head">
+          <span className="cx-upd-icon" aria-hidden>
+            <ArrowDownToLine size={15} />
+          </span>
+          <div className="cx-upd-title">
+            <strong>{progress ? phaseLabel(progress) : 'Atualização disponível'}</strong>
+            <span>Cactos IDE {update.version ?? ''}</span>
           </div>
           {!installing && (
             <button
               type="button"
-              onClick={onLater}
-              className="icon-button"
+              onClick={dismiss}
+              className="cx-upd-close"
               aria-label="Fechar atualização"
               title="Fechar"
             >
-              <X size={16} />
+              <X size={14} />
             </button>
           )}
         </header>
-        <div className="space-y-4 p-5">
-          <div className="grid grid-cols-2 gap-2 text-xs">
-            <div className="rounded-lg border border-border bg-background px-3 py-2">
-              <span className="block text-[11px] uppercase tracking-wide text-faint">
-                Versão atual
-              </span>
-              <strong>{update.currentVersion ?? 'desconhecida'}</strong>
-            </div>
-            <div className="rounded-lg border border-primary/35 bg-primary/5 px-3 py-2">
-              <span className="block text-[11px] uppercase tracking-wide text-primary">
-                Nova versão
-              </span>
-              <strong>{update.version ?? 'indisponível'}</strong>
-            </div>
-          </div>
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <ShieldCheck size={14} className="text-primary" /> Pacote aceito somente após
-            verificação da assinatura Tauri.
-          </div>
-          <div className="rounded-lg border border-border bg-background p-3">
-            <div className="mb-2 flex items-center justify-between">
-              <strong className="text-xs">O que há de novo</strong>
-              {update.date && (
-                <span className="text-[11px] text-faint">
-                  {new Date(update.date).toLocaleDateString('pt-BR')}
-                </span>
-              )}
-            </div>
-            {safeNotes ? (
+        {!progress && !error && (
+          <p className="cx-upd-text">Uma nova versão está pronta para instalar.</p>
+        )}
+        {progress && progress.phase !== 'failed' && !error && (
+          <div className="cx-upd-progress">
+            {(progress.phase === 'downloading' || progress.phase === 'preparing') && (
               <>
-                <p
-                  className={`whitespace-pre-wrap text-xs leading-5 text-muted-foreground ${detailsOpen ? '' : 'line-clamp-5'}`}
-                >
-                  {safeNotes}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setDetailsOpen((current) => !current)}
-                  className="mt-2 text-[11px] text-primary hover:underline"
-                >
-                  {detailsOpen ? 'Ocultar detalhes' : 'Ver detalhes'}
-                </button>
+                {percentage !== null ? (
+                  <div
+                    className="cx-upd-bar"
+                    role="progressbar"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={percentage}
+                  >
+                    <div style={{ width: `${percentage}%` }} />
+                  </div>
+                ) : null}
+                <span>
+                  {percentage !== null
+                    ? `${percentage}% · ${formatBytes(progress.downloadedBytes)}`
+                    : progress.downloadedBytes > 0
+                      ? `${formatBytes(progress.downloadedBytes)} recebidos`
+                      : 'Aguardando o servidor…'}
+                </span>
               </>
-            ) : (
-              <p className="text-xs text-faint">
-                A fonte de release não forneceu notas para esta versão.
-              </p>
+            )}
+            {progress.phase === 'ready' && (
+              <span>
+                Para aplicar, reinicie o Cactos IDE. Ou feche este aviso: a nova versão abre na
+                próxima inicialização.
+              </span>
             )}
           </div>
-          {blocked && !installing && (
-            <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-100">
-              <strong>Salve e finalize o trabalho antes de reiniciar.</strong>
-              <p className="mt-1 text-amber-100/80">
-                {dirtyFileCount > 0
-                  ? `${dirtyFileCount} arquivo(s) têm alterações não salvas. `
-                  : ''}
-                {safety?.reasons.join('. ')}. Terminais PTY e sessões SSH não podem ser retomados
-                automaticamente após o reinício.
-              </p>
-            </div>
-          )}
-          {progress && (
-            <div
-              className="space-y-2 rounded-lg border border-border bg-background p-3"
-              aria-live="polite"
-            >
-              <div className="flex items-center gap-2 text-xs">
-                <Download size={14} className="text-primary" />
-                <span>{phaseLabel(progress)}</span>
-                {percentage !== null && <strong className="ml-auto">{percentage}%</strong>}
-              </div>
-              {percentage !== null && (
-                <div className="h-1.5 overflow-hidden rounded-full bg-surface">
-                  <div
-                    className="h-full rounded-full bg-primary transition-all"
-                    style={{ width: `${percentage}%` }}
-                  />
-                </div>
-              )}
-              {progress.phase === 'downloading' && percentage === null && (
-                <p className="text-[11px] text-faint">
-                  {formatBytes(progress.downloadedBytes)} recebidos; a fonte não informou o tamanho
-                  total.
-                </p>
-              )}
-            </div>
-          )}
-          {error && (
-            <div
-              className="rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-200"
-              role="alert"
-            >
-              {error}
-            </div>
-          )}
-          <footer className="flex flex-wrap items-center justify-end gap-2">
-            <button
-              ref={laterButton}
-              type="button"
-              onClick={onLater}
-              disabled={installing}
-              className="secondary-button"
-            >
-              Depois
+        )}
+        {error && (
+          <div className="cx-upd-error" role="alert">
+            <span>Não foi possível concluir a atualização.</span>
+            <details>
+              <summary>Detalhes técnicos</summary>
+              <code>{error}</code>
+            </details>
+          </div>
+        )}
+        {blocked && !installing && (
+          <div className="cx-upd-warn">
+            <span>
+              Há trabalho em andamento
+              {dirtyFileCount > 0 ? `: ${dirtyFileCount} arquivo(s) não salvos` : ''}
+              {safety?.reasons.length ? `; ${safety.reasons.join('; ')}` : ''}. O reinício encerra
+              terminais, agentes e sessões SSH.
+            </span>
+            <label>
+              <input
+                type="checkbox"
+                checked={acknowledged}
+                onChange={(event) => setAcknowledged(event.target.checked)}
+              />
+              <span>Entendo e quero continuar</span>
+            </label>
+            <button type="button" className="cx-upd-link" onClick={onCheckSafety}>
+              Verificar novamente
             </button>
-            {error && (
+          </div>
+        )}
+        {!installing && (
+          <footer className="cx-upd-foot">
+            {!progress && !error && (
               <button
                 type="button"
-                onClick={onRetry}
-                disabled={installing}
-                className="secondary-button"
+                className="cx-upd-link"
+                onClick={() => setDetailsOpen((open) => !open)}
+                aria-expanded={detailsOpen}
               >
-                <RefreshCw size={13} /> Tentar novamente
+                Ver novidades
               </button>
             )}
-            {blocked && !installing && (
-              <button type="button" onClick={onCheckSafety} className="secondary-button">
-                Verificar novamente
+            <span className="cx-upd-spacer" />
+            {!readyToRestart && (
+              <button type="button" onClick={dismiss} className="cx-upd-btn">
+                Depois
               </button>
             )}
-            <button
-              type="button"
-              onClick={onInstall}
-              disabled={installing || blocked}
-              className="primary-button"
-            >
-              {installing
-                ? phaseLabel(progress)
-                : readyToRestart
-                  ? 'Reiniciar para concluir'
-                  : 'Atualizar agora'}
-            </button>
+            {error ? (
+              <button type="button" onClick={onRetry} className="cx-upd-btn primary">
+                <RefreshCw size={12} /> Tentar novamente
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onInstall(blocked && acknowledged)}
+                disabled={mustAcknowledge}
+                className="cx-upd-btn primary"
+              >
+                {readyToRestart ? 'Reiniciar agora' : 'Atualizar agora'}
+              </button>
+            )}
           </footer>
-        </div>
+        )}
       </section>
     </div>
   );
