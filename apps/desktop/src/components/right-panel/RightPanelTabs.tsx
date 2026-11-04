@@ -1,18 +1,19 @@
 import { useRef, type KeyboardEvent } from 'react';
-import { Activity, FolderTree, GitBranch, type LucideIcon } from 'lucide-react';
+import { Activity, Bot, FolderTree, GitBranch, type LucideIcon } from 'lucide-react';
 import { formatShortcut } from '../../lib/platform';
 import { RIGHT_TABS, type RightTab } from '../../stores/right-panel-store';
 import { Tooltip } from '../shared/Tooltip';
 
-const TABS: Record<RightTab, { label: string; icon: LucideIcon; shortcut: string[] }> = {
+const TABS: Record<RightTab, { label: string; icon: LucideIcon; shortcut?: string[] }> = {
   files: { label: 'Arquivos', icon: FolderTree, shortcut: ['Mod', 'Shift', 'E'] },
   git: { label: 'Git', icon: GitBranch, shortcut: ['Mod', 'Shift', 'G'] },
   processes: { label: 'Processos', icon: Activity, shortcut: ['Mod', 'Shift', 'Y'] },
+  agents: { label: 'Agentes', icon: Bot },
 };
 
 export const rightTabPanelId = (tab: RightTab) => `right-panel-${tab}`;
 
-/** Três abas do painel direito (Arquivos, Git, Processos), navegáveis por setas. */
+/** Abas do painel direito, navegáveis por setas. */
 export function RightPanelTabs({ active, onChange, badges = {} }: { active: RightTab; onChange: (tab: RightTab) => void; badges?: Partial<Record<RightTab, number>> }) {
   const ref = useRef<HTMLDivElement>(null);
   const onKeyDown = (event: KeyboardEvent) => {
@@ -30,7 +31,7 @@ export function RightPanelTabs({ active, onChange, badges = {} }: { active: Righ
         const { label, icon: Icon, shortcut } = TABS[tab];
         const selected = tab === active;
         return (
-          <Tooltip key={tab} label={label} shortcut={formatShortcut(...shortcut)}>
+          <Tooltip key={tab} label={label} shortcut={shortcut ? formatShortcut(...shortcut) : undefined}>
             <button type="button" role="tab" id={`tab-${tab}`} data-tab={tab} aria-selected={selected} aria-controls={rightTabPanelId(tab)} aria-label={label} tabIndex={selected ? 0 : -1} className="cx-righttab" data-active={selected || undefined} onClick={() => onChange(tab)}>
               <Icon size={16} aria-hidden />
               {badges[tab] ? <span className="cx-righttab-badge" aria-label={`${badges[tab]} itens`}>{badges[tab]}</span> : null}

@@ -5,7 +5,7 @@ import { formatShortcut } from '../../lib/platform';
 /** Wordmark oficial Cactos + botão de recolher/expandir a sidebar. */
 export function BrandCluster({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
   return (
-    <div data-tauri-drag-region className="cx-brand">
+    <div data-tauri-drag-region className={`cx-brand${collapsed ? ' cx-brand--collapsed' : ''}`}>
       <img
         data-tauri-drag-region
         src="/brand/logocactos.png"

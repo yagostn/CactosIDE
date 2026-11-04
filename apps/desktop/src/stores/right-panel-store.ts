@@ -2,8 +2,8 @@ import { create } from 'zustand';
 import { readJson, writeJson } from '../lib/safe-storage';
 
 export const RIGHT_PANEL_STORAGE_KEY = 'cactos-ide.right-panel.v1';
-export type RightTab = 'files' | 'git' | 'processes';
-export const RIGHT_TABS: RightTab[] = ['files', 'git', 'processes'];
+export type RightTab = 'files' | 'git' | 'processes' | 'agents';
+export const RIGHT_TABS: RightTab[] = ['files', 'git', 'processes', 'agents'];
 
 type State = { activeByWorkspace: Record<string, RightTab>; fallback: RightTab };
 type Store = State & {

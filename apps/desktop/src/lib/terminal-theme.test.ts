@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { contrastRatio, customThemeProblem, resolveTerminalTheme, TERMINAL_THEMES } from './terminal-theme';
+import { contrastRatio, customThemeProblem, NERD_FALLBACKS, readTerminalPreferences, resolveTerminalTheme, TERMINAL_THEMES } from './terminal-theme';
 
 describe('tema do terminal', () => {
   it('calcula contraste WCAG', () => {
@@ -27,5 +27,11 @@ describe('tema do terminal', () => {
     for (const theme of Object.values(TERMINAL_THEMES)) {
       expect(contrastRatio(theme.foreground!, theme.background!)!).toBeGreaterThanOrEqual(4.5);
     }
+  });
+
+  it('prioriza uma Nerd Font monoespaçada completa para o atlas do xterm', () => {
+    expect(NERD_FALLBACKS.indexOf('"MesloLGM Nerd Font Mono"')).toBeLessThan(NERD_FALLBACKS.indexOf('"Symbols Nerd Font Mono"'));
+    expect(readTerminalPreferences().fontFamily).toContain(NERD_FALLBACKS);
+    expect(readTerminalPreferences().fontFamily).toMatch(/^"MesloLGM Nerd Font Mono", /);
   });
 });

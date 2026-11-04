@@ -8,10 +8,14 @@ import { agentDisplayName } from '../../lib/agent-meta';
 import { isTauriRuntime } from '../../lib/runtime';
 import { askConfirm } from '../shared/dialogs';
 import { Button } from '../ui/Button';
+import { FlowBuilder } from './FlowBuilder';
+import { WorkspaceSettings } from './WorkspaceSettings';
+import { NOTIFICATION_LABELS, notifications, type NotificationPref } from '../../lib/tenancy';
+import { useTenancyStore } from '../../stores/tenancy-store';
 import { Badge, SegmentedControl, Switch } from '../ui/Controls';
 import { Input, Select, Textarea } from '../ui/Inputs';
 
-type Tab = 'plan' | 'agents' | 'teams' | 'options' | 'activity' | 'report';
+type Tab = 'plan' | 'flows' | 'agents' | 'teams' | 'options' | 'activity' | 'report';
 const when = (iso: string) => new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' });
 const usable = (agents: OrchAgent[]) => agents.filter((agent) => agent.installed && agent.orchestrable);
 
@@ -34,13 +38,14 @@ export function SupervisorPanel({ projectPath, unavailableReason = null }: Props
         <div className="orch-progress" role="progressbar" aria-label="Progresso geral" aria-valuemin={0} aria-valuemax={100} aria-valuenow={stats.percent}><span style={{ width: `${stats.percent}%` }} /></div>
         <span className="ag-muted orch-progress-text">{stats.done}/{stats.total} concluídas · {stats.running} em execução{stats.failed ? ` · ${stats.failed} com falha` : ''}</span>
       </div>
-      <SegmentedControl<Tab> label="Seção do supervisor" value={tab} onChange={setTab} wide options={[{ id: 'plan', label: 'Plano' }, { id: 'agents', label: 'Agentes' }, { id: 'teams', label: 'Equipes' }, { id: 'options', label: 'Opções' }, { id: 'activity', label: 'Atividade' }, { id: 'report', label: 'Relatório' }]} />
+      <SegmentedControl<Tab> label="Seção do supervisor" value={tab} onChange={setTab} wide options={[{ id: 'plan', label: 'Plano' }, { id: 'flows', label: 'Fluxos' }, { id: 'agents', label: 'Agentes' }, { id: 'teams', label: 'Equipes' }, { id: 'options', label: 'Opções' }, { id: 'activity', label: 'Atividade' }, { id: 'report', label: 'Relatório' }]} />
       {error && <p role="alert" className="cx-form-error">{error}</p>}
       {!snapshot && <p className="ag-muted"><Loader2 size={12} className="fr-spin" aria-hidden /> Carregando…</p>}
       {snapshot && tab === 'plan' && <PlanSection projectPath={projectPath} agents={agents} plans={snapshot.plans} teams={snapshot.teams} act={act} />}
+      {snapshot && tab === 'flows' && <FlowBuilder projectPath={projectPath} agents={agents} />}
       {snapshot && tab === 'agents' && <AgentsSection agents={agents} snapshot={snapshot} />}
       {snapshot && tab === 'teams' && <TeamsSection agents={agents} teams={snapshot.teams} act={act} />}
-      {snapshot && tab === 'options' && <OptionsSection projectPath={projectPath} settings={snapshot.settings} act={act} />}
+      {snapshot && tab === 'options' && <OptionsSection projectPath={projectPath} settings={snapshot.settings} act={act} agents={agents} />}
       {snapshot && tab === 'activity' && (
         <ol className="orch-events" aria-label="Atividade do projeto">
           {snapshot.events.map((event) => <li key={event.id}><time className="ag-muted">{when(event.createdAt)}</time> <Badge>{EVENT_LABEL[event.kind] ?? event.kind}</Badge> <span>{event.message}</span> <span className="ag-muted">· {event.actor}</span></li>)}
@@ -224,7 +229,7 @@ function TeamsSection({ agents, teams, act }: { agents: OrchAgent[]; teams: Team
 
 // ───────────── opções ─────────────
 
-function OptionsSection({ projectPath, settings, act }: { projectPath: string; settings: OrchSettings; act: Act }) {
+function OptionsSection({ projectPath, settings, act, agents }: { projectPath: string; settings: OrchSettings; act: Act; agents: OrchAgent[] }) {
   const [value, setValue] = useState(settings);
   useEffect(() => setValue(settings), [settings]);
   const save = (next: OrchSettings) => { setValue(next); void act(() => orch.setSettings(projectPath, next)); };
@@ -233,6 +238,9 @@ function OptionsSection({ projectPath, settings, act }: { projectPath: string; s
       <label>Sessões simultâneas no projeto<Input type="number" min={1} max={16} aria-label="Sessões simultâneas" value={value.maxConcurrent} onChange={(event) => setValue({ ...value, maxConcurrent: Number(event.target.value) || 1 })} onBlur={() => save(value)} /></label>
       <label>Sessões simultâneas por agente<Input type="number" min={1} max={8} aria-label="Sessões por agente" value={value.maxPerAgent} onChange={(event) => setValue({ ...value, maxPerAgent: Number(event.target.value) || 1 })} onBlur={() => save(value)} /></label>
       <label className="ck-switch"><Switch checked={value.autoDispatch} onChange={(autoDispatch) => save({ ...value, autoDispatch })} label="Despacho automático" /> <span>Iniciar sozinho as tarefas planejadas com dependências atendidas (respeita limites, aprovações e conflitos)</span></label>
+      <label className="ck-switch"><Switch checked={Boolean(value.autoFallback)} onChange={(autoFallback) => save({ ...value, autoFallback })} label="Fallback automático entre agentes" /> <span>Se uma tarefa SOMENTE LEITURA falhar, tentar outro agente compatível e permitido pela política (até 3 tentativas, nunca repete um agente). Tarefas de escrita ou marcadas como irreversíveis nunca são repetidas sozinhas.</span></label>
+      <NotificationPrefs />
+      <WorkspaceSettings agents={agents} />
       <p className="ag-muted">Os limites protegem a máquina e as cotas dos provedores; não existe teto fixo de três agentes. Agentes diferentes (ou várias sessões do mesmo) rodam em paralelo até esses limites.</p>
     </div>
   );
@@ -253,5 +261,38 @@ function ReportSection({ projectPath, version }: { projectPath: string; version:
       <div className="orch-actions"><Button type="button" onClick={() => void copy()} disabled={!text}><ClipboardCopy size={12} aria-hidden /> {copied ? 'Copiado' : 'Copiar relatório'}</Button></div>
       <p className="ag-muted">O relatório lista apenas fatos registrados (status, arquivos alterados, critérios com evidência). Textos escritos pelos agentes aparecem marcados como informados pelo agente.</p>
     </div>
+  );
+}
+
+/** Preferências de notificação nativa do Workspace ativo (por tipo de evento) e teste real do sistema. */
+function NotificationPrefs() {
+  const tenant = useTenancyStore((state) => state.active);
+  const revision = useTenancyStore((state) => state.revision);
+  const [prefs, setPrefs] = useState<NotificationPref[]>([]);
+  const [message, setMessage] = useState('');
+  useEffect(() => {
+    if (!tenant) return;
+    void notifications.prefs(tenant.id).then(setPrefs).catch((caught: unknown) => setMessage(String(caught)));
+  }, [tenant, revision]);
+  if (!tenant) return null;
+  const toggle = (event: string, enabled: boolean) => {
+    setPrefs((current) => current.map((p) => (p.event === event ? { ...p, enabled } : p)));
+    void notifications.set(tenant.id, event, enabled).catch((caught: unknown) => setMessage(String(caught)));
+  };
+  const test = async () => {
+    setMessage('');
+    try { await notifications.sendTest(); setMessage('Notificação de teste enviada. Se não apareceu, verifique as permissões de notificação do sistema para o Cactos.'); }
+    catch (caught) { setMessage(`Não foi possível notificar: ${String(caught)}`); }
+  };
+  return (
+    <fieldset className="orch-section" aria-label={`Notificações do Workspace ${tenant.name}`}>
+      <legend>Notificações nativas — {tenant.name}</legend>
+      {prefs.map((pref) => (
+        <label key={pref.event} className="ck-switch"><Switch checked={pref.enabled} onChange={(on) => toggle(pref.event, on)} label={NOTIFICATION_LABELS[pref.event] ?? pref.event} /> <span>{NOTIFICATION_LABELS[pref.event] ?? pref.event}</span></label>
+      ))}
+      <div><Button variant="ghost" onClick={() => void test()}>Enviar notificação de teste</Button></div>
+      {message && <p className="ag-muted" role="status">{message}</p>}
+      <p className="ag-muted">Não notifica enquanto a janela está em foco (exceto aprovações). Cada Workspace tem suas próprias preferências.</p>
+    </fieldset>
   );
 }

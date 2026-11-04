@@ -9,7 +9,7 @@ import { DialogHost } from './components/shared/dialogs';
 import { VoiceHud } from './components/shared/VoiceHud';
 import { OnboardingGate } from './startup/OnboardingGate';
 import { StartupGate } from './startup/StartupGate';
-import { PersonalizationGate } from './startup/personalization/PersonalizationGate';
+import { SetupGate } from './startup/SetupGate';
 import { bootMark } from './startup/boot-log';
 import { desktopOs } from './lib/platform';
 import '@xyflow/react/dist/style.css';
@@ -42,9 +42,9 @@ createRoot(document.getElementById('root')!).render(
           <StartupGate>
             <OnboardingGate>
               <AuthGate>
-                <PersonalizationGate>
+                <SetupGate>
                   <App />
-                </PersonalizationGate>
+                </SetupGate>
               </AuthGate>
             </OnboardingGate>
           </StartupGate>

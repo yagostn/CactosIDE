@@ -79,11 +79,22 @@ test('SemVer escolhe Alpha numericamente e nunca rebaixa stable', () => {
   assert.equal(selectGithubRelease(releases, 'stable', repository).version, '0.1.9');
 });
 
-test('release parcial, rascunho e URL divergente nunca entram no catálogo', () => {
+test('release parcial, rascunho, tag incompatível e URL divergente nunca entram no catálogo', () => {
   const incomplete = fixture('0.3.0-alpha.1').release;
   incomplete.assets.pop();
   assert.equal(selectGithubRelease([incomplete], 'alpha', repository), null);
-  assert.equal(selectGithubRelease([incomplete, fixture('0.2.0-alpha.1').release], 'alpha', repository), null);
+  assert.equal(
+    selectGithubRelease(
+      [
+        incomplete,
+        { ...fixture('0.2.1-alpha.1').release, tag_name: 'v0.2.1-BETA' },
+        fixture('0.2.0-alpha.1').release,
+      ],
+      'alpha',
+      repository,
+    ).version,
+    '0.2.0-alpha.1',
+  );
   assert.equal(
     selectGithubRelease([fixture('0.3.0', { draft: true }).release], 'stable', repository),
     null,
@@ -115,4 +126,17 @@ test('manifesto precisa corresponder aos pacotes da release e ao digest do GitHu
       : { ok: true, text: async () => `${raw}corrupt` },
   );
   assert.equal(await corrupted('alpha'), null);
+});
+
+test('manifesto inválido na tag mais alta recua para a release completa anterior', async () => {
+  const latest = fixture('0.6.0-alpha.2');
+  const previous = fixture('0.6.0-alpha.1');
+  const source = createGithubReleaseSource(repository, async (url) => {
+    if (url.includes('api.github.com'))
+      return { ok: true, json: async () => [latest.release, previous.release] };
+    if (url.includes('v0.6.0-alpha.2/latest.json'))
+      return { ok: true, text: async () => `${latest.raw}corrompido` };
+    return { ok: true, text: async () => previous.raw };
+  });
+  assert.equal((await source('alpha')).catalog.version, '0.6.0-alpha.1');
 });

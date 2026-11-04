@@ -784,7 +784,14 @@ pub(crate) async fn checkpoint_create(
     agent_id: Option<String>,
     task_id: Option<String>,
     auto: bool,
+    __tenancy_state: State<'_, AppState>,
 ) -> Result<CheckpointResult, AppError> {
+    crate::tenancy::require_project_access(
+        &crate::pool(&__tenancy_state)?,
+        &project_path,
+        "DEVELOPER",
+    )
+    .await?;
     blocking(move || {
         create(
             &project_path,
@@ -799,7 +806,16 @@ pub(crate) async fn checkpoint_create(
 }
 
 #[tauri::command]
-pub(crate) async fn checkpoint_list(project_path: String) -> Result<Vec<Checkpoint>, AppError> {
+pub(crate) async fn checkpoint_list(
+    project_path: String,
+    __tenancy_state: State<'_, AppState>,
+) -> Result<Vec<Checkpoint>, AppError> {
+    crate::tenancy::require_project_access(
+        &crate::pool(&__tenancy_state)?,
+        &project_path,
+        "VIEWER",
+    )
+    .await?;
     blocking(move || list(&project_path)).await
 }
 
@@ -807,7 +823,14 @@ pub(crate) async fn checkpoint_list(project_path: String) -> Result<Vec<Checkpoi
 pub(crate) async fn checkpoint_changes(
     project_path: String,
     id: String,
+    __tenancy_state: State<'_, AppState>,
 ) -> Result<Vec<Change>, AppError> {
+    crate::tenancy::require_project_access(
+        &crate::pool(&__tenancy_state)?,
+        &project_path,
+        "VIEWER",
+    )
+    .await?;
     blocking(move || changes(&project_path, &id)).await
 }
 
@@ -816,7 +839,14 @@ pub(crate) async fn checkpoint_original(
     project_path: String,
     id: String,
     path: String,
+    __tenancy_state: State<'_, AppState>,
 ) -> Result<Option<String>, AppError> {
+    crate::tenancy::require_project_access(
+        &crate::pool(&__tenancy_state)?,
+        &project_path,
+        "VIEWER",
+    )
+    .await?;
     blocking(move || original(&project_path, &id, &path)).await
 }
 
@@ -825,7 +855,14 @@ pub(crate) async fn checkpoint_file_diff(
     project_path: String,
     id: String,
     path: String,
+    __tenancy_state: State<'_, AppState>,
 ) -> Result<String, AppError> {
+    crate::tenancy::require_project_access(
+        &crate::pool(&__tenancy_state)?,
+        &project_path,
+        "VIEWER",
+    )
+    .await?;
     blocking(move || file_diff(&project_path, &id, &path)).await
 }
 
@@ -836,17 +873,44 @@ pub(crate) async fn checkpoint_restore(
     id: String,
     paths: Option<Vec<String>>,
     remove_new: bool,
+    __tenancy_state: State<'_, AppState>,
 ) -> Result<RestoreReport, AppError> {
+    crate::tenancy::require_project_access(
+        &crate::pool(&__tenancy_state)?,
+        &project_path,
+        "DEVELOPER",
+    )
+    .await?;
     blocking(move || restore(&project_path, &id, paths.as_deref(), remove_new)).await
 }
 
 #[tauri::command]
-pub(crate) async fn checkpoint_delete(project_path: String, id: String) -> Result<(), AppError> {
+pub(crate) async fn checkpoint_delete(
+    project_path: String,
+    id: String,
+    __tenancy_state: State<'_, AppState>,
+) -> Result<(), AppError> {
+    crate::tenancy::require_project_access(
+        &crate::pool(&__tenancy_state)?,
+        &project_path,
+        "DEVELOPER",
+    )
+    .await?;
     blocking(move || delete(&project_path, &id)).await
 }
 
 #[tauri::command]
-pub(crate) async fn checkpoint_prune(project_path: String, keep: usize) -> Result<usize, AppError> {
+pub(crate) async fn checkpoint_prune(
+    project_path: String,
+    keep: usize,
+    __tenancy_state: State<'_, AppState>,
+) -> Result<usize, AppError> {
+    crate::tenancy::require_project_access(
+        &crate::pool(&__tenancy_state)?,
+        &project_path,
+        "DEVELOPER",
+    )
+    .await?;
     blocking(move || prune(&project_path, keep)).await
 }
 
@@ -856,7 +920,14 @@ pub(crate) async fn checkpoint_overlap(
     project_path: String,
     first: String,
     second: String,
+    __tenancy_state: State<'_, AppState>,
 ) -> Result<Vec<String>, AppError> {
+    crate::tenancy::require_project_access(
+        &crate::pool(&__tenancy_state)?,
+        &project_path,
+        "VIEWER",
+    )
+    .await?;
     blocking(move || {
         Ok(overlap(
             &changes(&project_path, &first)?,
@@ -871,7 +942,14 @@ pub(crate) async fn git_merge_conflicts(
     project_path: String,
     ours: String,
     theirs: String,
+    __tenancy_state: State<'_, AppState>,
 ) -> Result<Vec<String>, AppError> {
+    crate::tenancy::require_project_access(
+        &crate::pool(&__tenancy_state)?,
+        &project_path,
+        "VIEWER",
+    )
+    .await?;
     blocking(move || merge_conflicts(&project_path, &ours, &theirs)).await
 }
 

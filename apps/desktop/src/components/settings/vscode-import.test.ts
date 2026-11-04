@@ -6,7 +6,7 @@ describe('mapVscodeSettings', () => {
   it('converte só o que a Cactos aplica e marca o que muda', () => {
     const items = mapVscodeSettings({ 'editor.fontFamily': "'JetBrains Mono', monospace", 'editor.fontSize': 14.4, 'editor.tabSize': 4, 'editor.wordWrap': 'off', 'editor.fontLigatures': true, 'editor.minimap.enabled': false }, DEFAULTS);
     expect(items.map((item) => item.id)).toEqual(['editor.fontFamily', 'editor.fontSize', 'editor.tabSize', 'editor.wordWrap', 'editor.fontLigatures', 'editor.minimap.enabled']);
-    expect(items.find((item) => item.id === 'editor.fontSize')).toMatchObject({ from: '12', to: '14', patch: { editorFontSize: 14 }, changed: true });
+    expect(items.find((item) => item.id === 'editor.fontSize')).toMatchObject({ from: '13', to: '14', patch: { editorFontSize: 14 }, changed: true });
     expect(items.find((item) => item.id === 'editor.fontLigatures')?.changed).toBe(false);
     expect(items.find((item) => item.id === 'editor.wordWrap')?.patch).toEqual({ wordWrap: false });
   });

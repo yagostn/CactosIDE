@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { PREFERENCES_STORAGE_KEY } from '../../lib/preferences-storage';
 import { STARTUP_STORAGE_KEY, defaultStartupState } from '../startup-state';
 import { useStartupStore } from '../startup-store';
 import { FirstRunFlow } from './FirstRunFlow';
@@ -12,8 +13,10 @@ const mocks = vi.hoisted(() => ({
   readGithubLogin: vi.fn(),
   detectAgentsProgressively: vi.fn(),
   loadTaskHub: vi.fn(),
+  checkAgentAuth: vi.fn(),
 }));
 vi.mock('../setup-service', async (importOriginal) => ({ ...(await importOriginal<typeof import('../setup-service')>()), ...mocks }));
+vi.mock('../../lib/runtime', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../lib/runtime')>()), checkAgentAuth: mocks.checkAgentAuth }));
 vi.mock('../../lib/app-links', () => ({ openAppLink: vi.fn(), LEGAL_LINKS: { terms: 'https://cactos.test/termos', privacy: null } }));
 
 const env = {
@@ -25,17 +28,20 @@ const env = {
   gh: null,
   agents: [
     { id: 'claude', name: 'Claude Code', path: '/usr/local/bin/claude', version: '2.1.0', detected: true, status: 'detected', compatibility: 'headless' },
+    { id: 'gemini', name: 'Gemini CLI', path: '/usr/local/bin/gemini', version: '0.65.0', detected: true, status: 'detected', compatibility: 'headless' },
     { id: 'codex', name: 'Codex', path: null, version: null, detected: false, status: 'detected', compatibility: 'headless' },
   ],
 };
 const stored = () => JSON.parse(localStorage.getItem(STARTUP_STORAGE_KEY) ?? '{}');
+const preferences = () => JSON.parse(localStorage.getItem(PREFERENCES_STORAGE_KEY) ?? '{}');
+const startAt = (step: number, choices: Partial<ReturnType<typeof defaultStartupState>['onboarding']['choices']> = {}) =>
+  useStartupStore.setState({ onboarding: { ...defaultStartupState().onboarding, step, presentedAt: '2026-10-26T09:00:00.000Z', choices: { ...defaultStartupState().onboarding.choices, ...choices } } });
+const pick = (combo: string, option: string) => {
+  fireEvent.click(screen.getByRole('combobox', { name: combo }));
+  fireEvent.mouseDown(within(screen.getByRole('listbox', { name: combo })).getByRole('option', { name: new RegExp(option) }));
+};
 
-function acceptConsent() {
-  fireEvent.click(screen.getByLabelText(/Termos de Uso/).closest('label')!.querySelector('input')!);
-  fireEvent.click(screen.getByLabelText(/Política de Privacidade/).closest('label')!.querySelector('input')!);
-}
-
-describe('FirstRunFlow (5 etapas antes do login)', () => {
+describe('FirstRunFlow (6 etapas depois do login)', () => {
   beforeEach(() => {
     localStorage.clear();
     useStartupStore.setState({ ...defaultStartupState(), reviewing: false });
@@ -43,6 +49,7 @@ describe('FirstRunFlow (5 etapas antes do login)', () => {
     mocks.scanEnvironment.mockResolvedValue(env);
     mocks.setAgentEnabled.mockResolvedValue(undefined);
     mocks.addManualAgent.mockResolvedValue(undefined);
+    mocks.checkAgentAuth.mockResolvedValue('authenticated');
     mocks.readGitSetup.mockResolvedValue({ gitInstalled: true, gitVersion: 'git version 2.50.0', userName: 'QA', userEmail: 'qa@test.invalid', ghInstalled: true, ghAuthenticated: false });
     mocks.detectAgentsProgressively.mockImplementation(async (ids: string[], onResult: (probe: unknown) => void) => {
       for (const id of ids) {
@@ -54,101 +61,182 @@ describe('FirstRunFlow (5 etapas antes do login)', () => {
     mocks.loadTaskHub.mockResolvedValue(null);
   });
 
-  it('exige o aceite para continuar, mostra n de 5 e persiste o passo atual', async () => {
+  it('boas-vindas: mostra ambiente e privacidade, exige o aceite e persiste a etapa', async () => {
     render(<FirstRunFlow onFinished={vi.fn()} />);
-    expect(screen.getByRole('progressbar', { name: 'Etapa 1 de 5' })).toBeInTheDocument();
+    expect(screen.getByRole('progressbar', { name: 'Etapa 1 de 6' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Bem-vindo ao seu novo ambiente.' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Cactos IDE' })).toHaveClass('cx-brand--md');
+    expect(await screen.findByText(/macos · aarch64/)).toBeInTheDocument();
+    expect(screen.getByText('zsh', { exact: false })).toBeInTheDocument();
+    expect(screen.getByText(/Modo local|Sem sessão ativa/)).toBeInTheDocument();
     const next = screen.getByRole('button', { name: /Continuar/ });
     expect(next).toBeDisabled();
     expect(screen.queryByRole('button', { name: 'Pular por enquanto' })).not.toBeInTheDocument();
-    await screen.findByText(/macos · aarch64/);
-    acceptConsent();
+    expect(screen.getByRole('link', { name: 'Termos de Uso' })).toHaveAttribute('href', 'https://cactos.test/termos');
+    fireEvent.click(screen.getByRole('checkbox', { name: /Li e aceito/ }));
     expect(next).toBeEnabled();
     fireEvent.click(next);
-    expect(await screen.findByRole('heading', { name: 'Seus agentes de IA' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Aparência e editor' })).toBeInTheDocument();
     expect(stored().onboarding.step).toBe(1);
     expect(stored().onboarding.choices.consentAcceptedAt).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Voltar/ }));
-    expect(await screen.findByRole('heading', { name: 'Bem-vindo à Cactos IDE' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Bem-vindo ao seu novo ambiente.' })).toBeInTheDocument();
   });
 
-  it('agentes: detectado ≠ autenticado, habilita só por escolha e permite informar caminho manual', async () => {
-    useStartupStore.setState({ onboarding: { ...defaultStartupState().onboarding, step: 1 } });
+  it('boas-vindas não fica "Detectando…" para sempre: erro com nova tentativa', async () => {
+    mocks.scanEnvironment.mockRejectedValueOnce(new Error('sem resposta'));
     render(<FirstRunFlow onFinished={vi.fn()} />);
-    const claude = await screen.findByRole('switch', { name: 'Habilitar Claude Code' });
-    expect(screen.getAllByText('Autenticação não verificada')).toHaveLength(1);
-    expect(screen.getByRole('switch', { name: 'Habilitar Codex CLI' })).toBeDisabled();
-    expect(screen.getAllByText('Não instalado').length).toBeGreaterThan(0);
-    fireEvent.click(claude);
+    expect(await screen.findByRole('alert')).toHaveTextContent('sem resposta');
+    fireEvent.click(screen.getByRole('button', { name: 'Tentar novamente' }));
+    expect(await screen.findByText(/macos · aarch64/)).toBeInTheDocument();
+  });
+
+  it('aparência e editor: galeria de temas, seletor, passo numérico e opções chegam às preferências reais', async () => {
+    startAt(1);
+    render(<FirstRunFlow onFinished={vi.fn()} />);
+    expect(screen.queryByText(/VS Code/i, { selector: 'h1, h2, button, label' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Detectar configuração/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('radio', { name: 'Tema de código Dracula' }));
+    expect(preferences().editorTheme).toBe('dracula');
+    pick('Fonte do editor', 'Menlo');
+    expect(preferences().editorFont).toBe('Menlo');
+    const before = preferences().editorFontSize ?? 13;
+    fireEvent.click(screen.getByRole('button', { name: 'Aumentar tamanho da fonte do editor' }));
+    expect(preferences().editorFontSize).toBe(before + 1);
+    fireEvent.click(screen.getByRole('radio', { name: '4' }));
+    expect(preferences().tabSize).toBe(4);
+    fireEvent.click(screen.getByRole('switch', { name: /Minimapa/ }));
+    expect(preferences().minimap).toBe(false);
+    expect(screen.getByRole('radio', { name: 'Tema de código Dracula' })).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('seletor com teclado: setas escolhem e Esc fecha sem alterar', async () => {
+    startAt(1);
+    render(<FirstRunFlow onFinished={vi.fn()} />);
+    const combo = screen.getByRole('combobox', { name: 'Fonte do editor' });
+    fireEvent.keyDown(combo, { key: 'ArrowDown' });
+    expect(screen.getByRole('listbox', { name: 'Fonte do editor' })).toBeInTheDocument();
+    fireEvent.keyDown(combo, { key: 'Escape' });
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    fireEvent.keyDown(combo, { key: 'ArrowDown' });
+    fireEvent.keyDown(combo, { key: 'ArrowDown' });
+    fireEvent.keyDown(combo, { key: 'Enter' });
+    expect(preferences().editorFont).toBe('SF Mono');
+  });
+
+  it('terminal: galeria em grade, prévia que acompanha o tema, shell detectado e controles reais', async () => {
+    startAt(2);
+    render(<FirstRunFlow onFinished={vi.fn()} />);
+    const gallery = screen.getByRole('radiogroup', { name: 'Tema do terminal' });
+    expect(within(gallery).getAllByRole('radio')).toHaveLength(11);
+    fireEvent.click(screen.getByRole('radio', { name: 'Tema do terminal Dracula' }));
+    expect(preferences().terminalTheme).toBe('dracula');
+    const preview = screen.getByRole('img', { name: /Prévia do terminal/ });
+    expect(preview).toHaveTextContent('~/projects/cactos $ git status');
+    expect(preview).toHaveTextContent('nothing to commit, working tree clean');
+    expect(preview).toHaveStyle({ background: 'rgb(40, 42, 54)' });
+    expect(await screen.findByText('Shell detectado: zsh')).toBeInTheDocument();
+    expect(screen.queryByText(/o backend usa o shell do sistema/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Aumentar tamanho da fonte do terminal' }));
+    expect(preferences().terminalFontSize).toBe(13);
+    fireEvent.click(screen.getByRole('switch', { name: 'Cursor piscante' }));
+    expect(preferences().terminalCursorBlink).toBe(false);
+    pick('Fonte do terminal', 'JetBrains Mono');
+    expect(preferences().terminalFont).toBe('JetBrains Mono');
+  });
+
+  it('agentes: instalado ≠ autenticado ≠ pronto; verificação real, habilitar só por escolha e caminho manual', async () => {
+    startAt(3);
+    render(<FirstRunFlow onFinished={vi.fn()} />);
+    expect(screen.getByRole('heading', { name: 'Conecte seus agentes de IA' })).toBeInTheDocument();
+    const claude = within((await screen.findByText('Claude Code')).closest('li')!);
+    expect(claude.getByText('Instalado')).toBeInTheDocument();
+    expect(claude.queryByText('Pronto para usar')).not.toBeInTheDocument();
+    const gemini = within(screen.getByText('Gemini CLI').closest('li')!);
+    expect(gemini.getByText('Instalado · login não verificável')).toBeInTheDocument();
+    expect(gemini.queryByRole('button', { name: /Verificar login/ })).not.toBeInTheDocument();
+    expect(within(screen.getByText('Codex CLI').closest('li')!).getByText('Não instalado')).toBeInTheDocument();
+    expect(mocks.checkAgentAuth).not.toHaveBeenCalled();
+    fireEvent.click(claude.getByRole('button', { name: 'Verificar login' }));
+    await waitFor(() => expect(claude.getByText('Pronto para usar')).toBeInTheDocument());
+    expect(mocks.checkAgentAuth).toHaveBeenCalledWith('claude');
+    expect(mocks.setAgentEnabled).not.toHaveBeenCalled(); // nada é ativado sozinho
+    fireEvent.click(claude.getByRole('switch', { name: 'Habilitar Claude Code' }));
     await waitFor(() => expect(mocks.setAgentEnabled).toHaveBeenCalledWith('local', 'claude', true));
-    expect(claude).toHaveAttribute('aria-checked', 'true');
-    expect(mocks.detectAgentsProgressively).toHaveBeenCalledTimes(1);
     fireEvent.click(within(screen.getByText('Codex CLI').closest('li')!).getByRole('button', { name: 'Informar caminho' }));
     fireEvent.change(screen.getByLabelText('Caminho do executável de Codex CLI'), { target: { value: '/opt/codex' } });
     fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
     await waitFor(() => expect(mocks.addManualAgent).toHaveBeenCalledWith('local', 'codex', '/opt/codex'));
+  });
+
+  it('agentes: login não confirmado vira "Autenticação necessária" e erro de detecção é recuperável', async () => {
+    mocks.checkAgentAuth.mockResolvedValue('not-confirmed');
+    startAt(3);
+    render(<FirstRunFlow onFinished={vi.fn()} />);
+    const claude = within((await screen.findByText('Claude Code')).closest('li')!);
+    fireEvent.click(claude.getByRole('button', { name: 'Verificar login' }));
+    await waitFor(() => expect(claude.getByText('Autenticação necessária')).toBeInTheDocument());
+    expect(within(screen.getByText('Cursor Agent CLI').closest('li')!).getByText('Erro de detecção')).toBeInTheDocument();
+    mocks.detectAgentsProgressively.mockRejectedValueOnce(new Error('sem permissão'));
+    fireEvent.click(screen.getByRole('button', { name: 'Detectar novamente' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('sem permissão');
+  });
+
+  it('conexões: GitHub real (sem sessão explica o login), gh só lê a conta após o clique e integrações são opcionais', async () => {
+    mocks.readGitSetup.mockResolvedValue({ gitInstalled: true, gitVersion: 'git version 2.50.0', userName: null, userEmail: null, ghInstalled: true, ghAuthenticated: true });
+    mocks.readGithubLogin.mockResolvedValue('qa-user');
+    startAt(4);
+    render(<FirstRunFlow onFinished={vi.fn()} />);
+    expect(screen.getByRole('heading', { name: 'Conecte suas ferramentas' })).toBeInTheDocument();
+    expect(await screen.findByText('git version 2.50.0')).toBeInTheDocument();
+    expect(screen.getByText(/Entre na conta Cactos para autorizar o GitHub/)).toBeInTheDocument();
+    expect(mocks.readGithubLogin).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole('button', { name: /Usar a sessão do GitHub CLI/ }));
+    expect(await screen.findByText('qa-user')).toBeInTheDocument();
+    expect(stored().onboarding.choices.githubIntent).toBe('existing');
+    const list = screen.getByRole('list', { name: 'Integrações do Task Hub' });
+    expect(within(list).getAllByText('Requer login')).toHaveLength(4);
+    expect(within(list).queryByRole('button', { name: /^Conectar$/ })).not.toBeInTheDocument(); // sem botões fictícios
+    fireEvent.click(within(within(list).getByText('Trello').closest('li')!).getByRole('radio', { name: 'Configurar depois' }));
+    expect(stored().onboarding.choices.integrations).toMatchObject({ trello: 'wanted' });
     expect(screen.getByRole('button', { name: 'Pular por enquanto' })).toBeInTheDocument();
   });
 
-  it('mostra erro recuperável quando a detecção falha', async () => {
-    mocks.detectAgentsProgressively.mockRejectedValueOnce(new Error('sem permissão'));
-    useStartupStore.setState({ onboarding: { ...defaultStartupState().onboarding, step: 1 } });
+  it('pular por enquanto avança, registra a etapa adiada e não ativa nem conecta nada', async () => {
+    startAt(3);
     render(<FirstRunFlow onFinished={vi.fn()} />);
-    expect(await screen.findByRole('alert')).toHaveTextContent('sem permissão');
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Detectar novamente' })).toBeEnabled());
-    fireEvent.click(screen.getByRole('button', { name: 'Detectar novamente' }));
-    expect(await screen.findByRole('switch', { name: 'Habilitar Claude Code' })).toBeInTheDocument();
+    await screen.findByText('Claude Code');
+    fireEvent.click(screen.getByRole('button', { name: 'Pular por enquanto' }));
+    expect(await screen.findByRole('heading', { name: 'Conecte suas ferramentas' })).toBeInTheDocument();
+    expect(stored().onboarding).toMatchObject({ step: 4, choices: { deferred: ['agents'], githubIntent: null, integrations: {} } });
+    expect(mocks.setAgentEnabled).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /Continuar/ }));
+    expect(await screen.findByRole('heading', { name: 'Seu ambiente está pronto.' })).toBeInTheDocument();
+    expect(screen.getByText(/Etapas adiadas: Agentes de IA/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Pular por enquanto' })).not.toBeInTheDocument();
   });
 
-  it('Git/GitHub: "usar existente" só com gh autenticado e o login só é lido após a escolha', async () => {
-    useStartupStore.setState({ onboarding: { ...defaultStartupState().onboarding, step: 2 } });
+  it('retoma o onboarding interrompido na etapa salva, sem refazer as anteriores', async () => {
+    startAt(2, { consentAcceptedAt: '2026-10-26T10:00:00.000Z' });
     render(<FirstRunFlow onFinished={vi.fn()} />);
-    expect(await screen.findByText('git version 2.50.0')).toBeInTheDocument();
-    const existing = screen.getByRole('radio', { name: /Usar configuração existente/ });
-    expect(existing).toBeDisabled();
-    expect(mocks.readGithubLogin).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('radio', { name: /Conectar GitHub/ }));
-    expect(stored().onboarding.choices).toMatchObject({ githubIntent: 'connect', integrations: { github: 'wanted' } });
-    expect(mocks.readGithubLogin).not.toHaveBeenCalled();
+    expect(screen.getByRole('progressbar', { name: 'Etapa 3 de 6' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Terminal' })).toBeInTheDocument();
   });
 
-  it('GitHub com sessão do gh: lê a conta somente depois do clique', async () => {
-    mocks.readGitSetup.mockResolvedValue({ gitInstalled: true, gitVersion: 'git version 2.50.0', userName: null, userEmail: null, ghInstalled: true, ghAuthenticated: true });
-    mocks.readGithubLogin.mockResolvedValue('qa-user');
-    useStartupStore.setState({ onboarding: { ...defaultStartupState().onboarding, step: 2 } });
-    render(<FirstRunFlow onFinished={vi.fn()} />);
-    await screen.findByText('git version 2.50.0');
-    await waitFor(() => expect(screen.getByRole('radio', { name: /Usar configuração existente/ })).toBeEnabled());
-    expect(mocks.readGithubLogin).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('radio', { name: /Usar configuração existente/ }));
-    expect(await screen.findByText('qa-user')).toBeInTheDocument();
-    expect(stored().onboarding.choices.githubIntent).toBe('existing');
-  });
-
-  it('integrações sem sessão: "Precisa de autorização", intenção salva e nenhuma pergunta de host', async () => {
-    useStartupStore.setState({ onboarding: { ...defaultStartupState().onboarding, step: 3 } });
-    render(<FirstRunFlow onFinished={vi.fn()} />);
-    const list = await screen.findByRole('list', { name: 'Integrações do Task Hub' });
-    expect(within(list).getAllByText('Precisa de autorização')).toHaveLength(5);
-    expect(mocks.loadTaskHub).not.toHaveBeenCalled();
-    const trello = within(within(list).getByText('Trello').closest('li')!);
-    fireEvent.click(trello.getByRole('button', { name: 'Conectar depois do login' }));
-    expect(stored().onboarding.choices.integrations).toEqual({ trello: 'wanted' });
-    expect(screen.queryByText('Host padrão')).not.toBeInTheDocument();
-    expect(screen.queryByRole('radiogroup', { name: 'Host padrão' })).not.toBeInTheDocument();
-    expect(stored().onboarding.choices).not.toHaveProperty('host');
-  });
-
-  it('revisão: lista pendências sem bloquear, permite editar e conclui de forma idempotente', async () => {
+  it('resumo: seções reais, editar volta à etapa e concluir é idempotente', async () => {
     const onFinished = vi.fn();
-    useStartupStore.setState({ onboarding: { step: 4, presentedAt: '2026-10-26T09:00:00.000Z', completedAt: null, choices: { ...defaultStartupState().onboarding.choices, consentAcceptedAt: '2026-10-26T10:00:00.000Z', githubIntent: 'connect', integrations: { trello: 'wanted', github: 'wanted' } } } });
+    startAt(5, { consentAcceptedAt: '2026-10-26T10:00:00.000Z', integrations: { trello: 'wanted' } });
     render(<FirstRunFlow onFinished={onFinished} />);
-    expect(await screen.findByText('Nenhum agente habilitado ainda.')).toBeInTheDocument();
-    expect(screen.getByText('GitHub será autorizado após o login.')).toBeInTheDocument();
-    expect(screen.getByText('Trello será autorizado após o login.')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Editar Agentes habilitados' }));
-    expect(await screen.findByRole('heading', { name: 'Seus agentes de IA' })).toBeInTheDocument();
-    useStartupStore.getState().setOnboardingStep(4);
-    fireEvent.click(await screen.findByRole('button', { name: /Concluir e continuar/ }));
+    expect(screen.getByRole('heading', { name: 'Seu ambiente está pronto.' })).toBeInTheDocument();
+    for (const section of ['Aparência', 'Terminal', 'Agentes', 'Conexões']) expect(screen.getByRole('region', { name: section })).toBeInTheDocument();
+    expect(await screen.findByText('Shell detectado: zsh')).toBeInTheDocument();
+    expect(screen.getAllByText('Claude Code, Gemini CLI').length).toBeGreaterThan(0);
+    expect(screen.getByText('Trello')).toBeInTheDocument();
+    expect(screen.queryByText(/Verificando…$/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Editar Agentes' }));
+    expect(await screen.findByRole('heading', { name: 'Conecte seus agentes de IA' })).toBeInTheDocument();
+    useStartupStore.getState().setOnboardingStep(5);
+    fireEvent.click(await screen.findByRole('button', { name: /Entrar no Cactos IDE/ }));
     expect(onFinished).toHaveBeenCalledTimes(1);
     const first = stored().onboarding.completedAt;
     expect(first).toBeTruthy();
@@ -156,10 +244,10 @@ describe('FirstRunFlow (5 etapas antes do login)', () => {
     expect(stored().onboarding.completedAt).toBe(first);
   });
 
-  it('não conclui sem consentimento mesmo na revisão', async () => {
-    useStartupStore.setState({ onboarding: { ...defaultStartupState().onboarding, step: 4 } });
+  it('não conclui sem o consentimento dos documentos publicados', async () => {
+    startAt(5);
     render(<FirstRunFlow onFinished={vi.fn()} />);
-    expect(await screen.findByRole('button', { name: /Concluir e continuar/ })).toBeDisabled();
+    expect(await screen.findByRole('button', { name: /Entrar no Cactos IDE/ })).toBeDisabled();
     expect(useStartupStore.getState().completeOnboarding()).toBe(false);
   });
 });

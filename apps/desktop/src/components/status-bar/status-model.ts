@@ -12,6 +12,15 @@ export type QuotaWindow = {
   resetsAt: string | null;
 };
 
+/** Tokens lidos de um evento oficial. `sessao-local` não é a cota da conta. */
+export type UsageMeters = {
+  inputTokens: number | null;
+  outputTokens: number | null;
+  cachedInputTokens: number | null;
+  totalTokens: number | null;
+  scope: string;
+};
+
 /** Dados de uso/limite informados por uma fonte real. Nenhuma é inferida pela Cactos. */
 export type AgentQuota = {
   windows: QuotaWindow[];
@@ -19,6 +28,7 @@ export type AgentQuota = {
   source: string;
   /** Quando a CLI registrou o dado (ISO 8601). */
   fetchedAt: string;
+  meters?: UsageMeters | null;
 };
 
 export type AgentStatus = {
@@ -92,16 +102,33 @@ export function formatReset(resetsAt: string, now = Date.now()): string | null {
   return hours % 24 ? `${days}d ${hours % 24}h` : `${days}d`;
 }
 
-type RawUsage = { agentId: string; windows: Array<{ label: string; usedPercent: number; resetsAt: number | null }>; source: string; observedAt: number | null };
+type RawMeters = { inputTokens?: number | null; outputTokens?: number | null; cachedInputTokens?: number | null; totalTokens?: number | null; scope?: string };
+type RawUsage = { agentId: string; windows: Array<{ label: string; usedPercent: number; resetsAt: number | null }>; source: string; observedAt: number | null; meters?: RawMeters | null };
+
+function finiteOrNull(value: number | null | undefined): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
 
 /** Uso real por agente. Hoje só o Codex tem fonte (sessões locais); os demais devolvem null. */
 export async function fetchAgentQuota(adapter: AgentAdapterInfo, fetchUsage: (agentId: string) => Promise<RawUsage | null> = defaultFetchUsage): Promise<AgentQuota | null> {
   const raw = await fetchUsage(adapter.id);
   if (!raw || raw.windows.length === 0) return null;
+  const meters = raw.meters;
+  const normalized = meters
+    ? {
+        inputTokens: finiteOrNull(meters.inputTokens),
+        outputTokens: finiteOrNull(meters.outputTokens),
+        cachedInputTokens: finiteOrNull(meters.cachedInputTokens),
+        totalTokens: finiteOrNull(meters.totalTokens),
+        scope: meters.scope === 'sessao-local' ? 'sessao-local' : 'desconhecido',
+      }
+    : null;
+  const hasMeter = normalized && (normalized.inputTokens !== null || normalized.outputTokens !== null || normalized.cachedInputTokens !== null || normalized.totalTokens !== null);
   return {
     windows: raw.windows.map((window) => ({ label: window.label, usedPercent: window.usedPercent, resetsAt: window.resetsAt ? new Date(window.resetsAt * 1000).toISOString() : null })),
     source: raw.source,
     fetchedAt: raw.observedAt ? new Date(raw.observedAt * 1000).toISOString() : '',
+    meters: hasMeter ? normalized : null,
   };
 }
 

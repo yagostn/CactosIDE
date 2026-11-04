@@ -17,7 +17,7 @@ const ambientEnv = Object.fromEntries(
 const baseEnv = {
   ...ambientEnv,
   CACTOS_UPDATER_PUBLIC_KEY: 'public-key-for-test',
-  CACTOS_UPDATER_ENDPOINT: 'https://updates.example.test/api/updates/stable',
+  CACTOS_UPDATER_ENDPOINT: 'https://updates.example.test/api/updates/alpha',
   TAURI_SIGNING_PRIVATE_KEY: 'private-key-for-test-only',
   TAURI_SIGNING_PRIVATE_KEY_PASSWORD: 'test-password-only',
 };
@@ -84,9 +84,11 @@ test('falha fechado para thumbprint inválido ou timestamp HTTP', () => {
 });
 
 test('rejeita endpoint de canal divergente da versão instalada', () => {
-  const result = runConfig({ CACTOS_UPDATER_ENDPOINT: 'https://updates.example.test/api/updates/alpha' });
+  const result = runConfig({
+    CACTOS_UPDATER_ENDPOINT: 'https://updates.example.test/api/updates/stable',
+  });
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /api\/updates\/stable/);
+  assert.match(result.stderr, /api\/updates\/alpha/);
 });
 
 test('assina o macOS ad-hoc por padrão, sem exigir certificado Apple', () => {

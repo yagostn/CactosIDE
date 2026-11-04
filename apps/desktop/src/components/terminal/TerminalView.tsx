@@ -10,12 +10,12 @@ import { isMac } from '../../lib/platform';
 import { openAppLink } from '../../lib/app-links';
 import { createLinkProvider } from './terminal-links';
 import { MIN_TERMINAL_CONTRAST, readTerminalPreferences, resolveTerminalTheme } from '../../lib/terminal-theme';
-import { terminalStatusTone } from '../../lib/terminal-status';
-import { TerminalToolbar } from './TerminalToolbar';
-import { TerminalMediaControls } from './TerminalMediaControls';
 import { useTerminalMedia } from './use-terminal-media';
 import { desktopOs } from '../../lib/platform';
-import { X } from 'lucide-react';
+import { Camera, Eraser, ImagePlus, Mic, RotateCcw, Square, X } from 'lucide-react';
+import { ContextMenu } from '../shared/ContextMenu';
+import { MenuItem, MenuSeparator } from '../shared/Menu';
+import { detectCliAgent, detectCliAttention } from './cli-agent-detection';
 
 export type TerminalViewProps = {
   project: Project | null;
@@ -29,6 +29,8 @@ export type TerminalViewProps = {
   banner?: React.ReactNode;
   onSessionId?: (sessionId: string | null) => void;
   onShell?: (shell: string) => void;
+  onAgentDetected?: (agentId: string) => void;
+  onAttentionChange?: (attention: boolean) => void;
   /** Entrega (e retira ao desmontar) um identificador para ler o texto da saída, ex.: "Copiar saída". */
   onTerminal?: (handle: TerminalHandle | null) => void;
   /** Texto digitado no shell só quando ESTE componente cria um PTY novo (ex.: linha que inicia um agente CLI). */
@@ -47,19 +49,21 @@ function safeFit(fit: FitAddon) {
 type TerminalOutput = { sessionId: string; data: string };
 type TerminalExit = { sessionId: string; code: number | null };
 
-export function TerminalView({ project, workspaceId = null, sshConnectionId = null, preferredSessionId = null, reuseRunning = true, variant = 'panel', onSessionId, onShell, onTerminal, initialInput = null, onInitialInputSent, banner }: TerminalViewProps) {
+export function TerminalView({ project, workspaceId = null, sshConnectionId = null, preferredSessionId = null, reuseRunning = true, variant = 'panel', onSessionId, onShell, onAgentDetected, onAttentionChange, onTerminal, initialInput = null, onInitialInputSent, banner }: TerminalViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<Terminal | null>(null);
   const sessionRef = useRef<string | null>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [status, setStatus] = useState('Aguardando projeto');
-  const [shell, setShell] = useState('');
-  const [records, setRecords] = useState<TerminalRecord[]>([]);
+  const [, setShell] = useState('');
+  const [, setRecords] = useState<TerminalRecord[]>([]);
   const [reconnectAttempt, setReconnectAttempt] = useState(0);
   const [background, setBackground] = useState(() => resolveTerminalTheme(readTerminalPreferences()).background ?? '#0a0b0d');
   const onSessionIdRef = useRef(onSessionId);
   const onShellRef = useRef(onShell);
+  const onAgentDetectedRef = useRef(onAgentDetected);
+  const onAttentionChangeRef = useRef(onAttentionChange);
   const onTerminalRef = useRef(onTerminal);
   const initialInputRef = useRef(initialInput);
   const onInitialInputSentRef = useRef(onInitialInputSent);
@@ -74,7 +78,7 @@ export function TerminalView({ project, workspaceId = null, sshConnectionId = nu
   const mediaRef = useRef(media);
   mediaRef.current = media;
 
-  useEffect(() => { onSessionIdRef.current = onSessionId; onShellRef.current = onShell; onTerminalRef.current = onTerminal; }, [onSessionId, onShell, onTerminal]);
+  useEffect(() => { onSessionIdRef.current = onSessionId; onShellRef.current = onShell; onAgentDetectedRef.current = onAgentDetected; onAttentionChangeRef.current = onAttentionChange; onTerminalRef.current = onTerminal; }, [onSessionId, onShell, onAgentDetected, onAttentionChange, onTerminal]);
 
   useEffect(() => {
     const terminalProjectPath = sshConnectionId ? `ssh://${sshConnectionId}` : projectPath;
@@ -97,7 +101,10 @@ export function TerminalView({ project, workspaceId = null, sshConnectionId = nu
       cursorBlink: preferences.cursorBlink,
       fontSize: preferences.fontSize,
       lineHeight: preferences.lineHeight,
+      letterSpacing: 0,
+      fontWeight: '400',
       fontFamily: preferences.fontFamily,
+      customGlyphs: true,
       minimumContrastRatio: MIN_TERMINAL_CONTRAST,
       scrollback: preferences.scrollback,
       theme: resolveTerminalTheme(preferences),
@@ -107,15 +114,39 @@ export function TerminalView({ project, workspaceId = null, sshConnectionId = nu
     terminal.open(containerRef.current);
     // URLs clicáveis (http/https) abrem no navegador padrão do sistema.
     terminal.registerLinkProvider(createLinkProvider(terminal, (url) => void openAppLink(url).catch(() => undefined)));
+    terminalRef.current = terminal;
     safeFit(fit);
     // Carrega já a fonte de ícones (Powerline/Nerd Font) para o prompt não aparecer com quadrados no 1º desenho.
-    void document.fonts?.load(`${preferences.fontSize}px "Symbols Nerd Font Mono"`, '\ue0b0\uf418').then(() => { if (terminalRef.current === terminal) { safeFit(fit); terminal.refresh(0, terminal.rows - 1); } }).catch(() => undefined);
-    terminalRef.current = terminal;
+    void document.fonts?.load(`${preferences.fontSize}px "Symbols Nerd Font Mono"`, '\ue0b0\uf418').then(() => {
+      if (terminalRef.current !== terminal) return;
+      // xterm may have populated its canvas atlas with tofu before the async
+      // WebView font finished loading. Changing the family forces a fresh atlas.
+      terminal.options.fontFamily = 'monospace';
+      requestAnimationFrame(() => {
+        if (terminalRef.current !== terminal) return;
+        terminal.options.fontFamily = preferences.fontFamily;
+        safeFit(fit);
+        terminal.refresh(0, terminal.rows - 1);
+      });
+    }).catch(() => undefined);
     onTerminalRef.current?.({ readOutput: () => bufferToText(terminal.buffer.active.length, (index) => terminal.buffer.active.getLine(index)) });
     setStatus('Iniciando shell…');
     let disposed = false;
     let unlistenOutput: (() => void) | undefined;
     let unlistenExit: (() => void) | undefined;
+    let detectedAgent = false;
+    const inspectAgentBanner = () => {
+      if (variant !== 'tab') return;
+      const lineCount = Math.min(terminal.buffer.active.length, 35);
+      const firstLine = terminal.buffer.active.length - lineCount;
+      const lines = Array.from({ length: lineCount }, (_, index) => terminal.buffer.active.getLine(firstLine + index)?.translateToString().trim() ?? '');
+      const screen = lines.join('\n');
+      if (!detectedAgent) {
+        const agentId = detectCliAgent(screen);
+        if (agentId) { detectedAgent = true; onAgentDetectedRef.current?.(agentId); }
+      }
+      onAttentionChangeRef.current?.(detectCliAttention(screen));
+    };
 
     // Copiar/colar no padrão de cada SO: ⌘C/⌘V no macOS, Ctrl+Shift+C/V nos demais.
     // Ctrl+C sem Shift continua enviando SIGINT ao processo.
@@ -165,7 +196,7 @@ export function TerminalView({ project, workspaceId = null, sshConnectionId = nu
         setShell(session.shell);
         onShellRef.current?.(session.shell);
         if (variant === 'panel') void listTerminals(terminalProjectPath, workspaceId).then(setRecords).catch(() => undefined);
-        unlistenOutput = await listen<TerminalOutput>('terminal-output', (event) => { if (event.payload.sessionId === session.id) terminal.write(event.payload.data); });
+        unlistenOutput = await listen<TerminalOutput>('terminal-output', (event) => { if (event.payload.sessionId === session.id) terminal.write(event.payload.data, inspectAgentBanner); });
         unlistenExit = await listen<TerminalExit>('terminal-exit', (event) => {
           if (event.payload.sessionId !== session.id) return;
           const { code } = event.payload;
@@ -173,11 +204,12 @@ export function TerminalView({ project, workspaceId = null, sshConnectionId = nu
           sessionRef.current = null;
           setSessionId(null);
           onSessionIdRef.current?.(null);
+          onAttentionChangeRef.current?.(false);
           if (variant === 'panel') void listTerminals(terminalProjectPath, workspaceId).then(setRecords).catch(() => undefined);
         });
         if (disposed) { unlistenOutput(); unlistenExit(); return; }
         const replay = await takeTerminalBuffer(session.id);
-        if (replay) terminal.write(replay);
+        if (replay) terminal.write(replay, inspectAgentBanner);
         terminal.onData((data) => { void writeTerminal(session.id, data); });
         terminal.onResize(({ rows, cols }) => { void resizeTerminal(session.id, rows, cols); });
         await resizeTerminal(session.id, terminal.rows, terminal.cols);
@@ -192,6 +224,8 @@ export function TerminalView({ project, workspaceId = null, sshConnectionId = nu
       } catch (caught: unknown) {
         setError(caught instanceof Error ? caught.message : typeof caught === 'string' ? caught : 'Não foi possível abrir o terminal.');
         setStatus('Erro');
+        onSessionIdRef.current?.(null);
+        onAttentionChangeRef.current?.(true);
       }
     };
     void start();
@@ -237,31 +271,41 @@ export function TerminalView({ project, workspaceId = null, sshConnectionId = nu
   }, [projectPath, sshConnectionId, workspaceId, reconnectAttempt, reuseRunning, hasTarget, variant]);
 
   const ended = !sessionId && (status.startsWith('Encerrado') || status === 'Erro');
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const reconnect = () => { setError(''); setStatus('Reconectando…'); setReconnectAttempt((attempt) => attempt + 1); };
   const terminate = () => {
     const activeSessionId = sessionRef.current;
     if (!activeSessionId) return;
     void terminateTerminal(activeSessionId).then(() => { setStatus('Encerrando…'); setSessionId(null); onSessionIdRef.current?.(null); });
   };
+  const canRestart = ended && (variant === 'tab' || remoteTerminal);
 
   return (
-    <section className={`terminal-panel cx-terminal cx-terminal--${variant}`} style={{ ['--terminal-bg' as string]: background }}>
-      <TerminalToolbar
-        variant={variant}
-        status={status}
-        tone={terminalStatusTone(status, Boolean(sessionId), Boolean(error))}
-        shell={shell}
-        cwd={projectPath ?? undefined}
-        error={error}
-        live={Boolean(sessionId)}
-        canRestart={ended && (variant === 'tab' || remoteTerminal)}
-        records={records}
-        onRestart={reconnect}
-        onTerminate={terminate}
-        onClear={() => terminalRef.current?.clear()}
-        actions={isTauriRuntime ? <TerminalMediaControls media={media} /> : null}
-      />
+    <section
+      className={`terminal-panel cx-terminal cx-terminal--${variant}`}
+      style={{ ['--terminal-bg' as string]: background }}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        setMenu({ x: event.clientX, y: event.clientY });
+      }}
+    >
       {banner}
+      {(error || status === 'Erro') && (
+        <div className="cx-terminal-banner" role="alert">
+          <span>{error || status}</span>
+          {canRestart && (
+            <button className="cx-button cx-button--sm ml-auto" type="button" onClick={reconnect}>
+              <RotateCcw size={12} aria-hidden /> Reiniciar
+            </button>
+          )}
+        </div>
+      )}
+      {media.voice.state === 'recording' && (
+        <div className="cx-terminal-banner" role="status">
+          <span className="flex items-center gap-2"><Mic size={14} className="text-ok animate-pulse" /> Gravando áudio… Pressione o atalho novamente ou clique para parar.</span>
+          <button type="button" aria-label="Parar gravação" onClick={media.voice.toggle}><X size={12} aria-hidden /></button>
+        </div>
+      )}
       {media.message && (
         <div className="cx-terminal-banner" role={media.message.kind === 'error' ? 'alert' : 'status'}>
           <span>{media.message.text}</span>
@@ -269,6 +313,51 @@ export function TerminalView({ project, workspaceId = null, sshConnectionId = nu
         </div>
       )}
       <div className="terminal-frame cx-terminal-frame" ref={containerRef} />
+      {menu && (
+        <ContextMenu x={menu.x} y={menu.y} label="Ações do terminal" onClose={() => setMenu(null)}>
+          {(close) => {
+            const act = (fn: () => void) => () => { close(); fn(); };
+            return (
+              <>
+                {isTauriRuntime && Boolean(sessionId) && (
+                  <>
+                    <MenuItem
+                      icon={<Mic size={14} />}
+                      onSelect={act(() => {
+                        media.voice.toggle();
+                      })}
+                    >
+                      {media.voice.state === 'recording' ? 'Parar gravação de voz' : 'Gravar áudio (Voz)'}
+                    </MenuItem>
+                    <MenuItem icon={<ImagePlus size={14} />} onSelect={act(media.pick)}>
+                      Anexar imagem…
+                    </MenuItem>
+                    <MenuItem icon={<Camera size={14} />} onSelect={act(media.capture)}>
+                      Captura de tela…
+                    </MenuItem>
+                    <MenuSeparator />
+                  </>
+                )}
+                {Boolean(sessionId) && (
+                  <MenuItem icon={<Eraser size={14} />} onSelect={act(() => terminalRef.current?.clear())}>
+                    Limpar tela
+                  </MenuItem>
+                )}
+                {canRestart && (
+                  <MenuItem icon={<RotateCcw size={14} />} onSelect={act(reconnect)}>
+                    Reiniciar terminal
+                  </MenuItem>
+                )}
+                {Boolean(sessionId) && (
+                  <MenuItem icon={<Square size={14} />} onSelect={act(terminate)}>
+                    Encerrar sessão
+                  </MenuItem>
+                )}
+              </>
+            );
+          }}
+        </ContextMenu>
+      )}
     </section>
   );
 }

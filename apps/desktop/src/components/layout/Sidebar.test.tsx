@@ -38,6 +38,8 @@ async function renderSidebar(overrides: Partial<ComponentProps<typeof Sidebar>> 
     onOpenWorktreeTerminal: vi.fn(),
     onOpenWorktreeAsProject: vi.fn(),
     onOpenAgents: vi.fn(),
+    onOpenAgentSession: vi.fn(),
+    onOpenCliAgentTab: vi.fn(),
     onOpenSettings: vi.fn(),
     onRestart: vi.fn(),
     ...overrides,
@@ -71,6 +73,16 @@ describe('Sidebar', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
     expect(props.onOpenKind).toHaveBeenCalledWith('chat');
     expect(props.onNewInstance).not.toHaveBeenCalled();
+  });
+
+  it('mostra o seletor de espaço depois da navegação e antes dos projetos', async () => {
+    await renderSidebar();
+    const nav = screen.getByRole('navigation', { name: 'Navegação principal' });
+    const switcher = screen.getByRole('button', { name: /Pessoal/ });
+    expect(nav.nextElementSibling).toContainElement(switcher);
+    expect(nav.nextElementSibling).toHaveTextContent('Espaço atual');
+    expect(nav.nextElementSibling?.nextElementSibling).toBeNull();
+    expect(screen.getByRole('region', { name: 'Projetos' })).toBeInTheDocument();
   });
 
   it('o botão + de Canvas, Terminal e Chat cria instâncias novas', async () => {

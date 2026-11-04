@@ -27,6 +27,17 @@ describe('WorkspaceTabBar', () => {
     expect(screen.getByLabelText('Sessão em execução')).toBeInTheDocument();
   });
 
+  it('renderiza toda ferramenta (inclusive o log de execução) sem derrubar a barra', () => {
+    const tools = ['tasks', 'agents', 'workflows', 'debug', 'browser', 'notes', 'logs', 'exec'] as const;
+    const toolTabs: WorkspaceTab[] = tools.map((tool) => ({ id: `tool-${tool}`, kind: 'tool', tool, projectId: 'p', workspaceId: null, title: `Ferramenta ${tool}` }));
+    render(
+      <TooltipProvider>
+        <WorkspaceTabBar tabs={toolTabs} activeTabId="tool-exec" canCreate onSelect={vi.fn()} onClose={vi.fn()} onReorder={vi.fn()} onCreate={vi.fn()} />
+      </TooltipProvider>,
+    );
+    expect(screen.getAllByRole('tab')).toHaveLength(tools.length);
+  });
+
   it('seleciona, fecha e cria abas', () => {
     const handlers = setup();
     fireEvent.click(screen.getByRole('tab', { name: /app.tsx/ }));

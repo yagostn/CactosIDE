@@ -53,7 +53,7 @@ export type MemoryKind = 'objective' | 'decision' | 'convention' | 'architecture
 export type MemoryEntry = { id: string; key: string; kind: MemoryKind; title: string; content: string; tags: string[]; taskId: string | null; author: string; version: number; pinned: boolean; createdAt: string };
 export type TeamMember = { agentId: string; role: string };
 export type Team = { id: string; name: string; description: string; members: TeamMember[] };
-export type OrchSettings = { maxConcurrent: number; maxPerAgent: number; autoDispatch: boolean; autoAssign: boolean };
+export type OrchSettings = { maxConcurrent: number; maxPerAgent: number; autoDispatch: boolean; autoAssign: boolean; autoFallback?: boolean };
 
 export type PlanTask = { key: string; title: string; description: string; dependsOn: string[]; files: string[]; criteria: { text: string; command: string | null }[]; priority: Priority; sandbox: Sandbox; roleHint: string | null };
 export type PlanDraft = { tasks: PlanTask[]; warnings: string[] };
@@ -111,6 +111,8 @@ export const orch = {
   startPlan: (projectPath: string, goal: string, agentId: string) => call<PlanRecord>('orch_plan_start', { projectPath, goal, agentId }),
   commitPlan: (planId: string, tasks: PlanTaskCommit[]) => call<OrchTask[]>('orch_plan_commit', { planId, tasks }),
   discardPlan: (planId: string) => call<PlanRecord>('orch_plan_discard', { planId }),
+  adoptSession: (projectPath: string, sessionId: string, prompt: string) => call<OrchTask>('orch_adopt_session', { projectPath, sessionId, prompt }),
+  sessionHistory: (taskId: string) => call<{ id: string; sessionId: string; role: string; eventType: string | null; content: string | null; createdAt: string }[]>('orch_task_session_history', { taskId }),
   report: (projectPath: string) => call<string>('orch_report', { projectPath }),
 };
 
@@ -175,6 +177,7 @@ export const EVENT_LABEL: Record<string, string> = {
   'context.sent': 'Contexto enviado', 'files.changed': 'Arquivos alterados', 'conflict.risk': 'Risco de conflito', 'conflict.detected': 'Conflito', 'worktree.created': 'Worktree criado', 'worktree.removed': 'Worktree removido',
   'checkpoint.skipped': 'Sem checkpoint', 'criterion.met': 'Critério atendido', 'criterion.failed': 'Critério falhou', 'criterion.reopened': 'Critério reaberto', 'message.sent': 'Mensagem', 'review.requested': 'Revisão pedida',
   'memory.saved': 'Memória salva', 'memory.archived': 'Memória arquivada', 'plan.requested': 'Planejamento pedido', 'plan.ready': 'Plano proposto', 'plan.invalid': 'Plano recusado', 'plan.accepted': 'Plano aceito', 'settings.changed': 'Opções alteradas',
+  'task.fallback': 'Fallback de agente', 'task.fallback_refused': 'Sem fallback', 'flow.started': 'Fluxo iniciado', 'flow.done': 'Fluxo concluído', 'flow.failed': 'Fluxo falhou', 'flow.cancelled': 'Fluxo cancelado', 'flow.approval': 'Aprovação do fluxo',
 };
 
 // ───────────── hook ─────────────

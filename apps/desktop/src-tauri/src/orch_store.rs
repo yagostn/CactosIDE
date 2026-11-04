@@ -584,9 +584,19 @@ pub(crate) async fn add_event(
     message: &str,
     data: serde_json::Value,
 ) -> Result<(), AppError> {
+    let event_id = new_id("evt");
     sqlx::query("INSERT INTO orch_events (id, project_path, task_id, kind, actor, message, data, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-        .bind(new_id("evt")).bind(project_path).bind(task_id).bind(kind).bind(actor).bind(message.chars().take(2000).collect::<String>()).bind(data.to_string()).bind(now())
+        .bind(&event_id).bind(project_path).bind(task_id).bind(kind).bind(actor).bind(message.chars().take(2000).collect::<String>()).bind(data.to_string()).bind(now())
         .execute(db).await?;
+    crate::notifications::dispatch(
+        db.clone(),
+        project_path.to_string(),
+        event_id,
+        task_id.map(ToString::to_string),
+        None,
+        kind.to_string(),
+        message.to_string(),
+    );
     Ok(())
 }
 
@@ -956,6 +966,10 @@ pub struct OrchSettings {
     pub auto_dispatch: bool,
     /// Sugerir responsável para tarefas sem responsável (nunca executa sem o usuário iniciar, a menos que auto_dispatch esteja ligado).
     pub auto_assign: bool,
+    /// Se uma tarefa SOMENTE LEITURA falhar, tenta outro agente compatível (limite de tentativas; nunca em tarefa de escrita
+    /// nem marcada como irreversível). Padrão: desligado.
+    #[serde(default)]
+    pub auto_fallback: bool,
 }
 
 impl Default for OrchSettings {
@@ -965,6 +979,7 @@ impl Default for OrchSettings {
             max_per_agent: 2,
             auto_dispatch: false,
             auto_assign: false,
+            auto_fallback: false,
         }
     }
 }
@@ -983,6 +998,14 @@ pub(crate) async fn get_settings(
         .unwrap_or_default();
     settings.max_concurrent = settings.max_concurrent.clamp(1, 16);
     settings.max_per_agent = settings.max_per_agent.clamp(1, 8);
+    // Política do Workspace do projeto é um teto que a configuração do projeto não ultrapassa.
+    if let Some(cap) = crate::profiles::effective_for_project(db, project_path)
+        .await?
+        .max_concurrency
+    {
+        settings.max_concurrent = settings.max_concurrent.min(cap);
+        settings.max_per_agent = settings.max_per_agent.min(cap);
+    }
     Ok(settings)
 }
 
@@ -1707,7 +1730,8 @@ pub(crate) mod tests {
                 max_concurrent: 4,
                 max_per_agent: 2,
                 auto_dispatch: false,
-                auto_assign: false
+                auto_assign: false,
+                auto_fallback: false
             }
         );
         let saved = set_settings(
@@ -1718,6 +1742,7 @@ pub(crate) mod tests {
                 max_per_agent: 0,
                 auto_dispatch: true,
                 auto_assign: true,
+                auto_fallback: false,
             },
         )
         .await

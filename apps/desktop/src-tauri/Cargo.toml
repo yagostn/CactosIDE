@@ -1,6 +1,6 @@
 [package]
 name = "cactos-ide"
-version = "0.2.0-alpha.1"
+version = "0.2.0-alpha.2"
 description = "Shell desktop nativa da Cactos IDE"
 authors = ["Cactos IDE contributors"]
 edition = "2021"
@@ -36,6 +36,7 @@ regex = "1"
 base64 = "0.22"
 toml = "1"
 keyring = { version = "3.6.3", default-features = false, features = ["apple-native", "windows-native", "linux-native-sync-persistent", "crypto-rust"] }
+tauri-plugin-notification = "2"
 
 [dev-dependencies]
 tauri = { version = "2", features = ["test", "unstable"] }

@@ -32,7 +32,7 @@ export function StatusOverflow({ hidden, prefs, onToggle }: Props) {
             </>
           )}
           <MenuLabel>Itens visíveis</MenuLabel>
-          {(Object.keys(STATUS_ITEM_LABELS) as StatusItemId[]).map((id) => (
+          {(Object.keys(STATUS_ITEM_LABELS) as StatusItemId[]).filter((id) => id !== 'agents').map((id) => (
             <MenuItem key={id} role="menuitemcheckbox" checked={prefs[id]} trailing={prefs[id] ? <Check size={13} /> : null} onSelect={() => onToggle(id)}>{STATUS_ITEM_LABELS[id]}</MenuItem>
           ))}
         </>

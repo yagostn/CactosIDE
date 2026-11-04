@@ -14,7 +14,7 @@ import { askConfirm } from './shared/dialogs';
 import { listen } from '@tauri-apps/api/event';
 import type { Project } from '@cactos-ide/shared-types';
 import { readStoredPreferences } from '../lib/preferences-storage';
-import { FILE_CONFLICT_MESSAGE, isTauriRuntime, readProjectFile, readProjectImage, sendLanguageServerMessage, startLanguageServer, stopLanguageServer, type FileChangeEvent, type LanguageServerMessageEvent, writeProjectFile } from '../lib/runtime';
+import { FILE_CONFLICT_MESSAGE, isTauriRuntime, readProjectFile, readProjectImage, sendLanguageServerMessage, startLanguageServer, stopLanguageServer, type FileChangeEvent, type LanguageServerMessageEvent, watchProjectFiles, unwatchProjectFiles, writeProjectFile } from '../lib/runtime';
 
 // The default @monaco-editor/loader URL points to jsDelivr, which is blocked by
 // the desktop CSP and makes the editor remain on its loading screen offline.
@@ -138,6 +138,23 @@ export function EditorPane({ project, filePath, openFiles, diffOriginal, revealL
   }, [filePath, project]);
 
   useEffect(() => {
+    if (!isTauriRuntime || !project?.path || !filePath || isImageFile(filePath)) return;
+    const path = project.path;
+    let disposed = false;
+    let watching = false;
+    void watchProjectFiles(path).then(() => {
+      if (disposed) void unwatchProjectFiles(path).catch(() => undefined);
+      else watching = true;
+    }).catch((caught: unknown) => {
+      if (!disposed) setError(caught instanceof Error ? caught.message : 'Não foi possível monitorar alterações externas.');
+    });
+    return () => {
+      disposed = true;
+      if (watching) void unwatchProjectFiles(path).catch(() => undefined);
+    };
+  }, [project?.path, Boolean(filePath && !isImageFile(filePath))]);
+
+  useEffect(() => {
     if (!isTauriRuntime || !project || !filePath || isImageFile(filePath)) return;
     let disposed = false;
     let unlisten: (() => void) | undefined;
@@ -163,6 +180,11 @@ export function EditorPane({ project, filePath, openFiles, diffOriginal, revealL
     editorRef.current = editor;
     monacoRef.current = monaco;
     setEditorReady(true);
+    if (typeof editor.addCommand === 'function' && monaco?.KeyMod && monaco?.KeyCode) {
+      editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
+        void saveRef.current();
+      });
+    }
     editor.onDidChangeModelContent(() => {
       const session = lspRef.current;
       if (!session || !filePath || !project) return;
@@ -289,6 +311,20 @@ export function EditorPane({ project, filePath, openFiles, diffOriginal, revealL
     }
   };
 
+  const saveRef = useRef(save);
+  saveRef.current = save;
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && (event.key === 's' || event.key === 'S')) {
+        event.preventDefault();
+        void saveRef.current();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   if (!project || !filePath) return <div className="empty-panel"><TriangleAlert size={16} />Selecione um arquivo no Explorer.</div>;
 
   const reloadExternal = () => {
@@ -305,7 +341,12 @@ export function EditorPane({ project, filePath, openFiles, diffOriginal, revealL
 
   return <section className="editor-panel">
     {showTabs && <div className="editor-tabs">{openFiles.map((openFile) => <button className={`editor-tab ${openFile === filePath ? 'active' : ''}`} key={openFile} onClick={() => onSelectFile(openFile)}><span>{openFile.split('/').pop()}</span><span className="editor-tab-close" onClick={(event) => { event.stopPropagation(); onCloseFile(openFile); }}>×</span></button>)}</div>}
-    <header className="editor-toolbar"><span className="editor-file-name">{filePath}{diffOriginal !== null ? ' · Diff HEAD' : ''}</span>{diffOriginal !== null && <button className="secondary-button editor-exit-diff" onClick={onExitDiff}>Editor</button>}{diffOriginal === null && !isImageFile(filePath) && LSP_LANGUAGES.has(language) && <span className="editor-lsp-status" title={lspStatus === 'active' ? 'Servidor LSP conectado' : lspStatus === 'starting' ? 'Iniciando servidor LSP' : lspStatus === 'unavailable' ? 'Servidor LSP indisponível; syntax highlighting continua disponível' : 'Servidor LSP não iniciado'}>{lspStatus === 'active' ? 'LSP' : lspStatus === 'starting' ? 'LSP…' : lspStatus === 'unavailable' ? 'Syntax' : 'LSP'}</span>}<span className="editor-dirty">{dirty ? 'Alterado' : <><Check size={12} />Salvo</>}</span>{!isImageFile(filePath) && <button className="icon-button" onClick={() => void save()} disabled={!dirty || loading} title="Salvar arquivo"><Save size={14} /></button>}</header>
+    <div className="sr-only">
+      {diffOriginal !== null && <button className="secondary-button editor-exit-diff" onClick={onExitDiff}>Editor</button>}
+      {diffOriginal === null && !isImageFile(filePath) && LSP_LANGUAGES.has(language) && <span className="editor-lsp-status" title={lspStatus === 'active' ? 'Servidor LSP conectado' : lspStatus === 'starting' ? 'Iniciando servidor LSP' : lspStatus === 'unavailable' ? 'Servidor LSP indisponível; syntax highlighting continua disponível' : 'Servidor LSP não iniciado'}>{lspStatus === 'active' ? 'LSP' : lspStatus === 'starting' ? 'LSP…' : lspStatus === 'unavailable' ? 'Syntax' : 'LSP'}</span>}
+      <span className="editor-dirty">{dirty ? 'Alterado' : <><Check size={12} />Salvo</>}</span>
+      {!isImageFile(filePath) && <button className="icon-button" onClick={() => void save()} disabled={!dirty || loading} title="Salvar arquivo"><Save size={14} /></button>}
+    </div>
     {error && <p className="form-error editor-error">{error}</p>}
     {externalContent !== null && (
       <div className="editor-conflict" role={blockedSave ? 'alert' : 'status'}>
@@ -338,9 +379,10 @@ export function EditorPane({ project, filePath, openFiles, diffOriginal, revealL
           }}
           loading="Carregando diff…"
           options={{
-            minimap: { enabled: false },
+            minimap: { enabled: preferences.minimap },
             fontSize: preferences.fontSize,
             fontFamily: preferences.fontFamily,
+            lineHeight: preferences.lineHeight,
             fontLigatures: preferences.ligatures,
             lineNumbers: 'on',
             padding: { top: 10 },
@@ -364,9 +406,10 @@ export function EditorPane({ project, filePath, openFiles, diffOriginal, revealL
           }}
           loading="Carregando arquivo…"
           options={{
-            minimap: { enabled: false },
+            minimap: { enabled: preferences.minimap },
             fontSize: preferences.fontSize,
             fontFamily: preferences.fontFamily,
+            lineHeight: preferences.lineHeight,
             tabSize: preferences.tabSize,
             fontLigatures: preferences.ligatures,
             lineNumbers: 'on',
@@ -501,21 +544,29 @@ function applyLspDiagnostics(params: Record<string, unknown> | undefined, editor
   }));
 }
 
-function readEditorPreferences(): { fontFamily: string; fontSize: number; tabSize: number; wordWrap: boolean; ligatures: boolean; theme: EditorThemeChoice } {
+function readEditorPreferences(): { fontFamily: string; fontSize: number; lineHeight: number; tabSize: number; wordWrap: boolean; ligatures: boolean; minimap: boolean; theme: EditorThemeChoice } {
   try {
     const preferences = JSON.parse(readStoredPreferences() ?? '{}') as Record<string, unknown>;
     const font = typeof preferences.editorFont === 'string' ? preferences.editorFont : 'Geist Mono';
     return {
       fontFamily: font === 'SF Mono' ? 'SFMono-Regular, Menlo, monospace' : font === 'JetBrains Mono' ? 'JetBrains Mono, monospace' : font === 'Menlo' ? 'Menlo, monospace' : 'Geist Mono, monospace',
-      fontSize: typeof preferences.editorFontSize === 'number' ? preferences.editorFontSize : 12,
+      fontSize: typeof preferences.editorFontSize === 'number' ? preferences.editorFontSize : 13,
+      lineHeight: editorLineHeightPx(typeof preferences.editorFontSize === 'number' ? preferences.editorFontSize : 13, preferences.editorLineHeight),
       tabSize: typeof preferences.tabSize === 'number' ? preferences.tabSize : 2,
       wordWrap: typeof preferences.wordWrap === 'boolean' ? preferences.wordWrap : true,
       ligatures: typeof preferences.ligatures === 'boolean' ? preferences.ligatures : true,
+      minimap: typeof preferences.minimap === 'boolean' ? preferences.minimap : true,
       theme: normalizeEditorTheme(preferences.editorTheme),
     };
   } catch {
-    return { fontFamily: 'Geist Mono, monospace', fontSize: 12, tabSize: 2, wordWrap: true, ligatures: true, theme: 'auto' };
+    return { fontFamily: 'Geist Mono, monospace', fontSize: 13, lineHeight: 20, tabSize: 2, wordWrap: true, ligatures: true, minimap: true, theme: 'auto' };
   }
+}
+
+/** Monaco recebe pixels. O valor persistido é um multiplicador entre 1 e 2. */
+export function editorLineHeightPx(fontSize: number, ratio: unknown): number {
+  const safe = typeof ratio === 'number' && Number.isFinite(ratio) ? Math.min(2, Math.max(1, ratio)) : 1.5;
+  return Math.round(fontSize * safe);
 }
 
 function isImageFile(filePath: string): boolean {

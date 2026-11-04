@@ -69,7 +69,7 @@ export type AgentStatusKind = 'running' | 'waiting' | 'error' | 'idle' | 'none';
 export function agentStatusKind(status: string | null | undefined): AgentStatusKind {
   if (!status) return 'none';
   if (status === 'running') return 'running';
-  if (status === 'waiting' || status === 'awaiting' || status === 'pending') return 'waiting';
+  if (status === 'waiting' || status === 'awaiting' || status === 'pending' || status === 'paused' || status === 'waiting_approval' || status === 'awaiting_approval') return 'waiting';
   if (status === 'error' || status === 'failed') return 'error';
   if (status === 'exited' || status === 'cancelled' || status === 'ended' || status === 'stopped')
     return 'none';

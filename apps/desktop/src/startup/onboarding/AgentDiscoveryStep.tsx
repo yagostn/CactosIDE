@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, ExternalLink, Loader2, RefreshCw } from 'lucide-react';
-import { runtimeErrorMessage } from '../../lib/runtime';
+import { Check, ExternalLink, Loader2, RefreshCw, ShieldCheck } from 'lucide-react';
+import { checkAgentAuth, runtimeErrorMessage, type AgentAuthState } from '../../lib/runtime';
 import { openAppLink } from '../../lib/app-links';
 import { AGENT_REGISTRY, agentMeta } from '../shared/provider-registry';
 import { ProviderIcon } from '../shared/ProviderIcon';
@@ -8,15 +8,37 @@ import { LOCAL_ENVIRONMENT_KEY, addManualAgent, detectAgentsProgressively, setAg
 
 type Timing = { firstMs: number | null; totalMs: number };
 
-/** Estado honesto: executável encontrado ≠ autenticado ≠ funcionando no Canvas. */
-export function agentStatus(agent: AgentView): { label: string; tone: 'ok' | 'warn' | 'muted' } {
-  if (!agent.detected) return { label: 'Não instalado', tone: 'muted' };
-  if (agent.status === 'active') return { label: 'Habilitado', tone: 'ok' };
-  return { label: 'Detectado', tone: 'warn' };
+/** CLIs cujo login pode ser consultado com o comando oficial de status (lista fechada no backend). */
+export const AUTH_CHECKABLE = new Set(['claude', 'codex', 'cursor-agent', 'kiro-cli']);
+
+export type AgentReadiness = 'not-installed' | 'detection-error' | 'installed' | 'auth-required' | 'auth-unverifiable' | 'ready';
+
+/**
+ * Estado honesto: executável encontrado ≠ autenticado ≠ pronto. "Pronto" só depois que o comando oficial de status
+ * confirmou o login; sem confirmação o estado continua "instalado"; nunca se mostra "conectado" só por existir o CLI.
+ */
+export function agentReadiness(agent: AgentView, auth?: AgentAuthState): AgentReadiness {
+  if (agent.compatibility === 'unavailable') return 'detection-error';
+  if (!agent.detected) return 'not-installed';
+  if (auth === 'authenticated') return 'ready';
+  if (auth === 'not-confirmed') return 'auth-required';
+  if (!AUTH_CHECKABLE.has(agent.id) || auth === 'unsupported') return 'auth-unverifiable';
+  return 'installed';
 }
+
+const READINESS: Record<AgentReadiness, { label: string; tone: 'ok' | 'warn' | 'muted' | 'danger' }> = {
+  'not-installed': { label: 'Não instalado', tone: 'muted' },
+  'detection-error': { label: 'Erro de detecção', tone: 'danger' },
+  installed: { label: 'Instalado', tone: 'warn' },
+  'auth-required': { label: 'Autenticação necessária', tone: 'warn' },
+  'auth-unverifiable': { label: 'Instalado · login não verificável', tone: 'muted' },
+  ready: { label: 'Pronto para usar', tone: 'ok' },
+};
+export const readinessLabel = (state: AgentReadiness): string => READINESS[state].label;
 
 export function AgentDiscoveryStep() {
   const [agents, setAgents] = useState<Record<string, AgentView>>({});
+  const [auth, setAuth] = useState<Record<string, AgentAuthState | 'checking'>>({});
   const [pending, setPending] = useState<Set<string>>(new Set(AGENT_REGISTRY.map((agent) => agent.id)));
   const [timing, setTiming] = useState<Timing | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -64,6 +86,17 @@ export function AgentDiscoveryStep() {
     }
   };
 
+  const verify = async (id: string) => {
+    setAuth((previous) => ({ ...previous, [id]: 'checking' }));
+    try {
+      const state = await checkAgentAuth(id);
+      setAuth((previous) => ({ ...previous, [id]: state }));
+    } catch (caught) {
+      setAuth((previous) => { const next = { ...previous }; delete next[id]; return next; });
+      setError(runtimeErrorMessage(caught, 'Não foi possível verificar o login.'));
+    }
+  };
+
   const saveManual = async () => {
     if (!manual) return;
     setBusy(manual.id);
@@ -89,28 +122,43 @@ export function AgentDiscoveryStep() {
         <button type="button" className="fr-btn fr-btn--ghost" onClick={() => void scan(true)} disabled={scanning}>{scanning ? <Loader2 size={13} className="fr-spin" aria-hidden /> : <RefreshCw size={13} aria-hidden />} Detectar novamente</button>
       </div>
       {error && <p role="alert" className="fr-error">{error}</p>}
-      <ul className="fr-agents" aria-label="Agentes de IA">
+      <ul className="fr-cards" aria-label="Agentes de IA">
         {AGENT_REGISTRY.map((meta) => {
           const agent = agents[meta.id];
-          if (!agent) return <li key={meta.id} className="fr-agent" aria-busy="true"><div className="fr-agent-main"><ProviderIcon kind="agent" id={meta.id} /><strong>{meta.name}</strong><span className="fr-badge" data-tone="muted"><Loader2 size={11} className="fr-spin" aria-hidden /> Procurando</span></div></li>;
-          const status = agentStatus(agent);
+          if (!agent) {
+            return (
+              <li key={meta.id} className="fr-card-item" aria-busy="true">
+                <div className="fr-card-head"><ProviderIcon kind="agent" id={meta.id} size={36} /><div className="fr-card-name"><strong>{meta.name}</strong><small>{meta.vendor}</small></div></div>
+                <span className="fr-badge" data-tone="muted"><Loader2 size={11} className="fr-spin" aria-hidden /> Detectando…</span>
+              </li>
+            );
+          }
+          const checking = auth[meta.id] === 'checking';
+          const state = agentReadiness(agent, checking ? undefined : (auth[meta.id] as AgentAuthState | undefined));
+          const view = READINESS[state];
           const enabled = agent.status === 'active';
           return (
-            <li key={meta.id} className="fr-agent" data-detected={agent.detected || undefined}>
-              <div className="fr-agent-main">
-                <ProviderIcon kind="agent" id={meta.id} />
-                <div className="fr-agent-name"><strong>{meta.name}</strong><small className="fr-muted">{meta.vendor}</small></div>
-                <span className="fr-badge" data-tone={status.tone}>{enabled && <Check size={11} aria-hidden />} {status.label}</span>
-                {agent.detected && <span className="fr-badge" data-tone="muted" title="O Cactos não verifica o login de CLIs externas nem as executa nesta etapa.">Autenticação não verificada</span>}
-                {agent.detected && agent.compatibility === 'detected-only' && <span className="fr-badge" data-tone="muted" title="Executável encontrado, mas ainda sem adaptador de Canvas nesta versão.">Adaptador não suportado</span>}
-                <span className="fr-spacer" />
-                <button type="button" role="switch" aria-checked={enabled} aria-label={`Habilitar ${meta.name}`} className="fr-switch" disabled={!agent.detected || busy === meta.id} onClick={() => void toggle(meta.id, !enabled)}><span /></button>
+            <li key={meta.id} className="fr-card-item" data-state={state}>
+              <div className="fr-card-head">
+                <ProviderIcon kind="agent" id={meta.id} size={36} />
+                <div className="fr-card-name"><strong>{meta.name}</strong><small>{meta.vendor}{agent.version ? ` · ${agent.version}` : ''}</small></div>
+                {agent.detected && <button type="button" role="switch" aria-checked={enabled} aria-label={`Habilitar ${meta.name}`} className="fr-switch" disabled={busy === meta.id} onClick={() => void toggle(meta.id, !enabled)}><span /></button>}
               </div>
-              <div className="fr-agent-meta">
-                {agent.detected ? <><code title={agent.path ?? undefined}>{agent.path ?? 'caminho informado manualmente'}</code>{agent.version && <span>{agent.version}</span>}</> : <span>Instale a CLI ou informe o caminho do executável.</span>}
-              </div>
-              {!agent.detected && (
-                <div className="fr-agent-actions">
+              <span className="fr-badge" data-tone={view.tone}>{state === 'ready' && <Check size={11} aria-hidden />} {view.label}</span>
+              {agent.detected ? (
+                <>
+                  <code className="fr-path" title={agent.path ?? undefined}>{agent.path ?? 'caminho informado manualmente'}</code>
+                  <div className="fr-card-actions">
+                    {AUTH_CHECKABLE.has(meta.id) && (
+                      <button type="button" className="fr-btn fr-btn--ghost" disabled={checking} onClick={() => void verify(meta.id)}>
+                        {checking ? <Loader2 size={13} className="fr-spin" aria-hidden /> : <ShieldCheck size={13} aria-hidden />} {checking ? 'Verificando…' : state === 'ready' || state === 'auth-required' ? 'Verificar de novo' : 'Verificar login'}
+                      </button>
+                    )}
+                    <span className="fr-muted">{enabled ? 'Habilitado na IDE' : 'Desabilitado'}</span>
+                  </div>
+                </>
+              ) : (
+                <div className="fr-card-actions">
                   {meta.docs && <button type="button" className="fr-btn fr-btn--ghost" onClick={() => void openAppLink(meta.docs!)}><ExternalLink size={13} aria-hidden /> Instruções oficiais</button>}
                   {manual?.id !== meta.id ? <button type="button" className="fr-btn fr-btn--ghost" onClick={() => setManual({ id: meta.id, path: '' })}>Informar caminho</button> : (
                     <form className="fr-inline-form" onSubmit={(event) => { event.preventDefault(); void saveManual(); }}>
@@ -125,7 +173,7 @@ export function AgentDiscoveryStep() {
           );
         })}
       </ul>
-      <p className="fr-muted">Habilitar apenas autoriza o uso pela IDE. Nenhum agente é executado agora e nenhum token é lido ou copiado.</p>
+      <p className="fr-muted">Habilitar apenas autoriza o uso pela IDE e nada é ativado sozinho. “Verificar login” roda só o comando oficial de status da CLI (sem ler nem copiar tokens); você pode configurar agentes depois em Configurações.</p>
     </>
   );
 }

@@ -10,6 +10,7 @@ type Props = { preferences: Preferences; update: <K extends keyof Preferences>(k
 
 const FONTS = ['Geist Mono', 'SF Mono', 'JetBrains Mono', 'Menlo'];
 const SIZES = ['11', '12', '13', '14', '15', '16'];
+const LINE_HEIGHTS = [{ id: '1.35', label: '1.35' }, { id: '1.5', label: '1.5' }, { id: '1.65', label: '1.65' }];
 const ideIsLight = (preferences: Preferences) => !preferences.followSystem && (preferences.theme === 'Daylight' || preferences.theme === 'Paper');
 
 /** Mini amostra de código nas cores do tema (3 linhas), como nos cartões de tema do Orca/VS Code. */
@@ -70,6 +71,10 @@ export function EditorSettings({ preferences, update }: Props) {
           <div className="ed-row" data-setting-id="editor-size">
             <span className="ed-row-copy"><strong>Tamanho da fonte</strong><small>Em pixels.</small></span>
             <SegmentedControl label="Tamanho da fonte" value={String(preferences.editorFontSize)} onChange={(value) => update('editorFontSize', Number(value))} options={SIZES.map((size) => ({ id: size, label: size }))} />
+          </div>
+          <div className="ed-row" data-setting-id="editor-line-height">
+            <span className="ed-row-copy"><strong>Altura da linha</strong><small>Espaçamento vertical proporcional à fonte.</small></span>
+            <SegmentedControl label="Altura da linha" value={String(preferences.editorLineHeight)} onChange={(value) => update('editorLineHeight', Number(value))} options={LINE_HEIGHTS} />
           </div>
           <div className="ed-row" data-setting-id="tab-size">
             <span className="ed-row-copy"><strong>Tamanho da tabulação</strong><small>Espaços por nível de indentação.</small></span>

@@ -12,7 +12,7 @@ const projects = [project('p1', 'Alpha'), project('p2', 'Beta'), project('p3', '
 const gitInfo = Object.fromEntries(projects.map((p) => [p.id, { loading: false, error: null, remote: null, worktrees: [{ path: p.path, branch: 'refs/heads/main', bare: false }] }])) as never;
 const session = (id: string, status: string, extra: Partial<AgentSessionRecord> = {}): AgentSessionRecord => ({ id, agentId: 'claude', projectPath: '/work/Alpha', cwd: '/work/Alpha', externalSessionId: null, status, sandbox: 'read-only', createdAt: new Date().toISOString(), startedAt: new Date(Date.now() - 5 * 60_000).toISOString(), endedAt: null, preview: `Tarefa ${id}`, ...extra });
 
-function setup(agentSessions: AgentSessionRecord[] = [], workspacesByProject: Record<string, Workspace[]> = {}) {
+function setup(agentSessions: AgentSessionRecord[] = [], workspacesByProject: Record<string, Workspace[]> = {}, onOpenAgentSession = vi.fn(), onOpenCliAgentTab = vi.fn()) {
   return render(
     <TooltipProvider>
       <ProjectTree
@@ -30,6 +30,8 @@ function setup(agentSessions: AgentSessionRecord[] = [], workspacesByProject: Re
         onCreateWorktree={vi.fn()}
         onOpenWorktreeTerminal={vi.fn()}
         onOpenWorktreeAsProject={vi.fn()}
+        onOpenAgentSession={onOpenAgentSession}
+        onOpenCliAgentTab={onOpenCliAgentTab}
         onCopyPath={vi.fn()}
       />
     </TooltipProvider>,
@@ -85,23 +87,30 @@ describe('ProjectTree: reordenar, conexão e agentes', () => {
     return Array.from(row.querySelectorAll<HTMLElement>('.cx-status-dot'))[0];
   };
 
-  it.each(['terminal', 'chat', 'canvas'] as const)('abrir %s acende a bolinha verde só do projeto certo (sem precisar de agente)', (kind) => {
+  it.each(['terminal', 'chat', 'canvas'] as const)('abrir %s atualiza o indicador apenas no projeto certo', (kind) => {
     useWorkspaceTabs.getState().open({ kind, projectId: 'p2', workspaceId: null, title: kind });
     setup();
-    expect(connectedDot('Beta').className).toContain('is-connected');
-    expect(connectedDot('Beta')).toHaveAttribute('aria-label', expect.stringMatching(/Conectado/));
-    expect(connectedDot('Alpha').className).not.toContain('is-connected');
-    expect(connectedDot('Gama').className).not.toContain('is-connected');
+    expect(connectedDot('Beta')).toHaveAttribute('aria-label', kind === 'terminal' ? 'Agente ou terminal em execução' : 'Tudo finalizado');
+    expect(connectedDot('Alpha')).toHaveAttribute('aria-label', 'Tudo finalizado');
+    expect(connectedDot('Gama')).toHaveAttribute('aria-label', 'Tudo finalizado');
   });
 
-  it('fechar a aba apaga a bolinha e arquivo/ferramenta não contam', () => {
+  it('fechar o terminal conclui a atividade e arquivo/ferramenta não contam', () => {
     const id = useWorkspaceTabs.getState().open({ kind: 'terminal', projectId: 'p2', workspaceId: null, title: 'zsh' });
     useWorkspaceTabs.getState().open({ kind: 'file', projectId: 'p3', workspaceId: null, title: 'a.ts', path: 'a.ts' });
     setup();
-    expect(connectedDot('Beta').className).toContain('is-connected');
-    expect(connectedDot('Gama').className).not.toContain('is-connected');
+    expect(connectedDot('Beta').className).toContain('is-active');
+    expect(connectedDot('Gama').className).toContain('is-complete');
     act(() => useWorkspaceTabs.getState().close(id));
-    expect(connectedDot('Beta').className).not.toContain('is-connected');
+    expect(connectedDot('Beta').className).toContain('is-complete');
+  });
+
+  it('fica vermelho se um chat pausa ou terminal pede permissão, mesmo com outro agente rodando', () => {
+    const id = useWorkspaceTabs.getState().open({ kind: 'terminal', projectId: 'p1', workspaceId: null, title: 'Claude', cwd: '/work/Alpha', live: true });
+    setup([session('s1', 'running')]);
+    expect(connectedDot('Alpha').className).toContain('is-active');
+    act(() => useWorkspaceTabs.getState().patch(id, { attention: true }));
+    expect(connectedDot('Alpha').className).toContain('is-attention');
   });
 
   it('mostra os agentes em uso do projeto ativo com título, estado e tempo; vários viram "N agentes" recolhível', () => {
@@ -122,6 +131,48 @@ describe('ProjectTree: reordenar, conexão e agentes', () => {
     expect(screen.queryByRole('button', { name: /agentes/ })).not.toBeInTheDocument();
     view.unmount();
     setup([]);
+    expect(screen.queryByRole('group', { name: 'Agentes' })).not.toBeInTheDocument();
+  });
+
+  it('abre a conversa da sessão clicada no worktree correto', () => {
+    const onOpenAgentSession = vi.fn();
+    setup([session('sessao-1', 'running')], {}, onOpenAgentSession);
+    fireEvent.click(screen.getByRole('button', { name: /Tarefa sessao-1/ }));
+    expect(onOpenAgentSession).toHaveBeenCalledWith(projects[0], '/work/Alpha', 'sessao-1');
+  });
+
+  it('mostra CLI e Chat separadamente e ativa a aba CLI clicada', () => {
+    const onOpenAgentSession = vi.fn();
+    const onOpenCliAgentTab = vi.fn();
+    const tabId = useWorkspaceTabs.getState().open({ kind: 'terminal', projectId: 'p1', workspaceId: null, title: 'Codex CLI', cwd: '/work/Alpha', agentId: 'codex', live: true });
+    setup([session('chat-1', 'running')], {}, onOpenAgentSession, onOpenCliAgentTab);
+    const group = screen.getByRole('group', { name: 'Agentes' });
+    expect(within(group).getByRole('button', { name: 'CLI · Codex · Codex CLI' })).toBeInTheDocument();
+    expect(within(group).getByRole('button', { name: 'Chat · Claude Code · Tarefa chat-1' })).toBeInTheDocument();
+    expect(within(group).getByRole('img', { name: 'Terminal CLI' })).toBeInTheDocument();
+    expect(within(group).getByRole('img', { name: 'Chat' })).toBeInTheDocument();
+    expect(group.querySelector('.cx-agent-source')?.textContent).toBe('');
+    fireEvent.click(within(group).getByRole('button', { name: 'CLI · Codex · Codex CLI' }));
+    expect(onOpenCliAgentTab).toHaveBeenCalledWith(tabId);
+    expect(onOpenAgentSession).not.toHaveBeenCalled();
+  });
+
+  it('mostra o terminal ao abrir e transforma a mesma linha em CLI ao detectar Claude', () => {
+    const onOpenCliAgentTab = vi.fn();
+    const tabId = useWorkspaceTabs.getState().open({ kind: 'terminal', projectId: 'p1', workspaceId: null, title: 'zsh · Alpha', cwd: '/work/Alpha', live: true });
+    setup([], {}, vi.fn(), onOpenCliAgentTab);
+    const group = screen.getByRole('group', { name: 'Agentes' });
+    const terminal = within(group).getByRole('button', { name: 'Terminal · zsh · Alpha' });
+    expect(within(group).getByRole('img', { name: 'Terminal aberto' })).toBeInTheDocument();
+    fireEvent.click(terminal);
+    expect(onOpenCliAgentTab).toHaveBeenCalledWith(tabId);
+
+    act(() => useWorkspaceTabs.getState().patch(tabId, { agentId: 'claude', title: 'Claude Code · Alpha' }));
+    expect(within(group).queryByRole('button', { name: 'Terminal · zsh · Alpha' })).not.toBeInTheDocument();
+    expect(within(group).getByRole('button', { name: 'CLI · Claude Code · Claude Code · Alpha' })).toBe(terminal);
+    expect(within(group).getAllByRole('button')).toHaveLength(1);
+
+    act(() => useWorkspaceTabs.getState().close(tabId));
     expect(screen.queryByRole('group', { name: 'Agentes' })).not.toBeInTheDocument();
   });
 

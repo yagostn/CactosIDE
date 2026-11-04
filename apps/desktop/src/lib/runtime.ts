@@ -501,6 +501,17 @@ export async function terminateTerminal(sessionId: string): Promise<void> {
   await invoke('terminate_terminal', { sessionId });
 }
 
+export async function setTerminalAgent(sessionId: string, agentId: string): Promise<void> {
+  if (!isTauriRuntime) return;
+  await invoke('terminal_set_agent', { sessionId, agentId });
+}
+
+export async function notifyTerminalAttention(sessionId: string, agentId: string, requestId: string): Promise<void> {
+  if (!isTauriRuntime) return;
+  await setTerminalAgent(sessionId, agentId);
+  await invoke('notification_terminal_attention', { sessionId, requestId });
+}
+
 export async function listTerminals(
   projectPath: string,
   workspaceId?: string | null,
@@ -1049,6 +1060,15 @@ export type AgentModelList = { agentId: string; models: AgentModel[]; sourceNote
 export async function listAgentModels(agentId: string): Promise<AgentModelList> {
   if (!isTauriRuntime) return { agentId, models: [], sourceNote: 'Disponível na janela desktop.' };
   return invoke<AgentModelList>('list_agent_models', { agentId });
+}
+
+export type AgentProcessMatch = { executable: string; external: number; integrated: number; owned: number; paused: number };
+export type AgentProcessScan = { available: boolean; reason: string | null; observedAt: number; method: string; matches: AgentProcessMatch[] };
+
+/** Lista nomes de processo. Não devolve linha de comando, prompt nem caminho de trabalho. */
+export async function scanAgentProcesses(executables: string[], force = false): Promise<AgentProcessScan> {
+  if (!isTauriRuntime) return { available: false, reason: 'A leitura de processos locais funciona no aplicativo desktop.', observedAt: 0, method: 'unavailable', matches: [] };
+  return invoke<AgentProcessScan>('scan_agent_processes', { executables, force });
 }
 
 export async function detectAgents(projectPath?: string | null): Promise<AgentAdapterInfo[]> {

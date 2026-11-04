@@ -8,5 +8,5 @@
 6. Validar o DAP local/remoto com `debugpy`/`netcoredbg` instalados; Delve TCP e CodeLLDB continuam condicionados a transportes comprovados.
 7. Executar os workflows de distribuição nos runners macOS arm64/Intel, Windows x64 e Linux x64; configurar assinatura/notarização/updater somente no ambiente seguro do mantenedor.
 8. Usar o console administrativo para revisar rascunhos de release; a publicação, assinatura e distribuição continuam sendo executadas externamente pelo mantenedor autorizado.
-9. No ambiente seguro do mantenedor, gerar a chave Tauri, configurar `CACTOS_UPDATER_PUBLIC_KEY`, `CACTOS_UPDATER_ENDPOINT`, `TAURI_SIGNING_PRIVATE_KEY` e senha do segredo; executar o workflow manual e revisar os artefatos antes da aprovação.
+9. No ambiente seguro do mantenedor, gerar a chave Tauri, configurar `CACTOS_UPDATER_PUBLIC_KEY` e `CACTOS_UPDATER_ENDPOINT` como variables públicas e `TAURI_SIGNING_PRIVATE_KEY` e sua senha como secrets; executar o workflow manual e revisar os artefatos antes da aprovação.
 10. Servir o `updater.json` validado em HTTPS, testar uma versão anterior assinada em cada target disponível e confirmar download, assinatura, preservação do SQLite e reinício. Não habilitar Beta nem download automático enquanto não houver endpoint/canal e política cross-platform reais.

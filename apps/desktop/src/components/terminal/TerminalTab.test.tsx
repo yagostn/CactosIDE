@@ -4,9 +4,9 @@ import type { Project } from '@cactos-ide/shared-types';
 import type { WorkspaceTab } from '../../stores/workspace-tabs-store';
 import { TerminalTab } from './TerminalTab';
 
-const mocks = vi.hoisted(() => ({ views: [] as Array<Record<string, unknown>>, os: { value: 'macos' }, tauri: { value: false }, mcp: vi.fn(), release: vi.fn(), ckpt: vi.fn() }));
+const mocks = vi.hoisted(() => ({ views: [] as Array<Record<string, unknown>>, os: { value: 'macos' }, tauri: { value: false }, mcp: vi.fn(), release: vi.fn(), ckpt: vi.fn(), setAgent: vi.fn(), notifyAttention: vi.fn() }));
 vi.mock('../../lib/checkpoints', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../lib/checkpoints')>()), autoCheckpoint: mocks.ckpt }));
-vi.mock('../../lib/runtime', async (importOriginal) => Object.defineProperty({ ...(await importOriginal<typeof import('../../lib/runtime')>()) }, 'isTauriRuntime', { get: () => mocks.tauri.value, enumerable: true }));
+vi.mock('../../lib/runtime', async (importOriginal) => Object.defineProperty({ ...(await importOriginal<typeof import('../../lib/runtime')>()), setTerminalAgent: mocks.setAgent, notifyTerminalAttention: mocks.notifyAttention }, 'isTauriRuntime', { get: () => mocks.tauri.value, enumerable: true }));
 vi.mock('../../lib/agent-mcp', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../lib/agent-mcp')>()), mcpLaunchArgs: mocks.mcp, releaseMcpLease: mocks.release }));
 vi.mock('./TerminalView', () => ({ TerminalView: (props: Record<string, unknown>) => { mocks.views.push(props); return <div data-testid="terminal-view" />; } }));
 vi.mock('../../lib/platform', () => ({ get desktopOs() { return mocks.os.value; }, isMac: true }));
@@ -16,7 +16,19 @@ const base: WorkspaceTab = { id: 't', kind: 'terminal', projectId: 'p', workspac
 const lastProps = () => mocks.views[mocks.views.length - 1];
 
 describe('TerminalTab com agente CLI', () => {
-  beforeEach(() => { mocks.views.length = 0; mocks.os.value = 'macos'; mocks.tauri.value = false; mocks.mcp.mockReset(); mocks.release.mockReset(); mocks.ckpt.mockReset().mockResolvedValue({ created: false, checkpoint: null, warning: null }); });
+  beforeEach(() => { mocks.views.length = 0; mocks.os.value = 'macos'; mocks.tauri.value = false; mocks.mcp.mockReset(); mocks.release.mockReset(); mocks.setAgent.mockReset().mockResolvedValue(undefined); mocks.notifyAttention.mockReset().mockResolvedValue(undefined); mocks.ckpt.mockReset().mockResolvedValue({ created: false, checkpoint: null, warning: null }); });
+
+  it('vincula o PTY do agente e emite só uma aprovação por prompt detectado', () => {
+    render(<TerminalTab tab={{ ...base, agentId: 'claude', sessionId: 'pty-1' }} project={project} onPatch={vi.fn()} />);
+    expect(mocks.setAgent).toHaveBeenCalledWith('pty-1', 'claude');
+    act(() => (lastProps().onAttentionChange as (attention: boolean) => void)(true));
+    act(() => (lastProps().onAttentionChange as (attention: boolean) => void)(true));
+    expect(mocks.notifyAttention).toHaveBeenCalledTimes(1);
+    expect(mocks.notifyAttention).toHaveBeenCalledWith('pty-1', 'claude', expect.any(String));
+    act(() => (lastProps().onAttentionChange as (attention: boolean) => void)(false));
+    act(() => (lastProps().onAttentionChange as (attention: boolean) => void)(true));
+    expect(mocks.notifyAttention).toHaveBeenCalledTimes(2);
+  });
 
   it('aba nova de agente passa a linha de lançamento com o caminho entre aspas; terminal normal não passa nada', () => {
     render(<TerminalTab tab={{ ...base, agentId: 'claude', agentExecutable: '/Users/a b/bin/claude', launch: true }} project={project} onPatch={vi.fn()} />);

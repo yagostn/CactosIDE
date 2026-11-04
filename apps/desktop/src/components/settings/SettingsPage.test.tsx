@@ -73,6 +73,13 @@ describe('SettingsPage', () => {
     expect(within(host).getByRole('option', { name: 'SSH · VPS' })).toBeInTheDocument();
   });
 
+  it('não apresenta uma central simulada como notificação nativa fora do desktop', async () => {
+    await renderPage({ initialCategory: 'notifications' });
+    expect(screen.getByText(/Central de notificações · 0 não lidas/)).toBeInTheDocument();
+    expect(screen.getByText(/disponíveis apenas no aplicativo desktop/)).toBeInTheDocument();
+    expect(screen.getByText('Nenhuma notificação neste espaço.')).toBeInTheDocument();
+  });
+
   it('lista atalhos reais e filtra por texto', async () => {
     await renderPage({ initialCategory: 'shortcuts' });
     expect(screen.getByText('Recolher/expandir sidebar')).toBeInTheDocument();

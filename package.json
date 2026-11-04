@@ -28,7 +28,7 @@
     "release:metadata:merge": "node scripts/merge-release-metadata.mjs",
     "release:tauri-config": "node scripts/prepare-tauri-release-config.mjs",
     "release:version:check": "node scripts/check-release-version.mjs",
-    "release:stage:test": "node --test scripts/stage-github-release.test.mjs services/api/src/github-releases.test.mjs",
+    "release:stage:test": "node --test scripts/stage-github-release.test.mjs scripts/validate-release-stage.test.mjs services/api/src/github-releases.test.mjs",
     "test": "pnpm --filter @cactos-ide/desktop test",
     "lint": "pnpm --filter @cactos-ide/desktop lint",
     "format": "prettier --write ."

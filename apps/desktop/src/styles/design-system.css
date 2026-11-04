@@ -600,3 +600,26 @@ button:disabled { cursor: not-allowed; }
 .th-legacy > div { height: 288px; border-top: 1px solid var(--ds-border); }
 .th-alert--inline { margin: 0; }
 .th-alert code { padding: 0 4px; border-radius: 4px; background: rgb(255 255 255 / 8%); font-size: 11px; }
+
+/* Workflow Builder (Supervisor do Canvas) */
+.fb-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.fb-toolbar .cx-input { flex: 1 1 140px; min-width: 120px; }
+.fb-palette { display: flex; flex-wrap: wrap; gap: 4px; }
+.fb-graph { border: 1px solid var(--ds-border, #2a2a2a); border-radius: 8px; overflow: hidden; background: var(--ds-surface-1, #0c0c0c); }
+.fb-node { min-width: 130px; max-width: 190px; display: grid; gap: 2px; padding: 8px 10px; border: 1px solid var(--ds-border, #2a2a2a); border-radius: 8px; background: var(--ds-surface-2, #141414); color: var(--ds-text, #eee); font-size: 12px; }
+.fb-node.is-selected { border-color: var(--ds-accent, #22c55e); }
+.fb-node.is-running { border-color: var(--ds-accent, #22c55e); box-shadow: 0 0 0 1px var(--ds-accent, #22c55e); }
+.fb-node.is-done { border-color: color-mix(in oklab, var(--ds-accent, #22c55e) 70%, transparent); }
+.fb-node.is-failed { border-color: #ef4444; }
+.fb-node.is-waiting_approval { border-color: #f59e0b; }
+.fb-node.is-skipped, .fb-node.is-cancelled { opacity: 0.5; }
+.fb-node-kind { color: var(--ds-text-muted, #9a9a9a); text-transform: uppercase; letter-spacing: 0.04em; font-size: 10px; }
+.fb-node-title { overflow-wrap: anywhere; }
+.fb-node-code { font-size: 10px; opacity: 0.8; overflow-wrap: anywhere; }
+.fb-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.fb-list > li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; padding: 6px 8px; border: 1px solid var(--ds-border, #2a2a2a); border-radius: 8px; }
+.fb-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.fb-h { margin: 6px 0 0; font-size: 12px; color: var(--ds-text-muted, #9a9a9a); font-weight: 600; }
+.fb-inspector, .fb-import { display: grid; gap: 6px; padding: 8px; border: 1px solid var(--ds-border, #2a2a2a); border-radius: 8px; }
+.fb-link { background: none; border: 0; padding: 0; color: inherit; font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.fb-result { margin: 0; max-height: 180px; overflow: auto; white-space: pre-wrap; font-size: 11px; }

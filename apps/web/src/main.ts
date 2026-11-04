@@ -610,7 +610,7 @@ function render() {
           </nav>
         </div>
         <div class="lp-footer-mark" aria-hidden="true" data-reveal><span class="lp-footer-word">cactos</span><span class="lp-footer-word lp-footer-word-lit">cactos</span></div>
-        <div class="lp-footer-bottom"><span>© 2026 Cactos IDE</span><span>Software proprietário</span></div>
+        <div class="lp-footer-bottom"><span>© 2026 Cactos IDE</span></div>
       </footer>
     </div>
     ${state.message || state.error ? `<div class="toast ${state.error ? 'toast-error' : ''}" role="status">${escapeHtml(state.error || state.message)}<button data-action="clear-toast" aria-label="Fechar">×</button></div>` : ''}
@@ -680,7 +680,7 @@ function refreshReleasePanel(): void {
   refreshHeroDownload();
 }
 
-async function loadPublicRelease(): Promise<void> {
+async function loadPublicRelease(options: { fallbackToAlpha?: boolean } = {}): Promise<void> {
   const channel = selectedReleaseChannel;
   publicReleaseStatus = 'loading';
   refreshReleasePanel();
@@ -693,6 +693,11 @@ async function loadPublicRelease(): Promise<void> {
     publicReleaseStatus = 'ready';
   } catch {
     if (channel !== selectedReleaseChannel) return;
+    if (channel === 'stable' && options.fallbackToAlpha) {
+      selectedReleaseChannel = 'alpha';
+      await loadPublicRelease();
+      return;
+    }
     publicRelease = null;
     publicReleaseStatus = 'unavailable';
   }
@@ -1463,7 +1468,7 @@ async function loadDownloads() {
 }
 
 renderRoute();
-void loadPublicRelease();
+void loadPublicRelease({ fallbackToAlpha: true });
 void detectArchitecture().then((architecture) => {
   detectedArchitecture = architecture;
   refreshReleasePanel();

@@ -17,6 +17,13 @@ env:
 jobs:
   validate:
     runs-on: ubuntu-latest
+    env:
+      CACTOS_API_URL: ${{ vars.CACTOS_API_URL }}
+      CACTOS_PUBLIC_RELEASE_REPO: ${{ vars.CACTOS_PUBLIC_RELEASE_REPO }}
+      CACTOS_UPDATER_PUBLIC_KEY: ${{ vars.CACTOS_UPDATER_PUBLIC_KEY }}
+      CACTOS_UPDATER_ENDPOINT: ${{ vars.CACTOS_UPDATER_ENDPOINT }}
+      VITE_CACTOS_API_URL: ${{ vars.CACTOS_API_URL }}
+      VITE_REQUIRE_CACTOS_AUTH: 'true'
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -27,6 +34,20 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Validar configuração externa sem exibir valores sensíveis
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          for name in CACTOS_API_URL CACTOS_PUBLIC_RELEASE_REPO CACTOS_UPDATER_PUBLIC_KEY CACTOS_UPDATER_ENDPOINT TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::$name não está configurado."
+              exit 1
+            fi
+          done
+          test "$CACTOS_API_URL" = 'https://cactos-ide-api-staging-d4322b88bc0d.herokuapp.com'
+          test "$CACTOS_PUBLIC_RELEASE_REPO" = 'yagostn/cactos-ide-releases'
       - run: node scripts/check-release-version.mjs "$CACTOS_VERSION_TAG"
         env:
           CACTOS_VERSION_TAG: ${{ inputs.version_tag }}
@@ -61,10 +82,8 @@ jobs:
             arch: x64
     runs-on: ${{ matrix.os }}
     env:
-      CACTOS_UPDATER_PUBLIC_KEY: ${{ secrets.CACTOS_UPDATER_PUBLIC_KEY }}
-      CACTOS_UPDATER_ENDPOINT: ${{ secrets.CACTOS_UPDATER_ENDPOINT }}
-      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      CACTOS_UPDATER_PUBLIC_KEY: ${{ vars.CACTOS_UPDATER_PUBLIC_KEY }}
+      CACTOS_UPDATER_ENDPOINT: ${{ vars.CACTOS_UPDATER_ENDPOINT }}
       VITE_CACTOS_API_URL: ${{ vars.CACTOS_API_URL }}
       VITE_REQUIRE_CACTOS_AUTH: 'true'
     steps:
@@ -147,6 +166,9 @@ jobs:
             if (Test-Path $pfxPath) { Remove-Item -LiteralPath $pfxPath -Force }
           }
       - name: Validar configuração de assinatura
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: node scripts/prepare-tauri-release-config.mjs apps/desktop/src-tauri/tauri.release.conf.json
       - name: Gerar artefatos macOS com Developer ID
         if: runner.os == 'macOS' && env.CACTOS_MACOS_SIGNING == 'developer-id'
@@ -156,12 +178,20 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: pnpm --filter @cactos-ide/desktop tauri build --bundles "${{ matrix.bundle }}" --config src-tauri/tauri.release.conf.json
       - name: Gerar artefatos macOS com assinatura ad-hoc
         if: runner.os == 'macOS' && env.CACTOS_MACOS_SIGNING == 'adhoc'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: pnpm --filter @cactos-ide/desktop tauri build --bundles "${{ matrix.bundle }}" --config src-tauri/tauri.release.conf.json
       - name: Gerar artefatos Windows/Linux assinados pelo updater
         if: runner.os != 'macOS'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: pnpm --filter @cactos-ide/desktop tauri build --bundles "${{ matrix.bundle }}" --config src-tauri/tauri.release.conf.json
       - name: Validar assinatura Authenticode do instalador Windows
         if: runner.os == 'Windows'
@@ -211,7 +241,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       CACTOS_PUBLIC_RELEASE_REPO: ${{ vars.CACTOS_PUBLIC_RELEASE_REPO }}
-      CACTOS_UPDATER_PUBLIC_KEY: ${{ secrets.CACTOS_UPDATER_PUBLIC_KEY }}
+      CACTOS_UPDATER_PUBLIC_KEY: ${{ vars.CACTOS_UPDATER_PUBLIC_KEY }}
       CACTOS_VERIFY_SIGNATURES: 'true'
     steps:
       - uses: actions/checkout@v4

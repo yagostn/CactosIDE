@@ -6,7 +6,7 @@ export const TABS_STORAGE_KEY = 'cactos-ide.tabs.v1';
 
 export type TabKind = 'home' | 'canvas' | 'terminal' | 'chat' | 'file' | 'tool';
 /** Ferramentas que viviam no painel direito e agora abrem como aba central. */
-export type ToolKind = 'tasks' | 'agents' | 'workflows' | 'debug' | 'browser' | 'notes' | 'logs';
+export type ToolKind = 'tasks' | 'agents' | 'workflows' | 'debug' | 'browser' | 'notes' | 'logs' | 'exec';
 
 export type WorkspaceTab = {
   id: string;
@@ -20,6 +20,8 @@ export type WorkspaceTab = {
   path?: string;
   /** Ferramenta (kind = tool). */
   tool?: ToolKind;
+  /** Execução (tarefa do orquestrador) mostrada em uma aba de ferramenta "exec". */
+  taskId?: string | null;
   /** Sessão PTY associada (kind = terminal), usada para reanexar. */
   sessionId?: string | null;
   sshConnectionId?: string | null;
@@ -27,6 +29,8 @@ export type WorkspaceTab = {
   cwd?: string | null;
   /** Há processo/sessão viva (terminal) ou conversa em andamento. */
   live?: boolean;
+  /** O CLI no terminal exibe uma solicitação de autorização ou confirmação. Volátil. */
+  attention?: boolean;
   dirty?: boolean;
   /** Aba de agente CLI (kind = terminal): id do agente (ex.: claude) e executável detectado. */
   agentId?: string | null;
@@ -109,7 +113,7 @@ function persist(state: TabsState) {
     // não são retomados, apenas recriados ao abrir a aba.
     tabs: state.tabs.filter((tab) => PERSISTED_KINDS.includes(tab.kind)).map((tab) =>
       Object.fromEntries(
-        Object.entries(tab).filter(([key]) => key !== 'dirty' && key !== 'live' && key !== 'launch'),
+        Object.entries(tab).filter(([key]) => key !== 'dirty' && key !== 'live' && key !== 'launch' && key !== 'attention'),
       ) as WorkspaceTab,
     ),
     activeByProject: state.activeByProject,

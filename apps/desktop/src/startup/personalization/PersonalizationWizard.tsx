@@ -1,28 +1,15 @@
-import { useContext, useEffect, useMemo, useState } from 'react';
-import { CactosAuthContext } from '../../components/AuthGate';
-import { ClipboardList, FileDown, Palette, SquareTerminal, Code2 } from 'lucide-react';
-import { TerminalThemeSettings } from '../../components/settings/TerminalThemeSettings';
+import { useMemo } from 'react';
 import { ACCENTS, THEMES, usePreferences, type Preferences, type ThemeName } from '../../components/settings/preferences';
+import { effectivePalette } from '../../lib/editor-themes';
 import { detectInstalledMonospace } from '../../lib/installed-fonts';
-import { VscodeImportPanel } from '../../components/settings/VscodeImportPanel';
 import { CodePreview } from '../shared/CodePreview';
-import { GithubConnectCard } from '../shared/GithubConnectCard';
-import { OnboardingStepShell } from '../onboarding/OnboardingStepShell';
-import { scanEnvironment, type EnvironmentSummary } from '../setup-service';
-import { PERSONALIZATION_STEP_COUNT } from '../startup-state';
-import { useStartupStore } from '../startup-store';
+import { Row, Segmented, Select, Stepper, Toggle, type SelectOption } from '../shared/controls';
+import { EditorThemeGallery } from './EditorThemeGallery';
 
-const LABELS = ['Aparência', 'Editor', 'Terminal', 'Importar VS Code', 'Resumo'] as const;
-const COPY = [
-  { icon: <Palette size={20} />, title: 'Aparência', description: 'Tema, destaque e densidade. A pré-visualização é a própria interface.' },
-  { icon: <Code2 size={20} />, title: 'Editor', description: 'Fonte, tamanho e comportamento do código.' },
-  { icon: <SquareTerminal size={20} />, title: 'Terminal', description: 'Tema, fonte e cursor do terminal integrado.' },
-  { icon: <FileDown size={20} />, title: 'Importar do VS Code', description: 'Opcional. Escolha item a item o que trazer; extensões nunca são instaladas.' },
-  { icon: <ClipboardList size={20} />, title: 'Resumo', description: 'Suas escolhas. Agentes e GitHub já foram tratados antes e ficam em Configurações.' },
-] as const;
+/** "Personalização" = Aparência e editor + Terminal. Este arquivo concentra a etapa de aparência e o editor. */
 
 type Update = <K extends keyof Preferences>(key: K, value: Preferences[K]) => void;
-type ThemeMode = 'dark' | 'light' | 'system';
+export type ThemeMode = 'dark' | 'light' | 'system';
 
 export const themeModeOf = (preferences: Pick<Preferences, 'followSystem' | 'theme'>): ThemeMode =>
   preferences.followSystem ? 'system' : preferences.theme === 'Daylight' || preferences.theme === 'Paper' ? 'light' : 'dark';
@@ -32,179 +19,58 @@ export function applyThemeMode(mode: ThemeMode, update: Update): void {
   if (mode !== 'system') update('theme', (mode === 'light' ? 'Daylight' : 'Obsidian') satisfies ThemeName);
 }
 
-/** Segundo fluxo (pós-login): opcional, retomável e salvo de forma incremental a cada alteração. */
-export function PersonalizationWizard({ onDone }: { onDone: () => void }) {
-  const step = useStartupStore((state) => state.personalization.step);
-  const setStep = useStartupStore((state) => state.setPersonalizationStep);
-  const finish = useStartupStore((state) => state.finishPersonalization);
+/** Fontes que o editor e o terminal realmente aplicam (as demais caem no fallback Geist Mono). */
+export const MONO_FONTS = ['Geist Mono', 'SF Mono', 'JetBrains Mono', 'Menlo'] as const;
+
+/** `Geist Mono` vai dentro do app; as demais só valem se estiverem instaladas, senão o fallback é explicado. */
+export function fontOptions(installed: readonly string[] = detectInstalledMonospace()): Array<SelectOption<string>> {
+  return MONO_FONTS.map((name) => ({
+    value: name,
+    label: name,
+    hint: name === 'Geist Mono' ? 'incluída no app' : installed.includes(name) ? 'instalada' : 'não instalada · usa Geist Mono',
+    style: { fontFamily: `"${name}", "Geist Mono", monospace` },
+  }));
+}
+
+export function AppearanceEditorStep() {
   const { preferences, update } = usePreferences();
-  const session = useContext(CactosAuthContext) !== null;
-  const githubIntent = useStartupStore((state) => state.onboarding.choices.githubIntent);
-  const last = step === PERSONALIZATION_STEP_COUNT - 1;
-  const copy = COPY[step];
-
-  const close = (status: 'completed' | 'skipped') => {
-    finish(status);
-    onDone();
-  };
-
-  return (
-    <main className="fr-shell" data-tauri-drag-region>
-      <div className="fr-drag" data-tauri-drag-region />
-      <div className="fr-wizard" style={{ width: 'min(960px, 100%)' }}>
-        <OnboardingStepShell
-          step={step}
-          total={PERSONALIZATION_STEP_COUNT}
-          labels={LABELS}
-          icon={copy.icon}
-          title={copy.title}
-          description={copy.description}
-          onBack={step > 0 ? () => setStep(step - 1) : undefined}
-          onNext={() => (last ? close('completed') : setStep(step + 1))}
-          nextLabel={last ? 'Concluir' : 'Próximo'}
-          onSkip={() => close('skipped')}
-          final={last}
-        >
-          {step === 0 && <AppearanceStep preferences={preferences} update={update} />}
-          {step === 1 && <EditorStep preferences={preferences} update={update} />}
-          {step === 2 && <TerminalStep preferences={preferences} update={update} />}
-          {step === 3 && <VscodeImportPanel preferences={preferences} update={update} />}
-          {step === 4 && <SummaryStep preferences={preferences} />}
-        </OnboardingStepShell>
-        {githubIntent === 'connect' && session && (
-          <div className="fr-resume" role="region" aria-label="Conexão do GitHub pendente">
-            <p className="fr-muted">Você pediu para conectar o GitHub. Agora que está logado, continue quando quiser:</p>
-            <GithubConnectCard session={session} />
-          </div>
-        )}
-        <p className="fr-muted" style={{ textAlign: 'center', marginTop: 10 }}>Você pode refazer isto em Configurações a qualquer momento. “Pular por enquanto” mantém os padrões.</p>
-      </div>
-    </main>
-  );
-}
-
-function Radio<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: Array<{ id: T; label: string; swatch?: string }>; onChange: (value: T) => void }) {
-  return (
-    <div className="fr-field">
-      <span id={`fr-${label}`}>{label}</span>
-      <div className="fr-options" role="radiogroup" aria-labelledby={`fr-${label}`}>
-        {options.map((option) => (
-          <button key={option.id} type="button" role="radio" aria-checked={value === option.id} className="fr-opt" onClick={() => onChange(option.id)}>
-            {option.swatch && <i className="fr-swatch" style={{ background: option.swatch }} />}{option.label}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function AppearanceStep({ preferences, update }: { preferences: Preferences; update: Update }) {
-  return (
-    <div className="fr-split">
-      <div className="fr-body">
-        <Radio<ThemeMode> label="Tema" value={themeModeOf(preferences)} options={[{ id: 'dark', label: 'Escuro' }, { id: 'light', label: 'Claro' }, { id: 'system', label: 'Sistema' }]} onChange={(mode) => applyThemeMode(mode, update)} />
-        <div className="fr-field">
-          <span id="fr-temas">Tema da interface</span>
-          <div className="theme-cards" role="radiogroup" aria-labelledby="fr-temas">
-            {THEMES.map((theme) => (
-              <button key={theme.name} type="button" role="radio" aria-checked={!preferences.followSystem && preferences.theme === theme.name} aria-label={`Tema ${theme.name}`} className="theme-card" onClick={() => { update('followSystem', false); update('theme', theme.name); }}>
-                <i style={{ background: theme.background }}><b style={{ background: theme.sidebar }} /><u style={{ background: theme.foreground }} /><s style={{ background: ACCENTS.find((item) => item.name === 'Emerald')?.color ?? 'var(--primary)' }} /></i>
-                <span>{theme.name}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-        <Radio<Preferences['density']> label="Densidade" value={preferences.density === 'minimal' ? 'compact' : preferences.density} options={[{ id: 'compact', label: 'Compacta' }, { id: 'comfortable', label: 'Confortável' }]} onChange={(value) => update('density', value)} />
-      </div>
-      <ThemePreview preferences={preferences} />
-    </div>
-  );
-}
-
-function ThemePreview({ preferences }: { preferences: Preferences }) {
-  const theme = THEMES.find((item) => item.name === preferences.theme) ?? THEMES[0];
+  const fonts = useMemo(() => fontOptions(), []);
+  const mode = themeModeOf(preferences);
+  const light = mode === 'light';
+  const palette = effectivePalette(preferences.editorTheme, light).palette;
   const accent = ACCENTS.find((item) => item.name === 'Emerald')?.color ?? 'var(--primary)';
-  const pad = preferences.density === 'comfortable' ? 12 : 7;
   return (
-    <div className="fr-preview" aria-label="Pré-visualização do tema" role="img" style={{ background: theme.background, color: theme.foreground }}>
-      <div style={{ display: 'flex', gap: 10 }}>
-        <div style={{ width: 70, background: theme.sidebar, borderRadius: 6, padding: pad, display: 'flex', flexDirection: 'column', gap: pad }}>
-          <span style={{ height: 6, background: accent, borderRadius: 3 }} /><span style={{ height: 6, background: theme.foreground, opacity: .35, borderRadius: 3 }} /><span style={{ height: 6, background: theme.foreground, opacity: .35, borderRadius: 3 }} />
+    <div className="fr-stack-col">
+      <section className="fr-surface" aria-label="Aparência">
+        <h2 className="fr-h2">Aparência da interface</h2>
+        <Row label="Modo"><Segmented<ThemeMode> label="Modo do tema" value={mode} options={[{ value: 'dark', label: 'Escuro' }, { value: 'light', label: 'Claro' }, { value: 'system', label: 'Sistema' }]} onChange={(value) => applyThemeMode(value, update)} /></Row>
+        <div className="fr-themes" role="radiogroup" aria-label="Tema da interface">
+          {THEMES.map((theme) => (
+            <button key={theme.name} type="button" role="radio" aria-checked={!preferences.followSystem && preferences.theme === theme.name} aria-label={`Tema ${theme.name}`} className="fr-theme" onClick={() => { update('followSystem', false); update('theme', theme.name); }}>
+              <i style={{ background: theme.background }}><b style={{ background: theme.sidebar }} /><u style={{ background: theme.foreground }} /><s style={{ background: accent }} /></i>
+              <span>{theme.name}</span>
+            </button>
+          ))}
         </div>
-        <div style={{ flex: 1, background: theme.card, borderRadius: 6, padding: pad + 4 }}>
-          <strong style={{ display: 'block' }}>Cactos IDE</strong>
-          <div style={{ marginTop: pad, display: 'inline-block', padding: '3px 10px', borderRadius: 6, background: accent, color: '#fff', fontSize: 11 }}>Ação principal</div>
+        <Row label="Densidade" hint="Espaçamento da interface"><Segmented<'compact' | 'comfortable'> label="Densidade" value={preferences.density === 'comfortable' ? 'comfortable' : 'compact'} options={[{ value: 'compact', label: 'Compacta' }, { value: 'comfortable', label: 'Confortável' }]} onChange={(value) => update('density', value)} /></Row>
+      </section>
+
+      <section className="fr-surface" aria-label="Editor">
+        <h2 className="fr-h2">Editor de código</h2>
+        <EditorThemeGallery choice={preferences.editorTheme} light={light} onChange={(value) => update('editorTheme', value)} />
+        <div className="fr-split">
+          <div className="fr-controls">
+            <Row label="Fonte" hint="Aplicada ao Monaco"><Select label="Fonte do editor" value={preferences.editorFont} options={fonts} onChange={(value) => update('editorFont', value)} /></Row>
+            <Row label="Tamanho"><Stepper label="Tamanho da fonte do editor" value={preferences.editorFontSize} min={10} max={24} format={(value) => `${value} px`} onChange={(value) => update('editorFontSize', value)} /></Row>
+            <Row label="Altura da linha"><Stepper label="Altura da linha do editor" value={preferences.editorLineHeight} min={1} max={2} step={0.1} format={(value) => value.toFixed(1)} onChange={(value) => update('editorLineHeight', value)} /></Row>
+            <Row label="Tabulação"><Segmented<number> label="Tamanho da tabulação" value={preferences.tabSize} options={[{ value: 2, label: '2' }, { value: 4, label: '4' }, { value: 8, label: '8' }]} onChange={(value) => update('tabSize', value)} /></Row>
+            <Toggle label="Quebra de linha" description="Linhas longas continuam na linha seguinte." checked={preferences.wordWrap} onChange={(value) => update('wordWrap', value)} />
+            <Toggle label="Ligaduras" description="Só têm efeito em fontes que as suportam." checked={preferences.ligatures} onChange={(value) => update('ligatures', value)} />
+            <Toggle label="Minimapa" description="Visão geral do arquivo na lateral do editor." checked={preferences.minimap} onChange={(value) => update('minimap', value)} />
+          </div>
+          <CodePreview preferences={preferences} light={light} themePalette={palette} />
         </div>
-      </div>
+      </section>
     </div>
-  );
-}
-
-function EditorStep({ preferences, update }: { preferences: Preferences; update: Update }) {
-  const fonts = useMemo(() => {
-    const installed = detectInstalledMonospace();
-    return installed.includes(preferences.editorFont) || installed.length === 0 ? installed : [preferences.editorFont, ...installed];
-  }, [preferences.editorFont]);
-  return (
-    <div className="fr-split">
-      <div className="fr-body">
-        <label className="fr-field">Fonte monoespaçada
-          <select value={preferences.editorFont} onChange={(event) => update('editorFont', event.target.value)} disabled={fonts.length === 0}>
-            {fonts.length === 0 ? <option>{preferences.editorFont}</option> : fonts.map((font) => <option key={font}>{font}</option>)}
-          </select>
-          {fonts.length === 0 && <small>Não foi possível listar fontes instaladas; a fonte atual será mantida.</small>}
-        </label>
-        <label className="fr-field">Tamanho
-          <select value={preferences.editorFontSize} onChange={(event) => update('editorFontSize', Number(event.target.value))}>{[11, 12, 13, 14, 15, 16, 18].map((size) => <option key={size}>{size}</option>)}</select>
-        </label>
-        <label className="fr-field">Tamanho da tabulação
-          <select value={preferences.tabSize} onChange={(event) => update('tabSize', Number(event.target.value))}>{[2, 4, 8].map((size) => <option key={size}>{size}</option>)}</select>
-        </label>
-        <label className="fr-check"><input type="checkbox" checked={preferences.wordWrap} onChange={(event) => update('wordWrap', event.target.checked)} /><span>Quebra de linha automática</span></label>
-        <label className="fr-check"><input type="checkbox" checked={preferences.ligatures} onChange={(event) => update('ligatures', event.target.checked)} /><span>Ligaduras (só têm efeito em fontes que as suportam)</span></label>
-      </div>
-      <CodePreview preferences={preferences} light={themeModeOf(preferences) === 'light'} />
-    </div>
-  );
-}
-
-function TerminalStep({ preferences, update }: { preferences: Preferences; update: Update }) {
-  return (
-    <div className="fr-body">
-      <TerminalThemeSettings preferences={preferences} update={update} />
-      <div className="fr-split">
-        <label className="fr-field">Fonte do terminal
-          <select value={preferences.terminalFont} onChange={(event) => update('terminalFont', event.target.value)}>
-            {[...new Set([preferences.terminalFont, ...detectInstalledMonospace()])].map((font) => <option key={font}>{font}</option>)}
-          </select>
-        </label>
-        <label className="fr-field">Tamanho
-          <select value={preferences.terminalFontSize} onChange={(event) => update('terminalFontSize', Number(event.target.value))}>{[10, 11, 12, 13, 14, 16, 18].map((size) => <option key={size}>{size}</option>)}</select>
-        </label>
-      </div>
-      <label className="fr-check"><input type="checkbox" checked={preferences.terminalCursorBlink} onChange={(event) => update('terminalCursorBlink', event.target.checked)} /><span>Cursor piscante</span></label>
-      <p className="fr-muted">Shell padrão: <strong>Indisponível</strong> — o backend usa o shell do sistema e ainda não permite escolher outro, então nada é salvo aqui.</p>
-    </div>
-  );
-}
-
-const GITHUB_LABEL = { connect: 'Autorização pendente (feita após o login, em Configurações → Integrações)', existing: 'Usando a sessão do GitHub CLI', later: 'Configurar depois' } as const;
-
-function SummaryStep({ preferences }: { preferences: Preferences }) {
-  const githubIntent = useStartupStore((state) => state.onboarding.choices.githubIntent);
-  const [env, setEnv] = useState<EnvironmentSummary | null>(null);
-  useEffect(() => { let cancelled = false; scanEnvironment().then((value) => !cancelled && setEnv(value)).catch(() => undefined); return () => { cancelled = true; }; }, []);
-  const enabled = env?.agents.filter((agent) => agent.status === 'active') ?? [];
-  const rows: Array<[string, string]> = [
-    ['Tema', preferences.followSystem ? 'Segue o sistema' : preferences.theme],
-    ['Editor', `${preferences.editorFont} · ${preferences.editorFontSize}px · tab ${preferences.tabSize}`],
-    ['Terminal', `${preferences.terminalFont} · ${preferences.terminalFontSize}px`],
-    ['Agentes habilitados', env ? (enabled.length ? enabled.map((agent) => agent.name).join(', ') : 'Nenhum') : 'Verificando…'],
-    ['GitHub', githubIntent ? GITHUB_LABEL[githubIntent] : 'Não configurado'],
-  ];
-  return (
-    <dl className="sum-grid" aria-label="Resumo das escolhas">
-      {rows.map(([label, value]) => <div key={label} className="sum-row"><dt>{label}</dt><dd>{value}</dd></div>)}
-    </dl>
   );
 }

@@ -16,7 +16,7 @@ A assinatura do updater e a assinatura de código Apple têm propósitos diferen
 - Opcional: `APPLE_CERTIFICATE_PASSWORD`, senha usada ao exportar o `.p12`.
 - Opcional: `APPLE_ID`, `APPLE_PASSWORD` e `APPLE_TEAM_ID`, credenciais para notarização Apple.
 - `TAURI_SIGNING_PRIVATE_KEY` e `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: assinatura do updater Tauri.
-- `CACTOS_UPDATER_PUBLIC_KEY` e `CACTOS_UPDATER_ENDPOINT`: chave pública e endpoint HTTPS do updater.
+- Variables `CACTOS_UPDATER_PUBLIC_KEY` e `CACTOS_UPDATER_ENDPOINT`: chave pública e endpoint HTTPS do updater.
 
 Sem nenhum dos cinco secrets Apple, o workflow assina o bundle de forma ad-hoc e valida com `codesign --verify --deep --strict`. Com os cinco, usa Developer ID e também valida Gatekeeper (`spctl --assess`) e o ticket stapled do DMG (`xcrun stapler validate`). Se só parte dos secrets estiver configurada, o job falha. Essas verificações ainda precisam rodar num workflow real.
 
@@ -30,6 +30,6 @@ Se o certificado não estiver configurado, o job continua gerando o pacote assin
 
 ## Publicação e updater
 
-Depois de revisar os artefatos e checksums do workflow, o mantenedor autorizado pode publicar o pacote no repositório público de binários. O `latest.json` versionado dentro da release é validado pela API antes de ser servido no endpoint do canal. Essa etapa é separada da geração de artefatos e requer aprovação explícita. Antes de produção, instalar uma versão anterior assinada num dispositivo de teste e confirmar detecção, verificação de assinatura, atualização, preservação de dados e reinício.
+Depois de revisar os artefatos e checksums, o workflow manual `Publish release` usa um GitHub App limitado ao repositório de distribuição para criar um rascunho. A promoção de rascunho para release é outra execução manual, protegida pelo environment `cactos-releases`, por confirmação textual e por autorização explícita. O `GITHUB_TOKEN` do repositório principal não recebe escrita no repositório externo. Antes de publicar, instalar uma versão anterior assinada num dispositivo de teste e confirmar detecção, verificação de assinatura, atualização, preservação de dados e reinício.
 
 Não publicar releases enquanto os secrets, os domínios, a política de rollback e os testes por sistema/arquitetura não estiverem validados. Windows e Linux também precisam de verificação nos respectivos runners; assinatura de executáveis Windows depende de certificado disponível e não é declarada por este workflow como validada.

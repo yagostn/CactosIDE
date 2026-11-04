@@ -1,11 +1,15 @@
 import { useEffect, useState } from 'react';
-import { FolderGit2, FolderOpen, Globe, Loader2, Plus, Server, Settings, SlidersHorizontal, ListChecks } from 'lucide-react';
+import { ArrowUpRight, FolderClock, FolderOpen, GitFork, ListChecks, Loader2, Plus, Server, Settings, SlidersHorizontal } from 'lucide-react';
 import type { Project } from '@cactos-ide/shared-types';
 import { AccountBadge } from '../../components/layout/AccountBadge';
+import { WorkspaceSwitcher } from '../../components/layout/WorkspaceSwitcher';
 import { OwnerAvatar } from '../../components/projects/OwnerAvatar';
+import { relativeTime } from '../../lib/chat-history';
+import { abbreviatePath, sshLabel } from '../../lib/path-display';
 import { gitBranches, gitRemoteUrl, isTauriRuntime } from '../../lib/runtime';
 import { parseGitHubRemote } from '../../lib/git-remote';
 import { readGitSetup } from '../setup-service';
+import { BrandLogo } from '../shared/BrandLogo';
 
 export type HomeAction = 'open' | 'clone' | 'create' | 'ssh';
 
@@ -23,13 +27,19 @@ type Props = {
 };
 
 const ACTIONS: Array<{ id: HomeAction; icon: typeof FolderOpen; title: string; text: string }> = [
-  { id: 'open', icon: FolderOpen, title: 'Abrir pasta', text: 'Escolha uma pasta ou repositório existente.' },
-  { id: 'clone', icon: Globe, title: 'Clonar repositório', text: 'Traga um repositório Git por URL.' },
-  { id: 'create', icon: Plus, title: 'Criar projeto', text: 'Comece numa pasta nova.' },
-  { id: 'ssh', icon: Server, title: 'Conectar a um host SSH', text: 'Abra uma pasta em um servidor remoto.' },
+  { id: 'open', icon: FolderOpen, title: 'Abrir pasta', text: 'Continue trabalhando em um projeto local.' },
+  { id: 'clone', icon: GitFork, title: 'Clonar repositório', text: 'Importe um projeto a partir de uma URL Git.' },
+  { id: 'create', icon: Plus, title: 'Criar projeto', text: 'Inicie um novo projeto no seu ambiente.' },
+  { id: 'ssh', icon: Server, title: 'Conectar via SSH', text: 'Acesse projetos em um servidor remoto.' },
 ];
 
-/** Home sem projeto aberto: sem sidebars nem painéis. Nada é criado, clonado ou conectado sem uma ação explícita. */
+/** Quantos projetos recentes a Home lista (a lista completa continua na barra lateral da IDE). */
+export const RECENT_LIMIT = 8;
+
+/**
+ * Home sem projeto aberto: sem sidebars nem painéis. Nada é criado, clonado ou conectado sem uma ação explícita.
+ * A barra superior usa a logo completa oficial e respeita os controles nativos (macOS reserva o canto esquerdo).
+ */
 export function EmptyWorkspaceHome({ projects, pendingSetup, error, busy, onAction, onOpenProject, onOpenSettings, onContinueSetup, onPersonalize, onDismissError }: Props) {
   const [gitMissing, setGitMissing] = useState(false);
   useEffect(() => {
@@ -40,16 +50,21 @@ export function EmptyWorkspaceHome({ projects, pendingSetup, error, busy, onActi
   return (
     <div className="eh-shell" data-tauri-drag-region>
       <header className="eh-top" data-tauri-drag-region>
-        <span className="eh-brand"><img src="/brand/cactos-mark-green.png" alt="" /> Cactos IDE</span>
+        <span className="eh-brand" data-tauri-drag-region><BrandLogo variant="sm" className="eh-logo" /></span>
         <span className="fr-spacer" data-tauri-drag-region />
-        <span style={{ marginLeft: 'auto' }}><AccountBadge /></span>
-        <button type="button" className="fr-btn fr-btn--ghost" onClick={onOpenSettings} aria-label="Abrir configurações"><Settings size={14} aria-hidden /> Configurações</button>
+        <AccountBadge size={30} />
+        <button type="button" className="eh-settings" onClick={onOpenSettings} aria-label="Abrir configurações" title="Configurações"><Settings size={17} aria-hidden /><span>Configurações</span></button>
       </header>
       <main className="eh-main">
         <div className="eh-content">
           <div className="eh-hello">
-            <h1>Bem-vindo à Cactos IDE</h1>
-            <p>Abra um projeto para começar. Nada é criado ou conectado até você escolher.</p>
+            <h1>Bem-vindo ao seu espaço de desenvolvimento.</h1>
+            <p>Escolha como deseja começar. Seus projetos, ferramentas e agentes estão a poucos cliques de distância.</p>
+          </div>
+
+          <div className="eh-workspace" role="group" aria-label="Espaço de trabalho">
+            <span className="eh-workspace-label">Espaço de trabalho</span>
+            <WorkspaceSwitcher variant="home" />
           </div>
 
           {error && <div role="alert" className="eh-error">{error} <button type="button" className="fr-link" onClick={onDismissError}>Dispensar</button></div>}
@@ -58,8 +73,9 @@ export function EmptyWorkspaceHome({ projects, pendingSetup, error, busy, onActi
           <div className="eh-actions" role="group" aria-label="Começar">
             {ACTIONS.map(({ id, icon: Icon, title, text }) => (
               <button key={id} type="button" className="eh-action" disabled={busy !== null || (id === 'clone' && gitMissing)} onClick={() => onAction(id)}>
-                {busy === id ? <Loader2 size={20} className="fr-spin" aria-hidden /> : <Icon size={20} aria-hidden />}
-                <strong>{title}</strong><span>{text}</span>
+                <span className="eh-action-icon">{busy === id ? <Loader2 size={18} className="fr-spin" aria-hidden /> : <Icon size={18} aria-hidden />}</span>
+                <strong>{title}</strong>
+                <span className="eh-action-text">{text}</span>
               </button>
             ))}
           </div>
@@ -76,16 +92,21 @@ export function EmptyWorkspaceHome({ projects, pendingSetup, error, busy, onActi
           <section className="eh-section" aria-labelledby="eh-recents">
             <h2 id="eh-recents">Projetos recentes</h2>
             {projects.length === 0 ? (
-              <div className="eh-empty"><FolderGit2 size={22} aria-hidden /><p>Você ainda não abriu nenhum projeto. Use uma das ações acima.</p></div>
+              <div className="eh-empty">
+                <span className="eh-empty-icon" aria-hidden><FolderClock size={24} /></span>
+                <strong>Nenhum projeto recente</strong>
+                <p>Os projetos que você abrir aparecerão aqui para acesso rápido.</p>
+              </div>
             ) : (
               <ul className="eh-recents">
-                {projects.map((project) => <RecentProject key={project.id} project={project} onOpen={() => onOpenProject(project)} />)}
+                {projects.slice(0, RECENT_LIMIT).map((project) => <RecentProject key={project.id} project={project} onOpen={() => onOpenProject(project)} />)}
               </ul>
             )}
           </section>
 
-          <div>
-            <button type="button" className="fr-btn fr-btn--ghost" onClick={onPersonalize}><SlidersHorizontal size={14} aria-hidden /> Personalizar IDE</button>
+          <div className="eh-personalize">
+            <span>Interface, editor, terminal e preferências.</span>
+            <button type="button" className="fr-btn" onClick={onPersonalize}><SlidersHorizontal size={14} aria-hidden /> Personalizar IDE</button>
           </div>
         </div>
       </main>
@@ -104,13 +125,21 @@ function RecentProject({ project, onOpen }: { project: Project; onOpen: () => vo
     gitRemoteUrl(project.path).then((url) => !cancelled && setOwner(parseGitHubRemote(url)?.owner ?? null)).catch(() => undefined);
     return () => { cancelled = true; };
   }, [project.path, remote]);
+  const opened = project.updatedAt && !Number.isNaN(Date.parse(project.updatedAt)) ? relativeTime(project.updatedAt) : null;
   return (
     <li>
       <button type="button" className="eh-recent" onClick={onOpen} aria-label={`Reabrir ${project.name}`}>
-        <OwnerAvatar owner={owner} fallbackLabel={project.name} size={22} />
-        <span className="eh-recent-name">{project.name}</span>
-        <span className="eh-recent-path">{remote ? `SSH · ${project.path.replace(/^ssh:\/\//, '')}` : project.path}</span>
-        {branch && <span className="fr-badge" data-tone="muted">{branch}</span>}
+        <OwnerAvatar owner={owner} fallbackLabel={project.name} size={30} />
+        <span className="eh-recent-main">
+          <span className="eh-recent-name">{project.name}</span>
+          <span className="eh-recent-path" title={remote ? project.path : project.path}>{remote ? `SSH · ${sshLabel(project.path)}` : abbreviatePath(project.path)}</span>
+        </span>
+        <span className="eh-recent-meta">
+          <span className="fr-badge" data-tone={remote ? 'warn' : 'muted'}>{remote ? 'Remoto' : 'Local'}</span>
+          {branch && <span className="fr-badge" data-tone="muted">{branch}</span>}
+          {opened && <time className="eh-recent-when" dateTime={project.updatedAt}>{opened}</time>}
+        </span>
+        <ArrowUpRight size={15} className="eh-recent-go" aria-hidden />
       </button>
     </li>
   );

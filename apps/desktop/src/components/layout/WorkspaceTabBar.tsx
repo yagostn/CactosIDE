@@ -15,7 +15,7 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
-import type { TabKind, WorkspaceTab } from '../../stores/workspace-tabs-store';
+import type { TabKind, ToolKind, WorkspaceTab } from '../../stores/workspace-tabs-store';
 import { IconButton } from '../shared/IconButton';
 import { Menu } from '../shared/Menu';
 import { CanvasIcon } from '../shared/CanvasIcon';
@@ -32,7 +32,7 @@ const KIND_ICON: Record<TabKind, LucideIcon | typeof CanvasIcon> = {
   tool: Bot,
 };
 
-const TOOL_ICON = { tasks: ListTodo, agents: Bot, workflows: Workflow, debug: Bug, browser: Globe, notes: NotebookPen, logs: ScrollText } as const;
+const TOOL_ICON = { tasks: ListTodo, agents: Bot, workflows: Workflow, debug: Bug, browser: Globe, notes: NotebookPen, logs: ScrollText, exec: ScrollText } as const satisfies Record<ToolKind, unknown>;
 
 type WorkspaceTabBarProps = {
   tabs: WorkspaceTab[];

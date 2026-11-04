@@ -441,6 +441,22 @@ pub(crate) async fn start_task<R: AgentRunner>(
         if let Some(path) = &target.worktree_path {
             cwd = path.clone();
         }
+    } else if let Some(upstream) = upstream_worktree(&task, &all).filter(|_| {
+        task.sandbox == "read-only" && task.isolation != "worktree" && task.kind == "task"
+    }) {
+        // Etapa somente leitura que depende de UMA tarefa com worktree: lê o trabalho dela (ainda não integrado),
+        // sem poder escrever nele.
+        add_event(
+            db,
+            &task.project_path,
+            Some(&task.id),
+            "context.workdir",
+            "supervisor",
+            "Leitura no worktree da etapa anterior (resultado ainda não integrado ao projeto)",
+            serde_json::json!({ "path": upstream }),
+        )
+        .await?;
+        cwd = upstream;
     } else if task.isolation == "worktree" {
         if worktree_path.is_none() {
             let project = task.project_path.clone();
@@ -490,7 +506,7 @@ pub(crate) async fn start_task<R: AgentRunner>(
     }
 
     // Contexto: só o necessário (memória relevante + resultados das dependências + mensagens pendentes).
-    let memory = list_memory(db, &task.project_path).await?;
+    let memory = crate::workspace_context::memory_for_task(db, &task.project_path).await?;
     let (selected, omitted) = select_memory(
         &memory,
         &format!("{} {}", task.title, task.description),
@@ -755,6 +771,36 @@ async fn finalize_success(
     Ok(())
 }
 
+/// Worktree (existente em disco) do qual a tarefa deve ler: o da dependência que tem um. Etapas somente leitura sem
+/// worktree próprio (revisão, análise) são transparentes: a busca continua nas dependências delas, para que uma cadeia
+/// implementa → revisa → analisa leia sempre o código da implementação. Nenhum ou vários worktrees distintos → `None`.
+fn upstream_worktree(task: &Task, all: &[Task]) -> Option<String> {
+    fn collect(task: &Task, all: &[Task], seen: &mut Vec<String>, found: &mut Vec<String>) {
+        for dependency in task
+            .depends_on
+            .iter()
+            .filter_map(|id| all.iter().find(|t| &t.id == id))
+        {
+            if seen.contains(&dependency.id) {
+                continue;
+            }
+            seen.push(dependency.id.clone());
+            match &dependency.worktree_path {
+                Some(path) if std::path::Path::new(path).is_dir() => {
+                    if !found.contains(path) {
+                        found.push(path.clone());
+                    }
+                }
+                _ if dependency.sandbox == "read-only" => collect(dependency, all, seen, found),
+                _ => {}
+            }
+        }
+    }
+    let (mut seen, mut found) = (vec![task.id.clone()], Vec::new());
+    collect(task, all, &mut seen, &mut found);
+    (found.len() == 1).then(|| found.remove(0))
+}
+
 /// Atualiza o estado das tarefas a partir das sessões reais, propaga bloqueios e (opcionalmente) despacha as prontas.
 pub(crate) async fn reconcile<R: AgentRunner>(
     db: &SqlitePool,
@@ -787,7 +833,11 @@ pub(crate) async fn reconcile<R: AgentRunner>(
         match runner.session(&session_id).await? {
             Some(info) if info.status == "running" => {}
             Some(info) if info.status == "completed" => {
-                finalize_success(db, &task, info.final_message).await?;
+                if task.created_by == crate::exec_link::CHAT_ORIGIN {
+                    crate::exec_link::finish_chat_task(db, &task, info.final_message).await?;
+                } else {
+                    finalize_success(db, &task, info.final_message).await?;
+                }
                 report.finished += 1;
             }
             Some(info) if info.status == "cancelled" => {
@@ -825,6 +875,17 @@ pub(crate) async fn reconcile<R: AgentRunner>(
                 )
                 .await?;
                 report.failed += 1;
+                let failed = get_task(db, &task.id).await?;
+                // Conversa do Chat não troca de agente sozinha: o usuário está olhando para ela.
+                if failed.created_by != crate::exec_link::CHAT_ORIGIN {
+                    let _ = crate::orch_fallback::try_fallback(
+                        db,
+                        runner,
+                        &failed,
+                        &failed.error.clone().unwrap_or_default(),
+                    )
+                    .await;
+                }
             }
         }
     }
@@ -899,7 +960,7 @@ pub(crate) async fn cancel_task<R: AgentRunner>(
             runner.cancel(&task.project_path, session).await?;
         }
     }
-    transition(
+    let cancelled = transition(
         db,
         task_id,
         "cancelled",
@@ -910,7 +971,25 @@ pub(crate) async fn cancel_task<R: AgentRunner>(
             ..Default::default()
         },
     )
-    .await
+    .await?;
+    // Propagação: quem dependia desta tarefa fica bloqueado agora (com o motivo), sem esperar o próximo ciclo.
+    for (id, reason) in dependency_block_changes(&list_tasks(db, &task.project_path).await?) {
+        if let Some(reason) = reason {
+            transition(
+                db,
+                &id,
+                "blocked",
+                "supervisor",
+                &reason,
+                RuntimeUpdate {
+                    blocked_reason: Some(Some(reason.clone())),
+                    ..Default::default()
+                },
+            )
+            .await?;
+        }
+    }
+    Ok(cancelled)
 }
 
 /// Envia uma mensagem a uma tarefa (entregue no próximo início/retomada dela) e deixa o registro no histórico.
@@ -1400,7 +1479,7 @@ pub(crate) async fn start_plan<R: AgentRunner>(
         )));
     }
     let plan = create_plan(db, project_path, goal, agent_id).await?;
-    let memory = list_memory(db, project_path).await?;
+    let memory = crate::workspace_context::memory_for_task(db, project_path).await?;
     let (selected, _) = select_memory(&memory, goal, &[], 2500);
     let summary = selected
         .iter()
@@ -2037,6 +2116,261 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn cancelar_propaga_bloqueio_imediato_aos_dependentes() {
+        let db = memory_db().await;
+        let d = repo("cancel-prop");
+        let p = d.display().to_string();
+        let runner = FakeRunner::new();
+        runner.behave("claude", Behavior::Hang);
+        let a = task(&db, &p, "A", "claude").await;
+        let b = create_task(
+            &db,
+            &p,
+            TaskInput {
+                assignee: Some("codex".into()),
+                depends_on: vec![a.id.clone()],
+                ..input("B depende de A")
+            },
+            "task",
+            None,
+            "user",
+        )
+        .await
+        .unwrap();
+        start_task(&db, &runner, &a.id, StartOptions::default(), "user")
+            .await
+            .unwrap();
+        cancel_task(&db, &runner, &a.id, "user").await.unwrap();
+        assert_eq!(status(&db, &a.id).await, "cancelled");
+        let blocked = get_task(&db, &b.id).await.unwrap();
+        assert_eq!(blocked.status, "blocked", "dependente bloqueado na hora");
+        assert!(blocked
+            .blocked_reason
+            .unwrap_or_default()
+            .contains("dependência"));
+        assert!(
+            runner.state.lock().unwrap().cancelled.len() == 1,
+            "a sessão em execução foi cancelada"
+        );
+        cleanup(&d);
+    }
+
+    #[tokio::test]
+    async fn revisor_somente_leitura_le_o_worktree_da_etapa_anterior() {
+        let db = memory_db().await;
+        let d = repo("upstream");
+        let p = d.display().to_string();
+        let runner = FakeRunner::new();
+        let impl_task = create_task(
+            &db,
+            &p,
+            TaskInput {
+                assignee: Some("codex".into()),
+                sandbox: Some("workspace-write".into()),
+                isolation: Some("worktree".into()),
+                ..input("implementa")
+            },
+            "task",
+            None,
+            "user",
+        )
+        .await
+        .unwrap();
+        start_task(&db, &runner, &impl_task.id, StartOptions::default(), "user")
+            .await
+            .unwrap();
+        reconcile(&db, &runner, &p).await.unwrap();
+        let worktree = get_task(&db, &impl_task.id)
+            .await
+            .unwrap()
+            .worktree_path
+            .unwrap();
+        sqlx::query("UPDATE orch_tasks SET status = 'done' WHERE id = ?")
+            .bind(&impl_task.id)
+            .execute(&db)
+            .await
+            .unwrap();
+        let reviewer = create_task(
+            &db,
+            &p,
+            TaskInput {
+                assignee: Some("claude".into()),
+                depends_on: vec![impl_task.id.clone()],
+                ..input("revisa")
+            },
+            "task",
+            None,
+            "user",
+        )
+        .await
+        .unwrap();
+        start_task(&db, &runner, &reviewer.id, StartOptions::default(), "user")
+            .await
+            .unwrap();
+        let started = runner.started();
+        assert_eq!(started.last().unwrap().project_path, worktree);
+        assert_eq!(started.last().unwrap().sandbox, "read-only");
+    }
+
+    /// Regressão da homologação real (implementa → revisa → analisa qualidade): a 3ª etapa depende só da revisão,
+    /// que não tem worktree próprio, e lia o projeto principal onde o código da 1ª etapa ainda não existe.
+    #[tokio::test]
+    async fn terceira_etapa_somente_leitura_herda_o_worktree_da_primeira() {
+        let db = memory_db().await;
+        let d = repo("upstream-transitivo");
+        let p = d.display().to_string();
+        let runner = FakeRunner::new();
+        let impl_task = create_task(
+            &db,
+            &p,
+            TaskInput {
+                assignee: Some("claude".into()),
+                sandbox: Some("workspace-write".into()),
+                isolation: Some("worktree".into()),
+                ..input("implementa")
+            },
+            "task",
+            None,
+            "user",
+        )
+        .await
+        .unwrap();
+        start_task(&db, &runner, &impl_task.id, StartOptions::default(), "user")
+            .await
+            .unwrap();
+        reconcile(&db, &runner, &p).await.unwrap();
+        let worktree = get_task(&db, &impl_task.id)
+            .await
+            .unwrap()
+            .worktree_path
+            .unwrap();
+        sqlx::query("UPDATE orch_tasks SET status = 'done' WHERE id = ?")
+            .bind(&impl_task.id)
+            .execute(&db)
+            .await
+            .unwrap();
+        let reviewer = create_task(
+            &db,
+            &p,
+            TaskInput {
+                assignee: Some("codex".into()),
+                depends_on: vec![impl_task.id.clone()],
+                ..input("revisa")
+            },
+            "task",
+            None,
+            "user",
+        )
+        .await
+        .unwrap();
+        start_task(&db, &runner, &reviewer.id, StartOptions::default(), "user")
+            .await
+            .unwrap();
+        sqlx::query("UPDATE orch_tasks SET status = 'done' WHERE id = ?")
+            .bind(&reviewer.id)
+            .execute(&db)
+            .await
+            .unwrap();
+        let quality = create_task(
+            &db,
+            &p,
+            TaskInput {
+                assignee: Some("claude".into()),
+                depends_on: vec![reviewer.id.clone()],
+                ..input("analisa qualidade")
+            },
+            "task",
+            None,
+            "user",
+        )
+        .await
+        .unwrap();
+        start_task(&db, &runner, &quality.id, StartOptions::default(), "user")
+            .await
+            .unwrap();
+        let started = runner.started();
+        assert_eq!(started.last().unwrap().project_path, worktree);
+        assert_eq!(started.last().unwrap().sandbox, "read-only");
+    }
+
+    async fn chat_session(db: &SqlitePool, runner: &FakeRunner, project: &str) -> String {
+        let id = runner
+            .start(StartRequest {
+                project_path: project.into(),
+                agent_id: "claude".into(),
+                prompt: "oi".into(),
+                sandbox: "read-only".into(),
+                model: None,
+                approval_id: None,
+            })
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO agent_sessions (id, agent_id, project_path, cwd, status, sandbox, created_at, started_at) VALUES (?, 'claude', ?, ?, 'running', 'read-only', 't', 't')")
+            .bind(&id).bind(project).bind(project).execute(db).await.unwrap();
+        id
+    }
+
+    #[tokio::test]
+    async fn sessao_do_chat_adotada_conclui_direto_sem_revisao_nem_memoria() {
+        let db = memory_db().await;
+        let runner = FakeRunner::new();
+        runner.behave(
+            "claude",
+            Behavior::Complete {
+                after: 1,
+                message: "resposta final".into(),
+            },
+        );
+        let session = chat_session(&db, &runner, "/work/chat").await;
+        let task = crate::exec_link::adopt_session(&db, "/work/chat", &session, "oi")
+            .await
+            .unwrap();
+        let report = reconcile(&db, &runner, "/work/chat").await.unwrap();
+        assert_eq!(report.finished, 1);
+        let done = get_task(&db, &task.id).await.unwrap();
+        assert_eq!(done.status, "done");
+        assert_eq!(done.result.as_deref(), Some("resposta final"));
+        let kinds: Vec<String> = list_events(&db, "/work/chat", Some(&task.id), 50)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|e| e.kind)
+            .collect();
+        assert!(kinds.contains(&"task.done".to_string()));
+        assert!(!kinds.contains(&"task.review".to_string()));
+        let memories: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM orch_memory")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        assert_eq!(memories, 0);
+    }
+
+    #[tokio::test]
+    async fn sessao_do_chat_que_falha_nao_aciona_fallback_para_outro_agente() {
+        let db = memory_db().await;
+        let runner = FakeRunner::new();
+        runner.behave(
+            "claude",
+            Behavior::Fail {
+                after: 1,
+                error: "quebrou".into(),
+            },
+        );
+        let session = chat_session(&db, &runner, "/work/chat").await;
+        let task = crate::exec_link::adopt_session(&db, "/work/chat", &session, "oi")
+            .await
+            .unwrap();
+        let before = runner.started().len();
+        reconcile(&db, &runner, "/work/chat").await.unwrap();
+        assert_eq!(get_task(&db, &task.id).await.unwrap().status, "failed");
+        assert_eq!(
+            runner.started().len(),
+            before,
+            "nenhum agente novo iniciado"
+        );
+    }
+
+    #[tokio::test]
     async fn agente_dizer_que_terminou_nao_conclui_a_tarefa_so_evidencia_conclui() {
         let db = memory_db().await;
         let d = repo("evidencia");
@@ -2480,6 +2814,7 @@ mod tests {
                 max_per_agent: 1,
                 auto_dispatch: true,
                 auto_assign: false,
+                auto_fallback: false,
             },
         )
         .await
@@ -2515,6 +2850,7 @@ mod tests {
                 max_per_agent: 3,
                 auto_dispatch: false,
                 auto_assign: false,
+                auto_fallback: false,
             },
         )
         .await
@@ -2538,6 +2874,7 @@ mod tests {
                 max_per_agent: 3,
                 auto_dispatch: true,
                 auto_assign: false,
+                auto_fallback: false,
             },
         )
         .await
@@ -2574,6 +2911,7 @@ mod tests {
                 max_per_agent: 2,
                 auto_dispatch: true,
                 auto_assign: false,
+                auto_fallback: false,
             },
         )
         .await

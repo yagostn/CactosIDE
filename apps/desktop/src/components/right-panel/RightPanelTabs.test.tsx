@@ -10,10 +10,10 @@ describe('RightPanelTabs', () => {
     useRightPanelStore.setState({ activeByWorkspace: {}, fallback: 'files' });
   });
 
-  it('expõe somente Arquivos, Git e Processos, nessa ordem, com a ativa marcada', () => {
+  it('expõe Arquivos, Git, Processos e Agentes, nessa ordem, com a ativa marcada', () => {
     render(<TooltipProvider><RightPanelTabs active="git" onChange={vi.fn()} /></TooltipProvider>);
     const tabs = screen.getAllByRole('tab');
-    expect(tabs.map((tab) => tab.getAttribute('aria-label'))).toEqual(['Arquivos', 'Git', 'Processos']);
+    expect(tabs.map((tab) => tab.getAttribute('aria-label'))).toEqual(['Arquivos', 'Git', 'Processos', 'Agentes']);
     expect(tabs[1]).toHaveAttribute('aria-selected', 'true');
     expect(tabs[0]).toHaveAttribute('tabindex', '-1');
   });
@@ -22,11 +22,13 @@ describe('RightPanelTabs', () => {
     const onChange = vi.fn();
     render(<TooltipProvider><RightPanelTabs active="processes" onChange={onChange} /></TooltipProvider>);
     fireEvent.keyDown(screen.getByRole('tablist'), { key: 'ArrowRight' });
-    expect(onChange).toHaveBeenLastCalledWith('files');
+    expect(onChange).toHaveBeenLastCalledWith('agents');
     fireEvent.keyDown(screen.getByRole('tablist'), { key: 'ArrowLeft' });
     expect(onChange).toHaveBeenLastCalledWith('git');
     fireEvent.click(screen.getByRole('tab', { name: 'Arquivos' }));
     expect(onChange).toHaveBeenLastCalledWith('files');
+    fireEvent.click(screen.getByRole('tab', { name: 'Agentes' }));
+    expect(onChange).toHaveBeenLastCalledWith('agents');
   });
 
   it('persiste a aba ativa por workspace com fallback global', () => {
