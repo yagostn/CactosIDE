@@ -26,7 +26,7 @@ if (baseUrl) {
 
 const files = collectInstallers(bundleDir);
 if (files.length === 0) throw new Error(`Nenhum instalador encontrado em ${bundleDir}.`);
-const updaterFiles = collectUpdaterArtifacts(bundleDir);
+const updaterFiles = collectUpdaterArtifacts(bundleDir, platform);
 if (process.env.TAURI_SIGNING_PRIVATE_KEY && updaterFiles.length === 0) {
   throw new Error(
     'Nenhum bundle do updater Tauri (.app.tar.gz, .nsis.zip ou .AppImage.tar.gz) foi encontrado no build assinado.',
@@ -175,15 +175,19 @@ function collectInstallers(directory) {
     .sort((left, right) => left.name.localeCompare(right.name));
 }
 
-function collectUpdaterArtifacts(directory) {
+function collectUpdaterArtifacts(directory, platform) {
   const entries = readdirSync(directory, { withFileTypes: true });
   return entries
     .flatMap((entry) => {
       const path = join(directory, entry.name);
-      if (entry.isDirectory()) return collectUpdaterArtifacts(path);
+      if (entry.isDirectory()) return collectUpdaterArtifacts(path, platform);
       if (
         !entry.isFile() ||
-        !/(?:\.app\.tar\.gz|\.nsis\.zip|\.AppImage\.tar\.gz)$/i.test(entry.name)
+        !(
+          (platform === 'windows' && /\.nsis\.zip$/i.test(entry.name)) ||
+          (platform === 'macos' && /\.app\.tar\.gz$/i.test(entry.name)) ||
+          (platform === 'linux' && /\.AppImage\.tar\.gz$/i.test(entry.name))
+        )
       )
         return [];
       return [{ path, name: basename(path) }];

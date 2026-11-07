@@ -6,6 +6,7 @@ import type { AgentAdapterInfo, AgentSessionRecord, Project } from '@cactos-ide/
 import { PREFERENCES_STORAGE_KEY } from '../lib/preferences-storage';
 import { ChatWorkspace } from './ChatWorkspace';
 import { TooltipProvider } from './shared/Tooltip';
+import { activateTestAgents } from '../test/activate-agents';
 
 const ck = vi.hoisted(() => ({ auto: vi.fn() }));
 vi.mock('../lib/checkpoints', async (importOriginal) => ({ ...(await importOriginal<typeof import('../lib/checkpoints')>()), autoCheckpoint: ck.auto }));
@@ -118,6 +119,7 @@ describe('ChatWorkspace (com backend simulado)', () => {
     mocks.runtime.isTauriRuntime = true;
     mocks.listeners.clear();
     localStorage.clear();
+    activateTestAgents(['claude', 'codex', 'gemini', 'kiro-cli', 'copilot', 'cursor-agent', 'grok']);
     Object.values(mocks).forEach((value) => typeof value === 'function' && 'mockReset' in value && value.mockReset());
     mocks.detectAgents.mockResolvedValue([adapter('claude', 'Claude Code', true), adapter('codex', 'Codex', true), adapter('gemini', 'Gemini CLI', false)]);
     ck.auto.mockReset().mockResolvedValue({ created: false, checkpoint: null, warning: null });
@@ -415,7 +417,7 @@ describe('ChatWorkspace (com backend simulado)', () => {
   });
 
   it('usa o agente padrão explícito da central quando não há agente lembrado nem pedido', async () => {
-    localStorage.setItem('cactos-ide.agent-settings.v1', JSON.stringify({ hosts: { local: { defaultAgent: 'gemini' } } }));
+    localStorage.setItem('cactos-ide.agent-settings.v1', JSON.stringify({ hosts: { local: { defaultAgent: 'gemini', agents: { gemini: { enabled: true } } } } }));
     mocks.detectAgents.mockResolvedValue([adapter('claude', 'Claude Code', true), adapter('gemini', 'Gemini CLI', true)]);
     renderChat();
     expect(await screen.findByRole('button', { name: 'Agente: Gemini CLI' })).toBeInTheDocument();
@@ -460,6 +462,7 @@ describe('ChatWorkspace — imagens, colar, arrastar e captura de tela', () => {
     mocks.runtime.isTauriRuntime = true;
     mocks.listeners.clear();
     localStorage.clear();
+    activateTestAgents(['claude', 'codex', 'gemini']);
     Object.values(mm).forEach((fn) => fn.mockReset());
     Object.values(mocks).forEach((value) => typeof value === 'function' && 'mockReset' in value && value.mockReset());
     mocks.detectAgents.mockResolvedValue([adapter('claude', 'Claude Code', true), adapter('codex', 'Codex', true), adapter('gemini', 'Gemini CLI', true)]);

@@ -1,7 +1,7 @@
-# API no Heroku (staging)
+# API única oficial no Heroku
 
 App: `cactos-ide-api-staging` — https://cactos-ide-api-staging-d4322b88bc0d.herokuapp.com (região `us`, stack `heroku-24`).
-É um ambiente de **staging**: o app desktop ainda **não** aponta para ele e nada foi promovido a produção.
+Apesar do nome histórico conter `staging`, este é o único backend oficial do Cactos IDE. Beta e Produção são canais do updater desktop, não ambientes separados da API. Não criar outro app Heroku nem outro banco.
 
 ## Custo (orçamento US$ 312 ÷ 24 meses = US$ 13/mês)
 
@@ -24,14 +24,14 @@ Conferir o que está contratado: `heroku ps:type -a cactos-ide-api-staging` e `h
 
 ## Variáveis de configuração (`heroku config -a cactos-ide-api-staging`)
 
-Já definidas: `NODE_ENV`, `CACTOS_TRUST_PROXY`, `CACTOS_ALLOWED_ORIGINS` (`tauri://localhost`, `http://tauri.localhost`), `CACTOS_WEB_BASE_URL`, `CACTOS_TASKHUB_TOKEN_KEY` e `CACTOS_ADMIN_MFA_ENCRYPTION_KEY` (chaves aleatórias geradas localmente e guardadas só no Heroku) e `DATABASE_URL` (do add-on).
+Já definidas: `NODE_ENV`, `CACTOS_TRUST_PROXY`, `CACTOS_ALLOWED_ORIGINS` (`tauri://localhost`, `http://tauri.localhost`), `CACTOS_WEB_BASE_URL`, `CACTOS_PUBLIC_RELEASE_REPO`, `CACTOS_TASKHUB_TOKEN_KEY` e `CACTOS_ADMIN_MFA_ENCRYPTION_KEY` (chaves aleatórias guardadas só no Heroku) e `DATABASE_URL` (do add-on).
 
 Ainda **não** definidas (dependem de credenciais suas):
 
 - Conta administrativa: `CACTOS_BOOTSTRAP_ADMIN_EMAIL` e `CACTOS_BOOTSTRAP_ADMIN_PASSWORD`. Com `NODE_ENV=production` o administrador precisa cadastrar MFA no primeiro acesso.
 - OAuth de login (Google/GitHub) e do Task Hub (GitHub, Trello, Notion, Linear, Jira): `CACTOS_*_CLIENT_ID/SECRET` e `CACTOS_*_REDIRECT_URI`. Os redirects têm o formato `https://cactos-ide-api-staging-d4322b88bc0d.herokuapp.com/api/auth/oauth/callback/<provedor>` e `.../api/taskhub/oauth/callback/<provedor>`; use o mesmo valor ao criar o app em cada provedor.
 - E-mail transacional: `CACTOS_EMAIL_WEBHOOK_URL` e `CACTOS_EMAIL_WEBHOOK_TOKEN`. Sem isso a verificação de e-mail e a redefinição de senha não são entregues.
-- Releases/updater: `CACTOS_RELEASE_MANIFEST` e `CACTOS_UPDATER_MANIFEST` (a API só serve downloads quando existirem).
+- `CACTOS_RELEASE_MANIFEST` e `CACTOS_UPDATER_MANIFEST` são legados da rota única `/api/updates`; as rotas oficiais `/api/updates/beta` e `/api/updates/production` consultam diretamente `CACTOS_PUBLIC_RELEASE_REPO`.
 
 Definir sem expor valores no terminal: `heroku config:set -a cactos-ide-api-staging NOME="valor"`.
 
@@ -44,9 +44,16 @@ cd services/api
 
 O script monta uma cópia limpa de `services/api` num diretório temporário, gera o `package-lock.json` e envia essa cópia ao Heroku usando um repositório git descartável. Ele **não cria commits nem mexe no histórico** deste repositório.
 
-## Apontar o app desktop para a API
+## Apontar o app desktop para a API oficial
 
-Só quando decidir usar o staging: em `apps/desktop/.env`, `VITE_CACTOS_API_URL=https://cactos-ide-api-staging-d4322b88bc0d.herokuapp.com` e reiniciar o app. Isso habilita login e os botões de conexão do Task Hub.
+Use a origem HTTPS oficial em builds distribuídos:
+
+```text
+CACTOS_API_URL=https://cactos-ide-api-staging-d4322b88bc0d.herokuapp.com
+CACTOS_UPDATER_ENDPOINT=https://cactos-ide-api-staging-d4322b88bc0d.herokuapp.com/api/updates/beta
+```
+
+Para uma versão sem prerelease, use `/api/updates/production`. As duas rotas consultam o mesmo repositório público de releases e compartilham a mesma API, banco e autenticação.
 
 ## Backups do PostgreSQL
 

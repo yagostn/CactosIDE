@@ -15,6 +15,7 @@ import { CheckpointsNode } from './nodes/CheckpointsNode';
 import { AgentCliNode, TerminalNode } from './nodes/PtyNode';
 import * as canvasBackend from './canvas-backend';
 import { TextNode } from './nodes/TextNode';
+import { activateTestAgents } from '../../test/activate-agents';
 
 const mocks = vi.hoisted(() => ({
   detectAgents: vi.fn(),
@@ -66,6 +67,8 @@ const wrap = (value: CanvasActions, ui: React.ReactNode) => render(<TooltipProvi
 describe('Terminal e Agente CLI no Canvas (PTY, nunca Chat)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    activateTestAgents(['claude', 'codex', 'gemini']);
+    activateTestAgents(['claude'], 'vps');
     mocks.mcp.mockResolvedValue({ args: [], plan: null, lease: null });
     mocks.ckpt.mockResolvedValue({ created: false, checkpoint: null, warning: null });
     mocks.writeTerminal.mockResolvedValue(undefined);
@@ -109,7 +112,7 @@ describe('Terminal e Agente CLI no Canvas (PTY, nunca Chat)', () => {
 
   it('agente no Canvas usa o modo de permissão da central (mesmo catálogo) e respeita agente desativado', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    localStorage.setItem('cactos-ide.agent-settings.v1', JSON.stringify({ hosts: { local: { globalMode: 'ask', agents: { codex: { enabled: false } } } } }));
+    localStorage.setItem('cactos-ide.agent-settings.v1', JSON.stringify({ hosts: { local: { globalMode: 'ask', agents: { claude: { enabled: true }, codex: { enabled: false } } } } }));
     useNodeRuntime.getState().start('a3');
     wrap(actions(), <AgentCliNode {...props('a3', { kind: 'agent', title: 'Claude Code', provider: 'claude', executable: '/bin/claude' })} />);
     fireEvent.click(screen.getByRole('button', { name: 'simular sessão' }));
@@ -300,7 +303,7 @@ describe('Menu Adicionar painel', () => {
 });
 
 describe('Seletor de agente do Canvas', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => { vi.clearAllMocks(); activateTestAgents(['claude', 'codex', 'gemini']); });
 
   it('lista só o que o backend detectou; não instalado fica desabilitado; escolher devolve o adapter', async () => {
     mocks.detectAgents.mockResolvedValue([adapter('claude', 'Claude Code', true), adapter('codex', 'Codex', true), adapter('gemini', 'Gemini CLI', false)]);

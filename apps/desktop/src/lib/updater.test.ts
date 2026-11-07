@@ -62,27 +62,27 @@ describe('updater', () => {
     expect(() => updater.compareVersions('versao-invalida', '0.2.0')).toThrow();
   });
 
-  it('ignora prerelease retornada para uma instalação Stable', async () => {
-    const candidate = { version: '0.2.0-alpha.2', close: vi.fn(async () => undefined) };
+  it('ignora Beta retornada para uma instalação de Produção', async () => {
+    const candidate = { version: '0.2.0-beta.2', close: vi.fn(async () => undefined) };
     mocks.check.mockResolvedValue(candidate);
     const result = await updater.checkForUpdates();
     expect(result).toMatchObject({
       available: false,
       reason: 'canal_remoto_incorreto',
-      channel: 'stable',
+      channel: 'production',
     });
     expect(candidate.close).toHaveBeenCalledOnce();
   });
 
-  it('aceita somente uma Alpha superior para uma instalação Alpha', async () => {
+  it('aceita Beta superior para uma instalação Alpha legada', async () => {
     mocks.getVersion.mockResolvedValue('0.2.0-alpha.1');
-    const candidate = { version: '0.2.0-alpha.2', close: vi.fn(async () => undefined) };
+    const candidate = { version: '0.2.0-beta.1', close: vi.fn(async () => undefined) };
     mocks.check.mockResolvedValue(candidate);
     const result = await updater.checkForUpdates();
-    expect(result).toMatchObject({ available: true, version: '0.2.0-alpha.2', channel: 'alpha' });
+    expect(result).toMatchObject({ available: true, version: '0.2.0-beta.1', channel: 'beta' });
   });
 
-  it('ignora Stable retornada indevidamente pelo endpoint Alpha', async () => {
+  it('ignora Produção retornada indevidamente pelo endpoint Beta', async () => {
     mocks.getVersion.mockResolvedValue('0.2.0-alpha.1');
     const candidate = { version: '0.2.0', close: vi.fn(async () => undefined) };
     mocks.check.mockResolvedValue(candidate);
@@ -124,11 +124,11 @@ describe('updater', () => {
 
   it('persiste preferências seguras e mantém defaults quando o storage está inválido', () => {
     expect(updater.readUpdatePreferences()).toEqual(updater.defaultUpdatePreferences());
-    updater.updateUpdatePreferences({ autoCheck: false, autoDownload: true, channel: 'alpha' });
+    updater.updateUpdatePreferences({ autoCheck: false, autoDownload: true, channel: 'beta' });
     expect(updater.readUpdatePreferences()).toMatchObject({
       autoCheck: false,
       autoDownload: true,
-      channel: 'stable',
+      channel: 'production',
     });
     localStorage.setItem('cactos-ide.updater.v1', '{invalido');
     expect(updater.readUpdatePreferences()).toEqual(updater.defaultUpdatePreferences());

@@ -461,10 +461,9 @@ body.cx-resizing iframe { pointer-events: none; }
 .cx-titlebar--center .cx-brand { flex: 0 0 auto; margin-left: 8px; margin-right: var(--space-2); }
 /* A regra global da marca na startup.css não deve transformar o cluster da titlebar em bloco. */
 .cx-titlebar .cx-brand { display: flex; align-items: center; gap: var(--space-2); height: 100%; max-width: none; }
-/* Com a sidebar recolhida, mantém a marca centralizada e o controle junto à borda. */
-.cx-titlebar--center .cx-brand--collapsed { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); flex: 1 1 auto; margin: 0; }
-.cx-titlebar--center .cx-brand--collapsed .cx-brand-wordmark { grid-column: 2; margin: 0; }
-.cx-titlebar--center .cx-brand--collapsed .cx-icon-button { grid-column: 3; justify-self: end; }
+/* Com a sidebar recolhida, mantém a marca compacta e as abas no fluxo normal. */
+.cx-titlebar--center .cx-brand--collapsed { display: flex; flex: 0 0 auto; margin: 0 var(--space-2) 0 0; }
+.cx-titlebar--center .cx-brand--collapsed .cx-brand-wordmark { margin-right: 0; }
 /* Logos escuros dos agentes precisam inverter nos temas claros. */
 html[data-theme='daylight'] .cx-agent-glyph[src*='openai_dark'],
 html[data-theme='paper'] .cx-agent-glyph[src*='openai_dark'] { filter: invert(1); }

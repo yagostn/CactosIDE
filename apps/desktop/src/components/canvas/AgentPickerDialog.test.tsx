@@ -24,7 +24,7 @@ describe('Canvas: seletor de agentes com personalizados', () => {
   });
 
   it('lista os personalizados instalados e habilitados e entrega o executável detectado ao Canvas', async () => {
-    store([custom('custom-aaaa1111', 'Minha IA', 'minha-ia'), custom('custom-bbbb2222', 'Sumiu', 'nao-existe'), custom('custom-cccc3333', 'Desligada', 'minha-ia')], { 'custom-cccc3333': { enabled: false } });
+    store([custom('custom-aaaa1111', 'Minha IA', 'minha-ia'), custom('custom-bbbb2222', 'Sumiu', 'nao-existe'), custom('custom-cccc3333', 'Desligada', 'minha-ia')], { 'custom-aaaa1111': { enabled: true }, 'custom-cccc3333': { enabled: false } });
     const onChoose = setup();
     const option = await screen.findByRole('listitem', { name: /Minha IA/ });
     expect(screen.queryByRole('listitem', { name: /Sumiu/ })).not.toBeInTheDocument();
@@ -34,14 +34,14 @@ describe('Canvas: seletor de agentes com personalizados', () => {
   });
 
   it('agente do catálogo desativado em Configurações não é oferecido', async () => {
-    store([], { codex: { enabled: false } });
+    store([], { claude: { enabled: true }, codex: { enabled: false } });
     setup();
     await screen.findByRole('listitem', { name: /Claude Code/ });
     await waitFor(() => expect(screen.queryByRole('listitem', { name: /Codex/ })).not.toBeInTheDocument());
   });
 
   it('em projeto remoto não mistura agentes personalizados locais', async () => {
-    store([custom('custom-aaaa1111', 'Minha IA', 'minha-ia')]);
+    store([custom('custom-aaaa1111', 'Minha IA', 'minha-ia')], { claude: { enabled: true } });
     mocks.detectRemoteAgents.mockResolvedValue([adapter('claude', 'Claude Code', true)]);
     setup('ssh://srv/home');
     await screen.findByRole('listitem', { name: /Claude Code/ });

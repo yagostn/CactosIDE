@@ -1103,6 +1103,24 @@ test('endpoint público do updater serve somente manifesto validado', async (t) 
   assert.equal(response.body.platforms['darwin-aarch64'].signature, 'signature-content-1234');
 });
 
+test('canais Beta e Produção falham fechado quando não há release completa', async (t) => {
+  const api = await startApi();
+  t.after(async () => {
+    api.child.kill();
+    await Promise.race([
+      once(api.child, 'exit'),
+      new Promise((resolve) => setTimeout(resolve, 500)),
+    ]);
+    await rm(api.temporaryDirectory, { recursive: true, force: true });
+  });
+
+  for (const channel of ['beta', 'production']) {
+    const response = await readResponse(await fetch(`${api.baseUrl}/api/updates/${channel}`));
+    assert.equal(response.status, 404);
+    assert.equal(response.body.error, 'updater_manifest_unavailable');
+  }
+});
+
 test('CORS não ecoa wildcard com credenciais de sessão', async (t) => {
   const api = await startApi('*');
   t.after(async () => {
@@ -1316,14 +1334,60 @@ test('OAuth do GitHub no Task Hub: PKCE, state, resultado real, recusa, cancelam
   assert.equal(github.status, 'connected');
   assert.ok(!JSON.stringify(connections.body).includes('gho_fake_token'));
 
-  // 4) state é de uso único (replay)
+  // 4) reconectar uma conexão existente preserva o ID e exige a mesma conta externa
+  const reconnect = await readResponse(
+    await fetch(`${api.baseUrl}/api/taskhub/oauth/start`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ provider: 'github', connectionId: github.id }),
+    }),
+  );
+  const reconnectUrl = new URL(reconnect.body.authorizationUrl);
+  assert.equal(
+    (await callback(`code=good-code&state=${reconnectUrl.searchParams.get('state')}`)).status,
+    302,
+  );
+  const afterReconnect = await readResponse(
+    await fetch(`${api.baseUrl}/api/taskhub/connections`, { headers }),
+  );
+  const reconnectedGithub = afterReconnect.body.connections.find(
+    (item) => item.provider === 'github',
+  );
+  assert.equal(reconnectedGithub.id, github.id);
+  assert.equal(reconnectedGithub.externalAccountId, 'octo-test');
+  assert.equal(
+    afterReconnect.body.connections.filter((item) => item.provider === 'github').length,
+    1,
+  );
+
+  const databaseForMismatch = await testDb(api);
+  await databaseForMismatch
+    .prepare('UPDATE taskhub_connections SET external_account_id = ? WHERE id = ?')
+    .run('expected-other-account', github.id);
+  await databaseForMismatch.close();
+  const mismatch = await readResponse(
+    await fetch(`${api.baseUrl}/api/taskhub/oauth/start`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ provider: 'github', connectionId: github.id }),
+    }),
+  );
+  const mismatchUrl = new URL(mismatch.body.authorizationUrl);
+  assert.match(
+    (await callback(`code=good-code&state=${mismatchUrl.searchParams.get('state')}`)).headers
+      .get('location'),
+    /taskhub_external_account_mismatch/,
+  );
+  assert.equal((await flow(mismatch.body.flowId)).body.error, 'external_account_mismatch');
+
+  // 5) state é de uso único (replay)
   assert.ok(
     (await callback(`code=good-code&state=${state}`)).headers
       .get('location')
       .includes('taskhub_invalid_state'),
   );
 
-  // 5) usuário recusa no GitHub
+  // 6) usuário recusa no GitHub
   const denied = await start();
   const deniedState = new URL(denied.body.authorizationUrl).searchParams.get('state');
   assert.ok(
@@ -1336,7 +1400,7 @@ test('OAuth do GitHub no Task Hub: PKCE, state, resultado real, recusa, cancelam
     { status: 'cancelled', error: 'access_denied' },
   );
 
-  // 6) troca de código falha no provedor
+  // 7) troca de código falha no provedor
   const failing = await start();
   const failingState = new URL(failing.body.authorizationUrl).searchParams.get('state');
   assert.ok(
@@ -1349,7 +1413,7 @@ test('OAuth do GitHub no Task Hub: PKCE, state, resultado real, recusa, cancelam
     { status: 'failed', error: 'exchange_failed' },
   );
 
-  // 7) cancelamento pelo cliente invalida o state; fluxo de outro usuário é invisível
+  // 8) cancelamento pelo cliente invalida o state; fluxo de outro usuário é invisível
   const cancel = await start();
   const cancelState = new URL(cancel.body.authorizationUrl).searchParams.get('state');
   assert.equal((await flow(cancel.body.flowId, 'DELETE')).body.status, 'cancelled');
@@ -1361,7 +1425,7 @@ test('OAuth do GitHub no Task Hub: PKCE, state, resultado real, recusa, cancelam
   assert.equal((await flow(cancel.body.flowId, 'GET', {})).status, 401);
   assert.equal((await flow('00000000-0000-4000-8000-000000000000')).status, 404);
 
-  // 8) expiração
+  // 9) expiração
   const expiring = await start();
   const database = await testDb(api);
   await database

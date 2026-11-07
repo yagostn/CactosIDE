@@ -1,6 +1,6 @@
 # Distribuição e releases
 
-O procedimento atualizado para GitHub Releases, canais Alpha/Stable e `latest.json` está em [GITHUB_RELEASES_SETUP.md](../release/GITHUB_RELEASES_SETUP.md). As instruções abaixo sobre `release_base_url` e `updater.json` foram substituídas por esse fluxo.
+O procedimento atualizado para GitHub Releases, canais Beta/Produção e manifestos na API própria está em [GITHUB_RELEASES_SETUP.md](../release/GITHUB_RELEASES_SETUP.md). As instruções abaixo sobre `release_base_url` e `updater.json` foram substituídas por esse fluxo.
 
 ## Fluxo atual
 

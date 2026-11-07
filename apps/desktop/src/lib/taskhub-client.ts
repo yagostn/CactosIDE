@@ -81,7 +81,7 @@ export async function listTaskHubConnections(): Promise<TaskHubConnection[]> {
 
 export async function connectTaskHubProvider(
   provider: 'github' | 'trello' | 'notion' | 'linear' | 'jira',
-  options: { writeAccess?: boolean } = {},
+  options: { writeAccess?: boolean; connectionId?: string } = {},
 ): Promise<TaskHubFlow> {
   const result = await request<{ authorizationUrl: string; flowId: string; expiresAt: string }>('/api/taskhub/oauth/start', {
     method: 'POST',
@@ -103,6 +103,26 @@ export type TaskHubFlow = {
 
 export function getTaskHubFlow(flowId: string): Promise<TaskHubFlow> {
   return request<TaskHubFlow>(`/api/taskhub/oauth/flows/${encodeURIComponent(flowId)}`);
+}
+
+export async function waitForTaskHubFlow(
+  flowId: string,
+  options: { pollMs?: number; timeoutMs?: number } = {},
+): Promise<TaskHubFlow> {
+  const pollMs = options.pollMs ?? 1500;
+  const deadline = Date.now() + (options.timeoutMs ?? 10 * 60_000);
+  while (Date.now() < deadline) {
+    const flow = await getTaskHubFlow(flowId);
+    if (flow.status !== 'pending') return flow;
+    await new Promise((resolve) => window.setTimeout(resolve, pollMs));
+  }
+  return {
+    flowId,
+    provider: 'unknown',
+    status: 'expired',
+    error: 'expired',
+    expiresAt: new Date().toISOString(),
+  };
 }
 
 export function cancelTaskHubFlow(flowId: string): Promise<TaskHubFlow> {

@@ -33,7 +33,7 @@ export function useHostAgents(hostId: string) {
     try {
       if (hostId === 'local') {
         await detectAgentsProgressively(AGENT_CATALOG.map((agent) => agent.id), ({ agent }) => {
-          setAgents((previous) => ({ ...previous, [agent.id]: agent.detected ? { state: 'installed', path: agent.path, version: agent.version } : agent.compatibility === 'timeout' ? { state: 'error', path: null, version: null, message: 'A verificação de versão expirou.' } : { state: 'missing', path: null, version: null } }));
+          setAgents((previous) => ({ ...previous, [agent.id]: agent.detected ? { state: 'installed', path: agent.path, version: agent.version } : agent.compatibility === 'timeout' || agent.compatibility === 'detection-error' ? { state: 'error', path: null, version: null, message: agent.compatibility === 'timeout' ? 'A verificação de versão expirou.' : 'A detecção falhou.' } : { state: 'missing', path: null, version: null } }));
         }, { refresh, signal: current.signal });
       } else {
         const remote = await detectRemoteAgents(`ssh://${hostId}/`);

@@ -8,7 +8,7 @@ const update = {
   available: true,
   currentVersion: '0.1.0',
   version: '0.2.0',
-  channel: 'stable' as const,
+  channel: 'production' as const,
   notes: '<b>Notas reais</b>',
 };
 

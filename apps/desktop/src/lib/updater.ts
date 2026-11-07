@@ -9,7 +9,7 @@ const UPDATER_PREFERENCES_KEY = 'cactos-ide.updater.v1';
 const DEFAULT_CHECK_TIMEOUT = 15_000;
 const RETRY_DELAYS = [1_000, 3_000];
 export type UpdaterStatus = { configured: boolean; reason: string };
-export type UpdateChannel = 'stable' | 'alpha';
+export type UpdateChannel = 'production' | 'beta';
 export type UpdatePreferences = {
   autoCheck: boolean;
   autoDownload: boolean;
@@ -68,7 +68,7 @@ const DEFAULT_PREFERENCES: UpdatePreferences = {
   installAfterConfirm: true,
   askBeforeRestart: true,
   notify: true,
-  channel: 'stable',
+  channel: 'production',
   lastCheckAt: null,
   lastUpdatedAt: null,
   dismissedVersion: null,
@@ -94,7 +94,7 @@ export function readUpdatePreferences(): UpdatePreferences {
       installAfterConfirm: saved.installAfterConfirm !== false,
       askBeforeRestart: saved.askBeforeRestart !== false,
       notify: saved.notify !== false,
-      channel: 'stable',
+      channel: 'production',
       lastCheckAt: typeof saved.lastCheckAt === 'string' ? saved.lastCheckAt : null,
       lastUpdatedAt: typeof saved.lastUpdatedAt === 'string' ? saved.lastUpdatedAt : null,
       dismissedVersion: typeof saved.dismissedVersion === 'string' ? saved.dismissedVersion : null,
@@ -112,6 +112,10 @@ export function updateUpdatePreferences(patch: Partial<UpdatePreferences>): Upda
   const next = { ...readUpdatePreferences(), ...patch };
   writeUpdatePreferences(next);
   return next;
+}
+
+export function getUpdateChannel(version: string | null | undefined): UpdateChannel {
+  return version && version.includes('-') ? 'beta' : 'production';
 }
 
 /** Compara versões semver e impede downgrade acidental. */
@@ -254,7 +258,7 @@ async function runUpdateCheck(
   updateUpdatePreferences({ lastCheckAt: new Date().toISOString() });
   const status = await getUpdaterStatus();
   const info = await getAppUpdateInfo();
-  const channel: UpdateChannel = info.version?.includes('-alpha.') ? 'alpha' : 'stable';
+  const channel = getUpdateChannel(info.version);
   const base = {
     configured: status.configured,
     currentVersion: info.version,
@@ -268,8 +272,8 @@ async function runUpdateCheck(
     return { ...base, available: false };
   }
   if (
-    (channel === 'stable' && update.version.includes('-')) ||
-    (channel === 'alpha' && !/^(?:\d+\.){2}\d+-alpha\.\d+$/.test(update.version))
+    (channel === 'production' && update.version.includes('-')) ||
+    (channel === 'beta' && !/^(?:\d+\.){2}\d+-(?:alpha|beta)\.\d+$/.test(update.version))
   ) {
     await update.close().catch(() => undefined);
     pendingUpdate = null;

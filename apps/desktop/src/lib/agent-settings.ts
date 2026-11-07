@@ -125,7 +125,8 @@ export function updateHost(settings: AgentSettings, hostId: string, change: (hos
 }
 export const updateAgent = (host: HostAgentSettings, id: string, patch: AgentOverride): HostAgentSettings => ({ ...host, agents: { ...host.agents, [id]: { ...host.agents[id], ...patch } } });
 
-export const isEnabled = (host: HostAgentSettings, id: string): boolean => host.agents[id]?.enabled !== false;
+/** Descoberta não concede uso automaticamente: o usuário precisa ativar o agente. */
+export const isEnabled = (host: HostAgentSettings, id: string): boolean => host.agents[id]?.enabled === true;
 
 export type EffectiveMode = {
   /** Modo escolhido (individual ou global). */

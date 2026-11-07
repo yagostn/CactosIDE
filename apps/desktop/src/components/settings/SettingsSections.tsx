@@ -559,7 +559,7 @@ export function UpdaterSettings({ dirtyFileCount }: { dirtyFileCount: number }) 
         configured: Boolean(status?.configured),
         available: false,
         currentVersion: appInfo?.version ?? null,
-        channel: appInfo?.version?.includes('-alpha.') ? 'alpha' : 'stable',
+        channel: appInfo?.version?.includes('-') ? 'beta' : 'production',
         reason: error instanceof Error ? error.message : 'Falha ao consultar atualizações.',
       });
     } finally {
@@ -689,7 +689,7 @@ export function UpdaterSettings({ dirtyFileCount }: { dirtyFileCount: number }) 
           </p>
         </div>
         <span className="settings-setting-value">
-          {appInfo?.version?.includes('-alpha.') ? 'Alpha' : 'Stable'}
+          {appInfo?.version?.includes('-') ? 'Beta' : 'Produção'}
         </span>
       </div>
       <div className="settings-setting-row">

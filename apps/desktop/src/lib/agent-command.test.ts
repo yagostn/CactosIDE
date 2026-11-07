@@ -3,7 +3,7 @@ import { AGENT_CATALOG, PERMISSION_MODES, agentDefinition } from './agent-catalo
 import { buildAgentCommand } from './agent-command';
 import { AGENT_SETTINGS_KEY, defaultHostSettings, effectiveMode, hostSettings, isEnabled, parseExtraArgs, readAgentSettings, resolveDefaultAgent, updateAgent, updateHost, writeAgentSettings } from './agent-settings';
 
-const host = (patch: Partial<ReturnType<typeof defaultHostSettings>> = {}) => ({ ...defaultHostSettings(), ...patch });
+const host = (patch: Partial<ReturnType<typeof defaultHostSettings>> = {}) => ({ ...defaultHostSettings(), agents: { claude: { enabled: true }, codex: { enabled: true }, gemini: { enabled: true }, 'kiro-cli': { enabled: true }, copilot: { enabled: true } }, ...patch });
 
 describe('catálogo', () => {
   it('ids únicos, todos oferecem "Configurações próprias" sem argumentos e nenhum modo vem preenchido sem verificação', () => {
@@ -118,7 +118,7 @@ describe('persistência por host', () => {
     expect(hostSettings(loaded, 'local')).toMatchObject({ globalMode: 'ask', defaultAgent: 'codex' });
     expect(isEnabled(hostSettings(loaded, 'local'), 'claude')).toBe(false);
     expect(hostSettings(loaded, 'ssh-1').globalMode).toBe('own');
-    expect(isEnabled(hostSettings(loaded, 'ssh-1'), 'claude')).toBe(true);
+    expect(isEnabled(hostSettings(loaded, 'ssh-1'), 'claude')).toBe(false);
   });
   it('configurações antigas ou corrompidas caem nos padrões e valores perigosos são descartados', () => {
     localStorage.setItem(AGENT_SETTINGS_KEY, 'lixo');
@@ -131,6 +131,7 @@ describe('persistência por host', () => {
   });
   it('acesso total nunca é o padrão de uma instalação nova', () => {
     expect(defaultHostSettings().globalMode).toBe('own');
+    expect(isEnabled(defaultHostSettings(), 'claude')).toBe(false);
     expect(readAgentSettings().hosts).toEqual({});
   });
 

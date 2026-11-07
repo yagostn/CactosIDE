@@ -1,6 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { EnvironmentSnapshot } from '../lib/runtime';
-import { detectAgentsProgressively, providerState, summarizeEnvironment } from './setup-service';
+import { hostSettings, isEnabled, readAgentSettings } from '../lib/agent-settings';
+import { detectAgentsProgressively, providerState, setAgentEnabled, summarizeEnvironment } from './setup-service';
+
+const setStatus = vi.hoisted(() => vi.fn());
+vi.mock('../lib/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../lib/runtime')>()),
+  setEnvironmentItemStatus: setStatus,
+}));
 
 const item = (id: string, category: string, path: string | null, status = 'detected') => ({ id, environmentKey: 'local', projectPath: null, category, name: id, executable: id, path, version: path ? '1.0' : null, source: 's', status, compatibility: 'headless', capabilities: [], metadataJson: '{}', detectedAt: '', updatedAt: '' });
 
@@ -72,5 +79,26 @@ describe('detectAgentsProgressively', () => {
     const calls: boolean[] = [];
     await detectAgentsProgressively(['a'], () => undefined, { refresh: true, detect: async (id, refresh) => { calls.push(refresh); return raw(id); } });
     expect(calls).toEqual([true]);
+  });
+});
+
+describe('ativação explícita do agente', () => {
+  it('só habilita Chat/Canvas após o backend persistir a escolha', async () => {
+    localStorage.clear();
+    setStatus.mockReset().mockResolvedValue(undefined);
+    expect(isEnabled(hostSettings(readAgentSettings(), 'local'), 'claude')).toBe(false);
+    await setAgentEnabled('local', 'claude', true);
+    expect(setStatus).toHaveBeenCalledWith('local', null, 'claude', 'active');
+    expect(isEnabled(hostSettings(readAgentSettings(), 'local'), 'claude')).toBe(true);
+    await setAgentEnabled('local', 'claude', false);
+    expect(setStatus).toHaveBeenCalledWith('local', null, 'claude', 'ignored');
+    expect(isEnabled(hostSettings(readAgentSettings(), 'local'), 'claude')).toBe(false);
+  });
+
+  it('não habilita localmente quando a persistência no backend falha', async () => {
+    localStorage.clear();
+    setStatus.mockReset().mockRejectedValue(new Error('sem permissão'));
+    await expect(setAgentEnabled('local', 'codex', true)).rejects.toThrow('sem permissão');
+    expect(isEnabled(hostSettings(readAgentSettings(), 'local'), 'codex')).toBe(false);
   });
 });

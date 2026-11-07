@@ -8,6 +8,8 @@ const privateKey = String(process.env.TAURI_SIGNING_PRIVATE_KEY ?? '').trim();
 const appleSigningIdentity = String(process.env.APPLE_SIGNING_IDENTITY ?? '').trim();
 const windowsThumbprint = String(process.env.WINDOWS_CERTIFICATE_THUMBPRINT ?? '').trim();
 const windowsTimestampUrl = String(process.env.WINDOWS_CERTIFICATE_TIMESTAMP_URL ?? '').trim();
+const releaseEnvironment = String(process.env.CACTOS_RELEASE_ENV ?? 'production').trim();
+const officialApiHostname = 'cactos-ide-api-staging-d4322b88bc0d.herokuapp.com';
 // "developer-id": certificado e notarização Apple vêm dos secrets APPLE_*.
 // "adhoc": assinatura ad-hoc gratuita, sem notarização (o macOS pede liberação na primeira abertura).
 const macosSigning = String(process.env.CACTOS_MACOS_SIGNING ?? 'adhoc').trim();
@@ -17,14 +19,25 @@ if (!publicKey || !endpoint)
 if (!privateKey) throw new Error('TAURI_SIGNING_PRIVATE_KEY é obrigatório para um build assinado.');
 if (!['adhoc', 'developer-id'].includes(macosSigning))
   throw new Error('CACTOS_MACOS_SIGNING precisa ser "adhoc" ou "developer-id".');
+if (!['production', 'staging', 'qa'].includes(releaseEnvironment))
+  throw new Error('CACTOS_RELEASE_ENV precisa ser "production", "staging" ou "qa".');
 if (macosSigning === 'developer-id' && !appleSigningIdentity)
   throw new Error('APPLE_SIGNING_IDENTITY é obrigatório para assinatura macOS Developer ID.');
 const parsed = new URL(endpoint);
 if (parsed.protocol !== 'https:') throw new Error('CACTOS_UPDATER_ENDPOINT precisa usar HTTPS.');
+if (
+  releaseEnvironment === 'production' &&
+  ((parsed.hostname.includes('staging') && parsed.hostname !== officialApiHostname) ||
+    parsed.hostname === 'localhost' ||
+    parsed.hostname === '127.0.0.1' ||
+    parsed.hostname.endsWith('.test'))
+) {
+  throw new Error('O endpoint de staging/teste não autorizado não pode ser usado em um build de produção.');
+}
 const version = JSON.parse(
   readFileSync(new URL('../apps/desktop/src-tauri/tauri.conf.json', import.meta.url), 'utf8'),
 ).version;
-const channel = version.includes('-alpha.') ? 'alpha' : 'stable';
+const channel = version.includes('-') ? 'beta' : 'production';
 if (!parsed.pathname.endsWith(`/api/updates/${channel}`))
   throw new Error(
     `CACTOS_UPDATER_ENDPOINT deve apontar para /api/updates/${channel}, conforme a versão ${version}.`,

@@ -8,7 +8,7 @@ import test from 'node:test';
 
 const script = resolve('scripts/validate-release-stage.mjs');
 const repository = 'yagostn/cactos-ide-releases';
-const version = '0.2.0-alpha.1';
+const version = '0.2.0-beta.1';
 const tag = `v${version}`;
 const targets = [
   ['darwin-aarch64', 'tar.gz'],

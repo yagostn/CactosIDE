@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../setup-service', async (importOriginal) => ({ ...(await importOriginal<typeof import('../setup-service')>()), ...mocks }));
 vi.mock('../../lib/runtime', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../lib/runtime')>()), checkAgentAuth: mocks.checkAgentAuth }));
 vi.mock('../../lib/app-links', () => ({ openAppLink: vi.fn(), LEGAL_LINKS: { terms: 'https://cactos.test/termos', privacy: null } }));
+vi.mock('./AgentLoginTerminal', () => ({ AgentLoginTerminal: ({ name }: { name: string }) => <div role="dialog" aria-label={`Conectar ${name}`} /> }));
 
 const env = {
   environmentKey: 'local',
@@ -150,18 +151,17 @@ describe('FirstRunFlow (6 etapas depois do login)', () => {
     render(<FirstRunFlow onFinished={vi.fn()} />);
     expect(screen.getByRole('heading', { name: 'Conecte seus agentes de IA' })).toBeInTheDocument();
     const claude = within((await screen.findByText('Claude Code')).closest('li')!);
-    expect(claude.getByText('Instalado')).toBeInTheDocument();
-    expect(claude.queryByText('Pronto para usar')).not.toBeInTheDocument();
+    await waitFor(() => expect(claude.getByText('Pronto para usar')).toBeInTheDocument());
     const gemini = within(screen.getByText('Gemini CLI').closest('li')!);
     expect(gemini.getByText('Instalado · login não verificável')).toBeInTheDocument();
     expect(gemini.queryByRole('button', { name: /Verificar login/ })).not.toBeInTheDocument();
     expect(within(screen.getByText('Codex CLI').closest('li')!).getByText('Não instalado')).toBeInTheDocument();
-    expect(mocks.checkAgentAuth).not.toHaveBeenCalled();
+    expect(mocks.checkAgentAuth).toHaveBeenCalledWith('claude');
     fireEvent.click(claude.getByRole('button', { name: 'Verificar login' }));
     await waitFor(() => expect(claude.getByText('Pronto para usar')).toBeInTheDocument());
     expect(mocks.checkAgentAuth).toHaveBeenCalledWith('claude');
     expect(mocks.setAgentEnabled).not.toHaveBeenCalled(); // nada é ativado sozinho
-    fireEvent.click(claude.getByRole('switch', { name: 'Habilitar Claude Code' }));
+    fireEvent.click(claude.getByRole('button', { name: 'Ativar' }));
     await waitFor(() => expect(mocks.setAgentEnabled).toHaveBeenCalledWith('local', 'claude', true));
     fireEvent.click(within(screen.getByText('Codex CLI').closest('li')!).getByRole('button', { name: 'Informar caminho' }));
     fireEvent.change(screen.getByLabelText('Caminho do executável de Codex CLI'), { target: { value: '/opt/codex' } });
@@ -176,7 +176,7 @@ describe('FirstRunFlow (6 etapas depois do login)', () => {
     const claude = within((await screen.findByText('Claude Code')).closest('li')!);
     fireEvent.click(claude.getByRole('button', { name: 'Verificar login' }));
     await waitFor(() => expect(claude.getByText('Autenticação necessária')).toBeInTheDocument());
-    expect(within(screen.getByText('Cursor Agent CLI').closest('li')!).getByText('Erro de detecção')).toBeInTheDocument();
+    expect(screen.queryByText('Cursor Agent CLI')).not.toBeInTheDocument();
     mocks.detectAgentsProgressively.mockRejectedValueOnce(new Error('sem permissão'));
     fireEvent.click(screen.getByRole('button', { name: 'Detectar novamente' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('sem permissão');

@@ -14,7 +14,7 @@ const publicKey = String(process.env.CACTOS_UPDATER_PUBLIC_KEY ?? '').trim();
 const parsed = parseReleaseVersion(tag);
 
 if (!parsed || tag !== `v${parsed.version}`)
-  throw new Error('Informe uma tag exata no formato vX.Y.Z ou vX.Y.Z-alpha.N.');
+  throw new Error('Informe uma tag exata no formato vX.Y.Z ou vX.Y.Z-beta.N.');
 if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository))
   throw new Error('CACTOS_PUBLIC_RELEASE_REPO inválido.');
 if (verifySignatures && !publicKey)

@@ -51,6 +51,12 @@ import {
   trelloMemberBoardsEndpoint,
 } from './taskhub-trello.mjs';
 import { ensureTenancySchema, handleTenancyRoute } from './tenancy.mjs';
+import {
+  decryptTaskHubSecret,
+  encryptTaskHubSecret,
+  reencryptTaskHubConnections,
+  taskHubKeys,
+} from './taskhub-crypto.mjs';
 
 // Heroku (e similares) injeta PORT e exige escutar em todas as interfaces.
 const port = Number(process.env.CACTOS_API_PORT ?? process.env.PORT ?? 8787);
@@ -285,6 +291,8 @@ await ensureColumn('taskhub_connections', 'account_name', 'TEXT');
 await ensureColumn('taskhub_oauth_states', 'flow_id', 'TEXT');
 await ensureColumn('taskhub_oauth_states', 'status', "TEXT NOT NULL DEFAULT 'pending'");
 await ensureColumn('taskhub_oauth_states', 'error_code', 'TEXT');
+await ensureColumn('taskhub_oauth_states', 'reconnect_connection_id', 'TEXT');
+await ensureColumn('taskhub_oauth_states', 'expected_external_account_id', 'TEXT');
 // Login social (conta Cactos): perfil do provedor, vínculo e proteção do retorno ao desktop.
 await ensureColumn('users', 'password_set', 'INTEGER NOT NULL DEFAULT 1');
 await ensureColumn('users', 'avatar_url', 'TEXT');
@@ -384,37 +392,7 @@ function oauthProviderConfig(provider) {
 }
 
 function taskHubTokenKey() {
-  const value = String(process.env.CACTOS_TASKHUB_TOKEN_KEY ?? '').trim();
-  if (!value) return null;
-  const key = /^[0-9a-f]{64}$/i.test(value)
-    ? Buffer.from(value, 'hex')
-    : Buffer.from(value, 'base64url');
-  return key.length === 32 ? key : null;
-}
-
-function encryptTaskHubSecret(value) {
-  const key = taskHubTokenKey();
-  if (!key || !value) throw new Error('taskhub_token_key_not_configured');
-  const iv = randomBytes(12);
-  const cipher = createCipheriv('aes-256-gcm', key, iv);
-  const encrypted = Buffer.concat([cipher.update(String(value), 'utf8'), cipher.final()]);
-  return JSON.stringify({
-    iv: iv.toString('base64url'),
-    tag: cipher.getAuthTag().toString('base64url'),
-    data: encrypted.toString('base64url'),
-  });
-}
-
-function decryptTaskHubSecret(value) {
-  const key = taskHubTokenKey();
-  if (!key || !value) throw new Error('taskhub_token_key_not_configured');
-  const payload = JSON.parse(String(value));
-  const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(payload.iv, 'base64url'));
-  decipher.setAuthTag(Buffer.from(payload.tag, 'base64url'));
-  return Buffer.concat([
-    decipher.update(Buffer.from(payload.data, 'base64url')),
-    decipher.final(),
-  ]).toString('utf8');
+  return taskHubKeys().current;
 }
 
 /** Origem do GitHub; só em NODE_ENV=test pode apontar para um servidor falso. */
@@ -537,7 +515,11 @@ function taskHubProviderLabel(provider) {
   return labels[provider] ?? provider;
 }
 
-async function taskHubAuthorizationUrl(config, userId, { jiraWriteAccess = false } = {}) {
+async function taskHubAuthorizationUrl(
+  config,
+  userId,
+  { jiraWriteAccess = false, reconnectConnectionId = null, expectedExternalAccountId = null } = {},
+) {
   const state = newToken();
   const verifier = config.pkce ? newToken() : null;
   const stateProvider =
@@ -546,7 +528,7 @@ async function taskHubAuthorizationUrl(config, userId, { jiraWriteAccess = false
   const expiresAt = future(10 * 60_000);
   await db
     .prepare(
-      'INSERT INTO taskhub_oauth_states (state_hash, user_id, provider, code_verifier, redirect_uri, created_at, expires_at, flow_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO taskhub_oauth_states (state_hash, user_id, provider, code_verifier, redirect_uri, created_at, expires_at, flow_id, reconnect_connection_id, expected_external_account_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     )
     .run(
       hashToken(state),
@@ -557,6 +539,8 @@ async function taskHubAuthorizationUrl(config, userId, { jiraWriteAccess = false
       iso(),
       expiresAt,
       flowId,
+      reconnectConnectionId,
+      expectedExternalAccountId,
     );
   const params = new URLSearchParams({
     client_id: config.clientId,
@@ -2835,6 +2819,61 @@ async function handle(request, response) {
       });
     }
 
+    if (request.method === 'POST' && path === '/api/auth/password/change') {
+      const auth = await requireAuth(request, response);
+      if (!auth) return;
+      if (!requireRecentAuth(auth, response)) return;
+      const body = await readBody(request);
+      const currentPassword = String(body.currentPassword ?? '');
+      const newPassword = body.newPassword;
+      if (!isPassword(newPassword) || currentPassword.length > 256)
+        return send(response, 400, {
+          error: 'invalid_password',
+          message: 'A nova senha deve ter entre 8 e 256 caracteres.',
+        });
+      const account = await db
+        .prepare('SELECT password_hash FROM users WHERE id = ?')
+        .get(auth.user.id);
+      if (!account || !passwordMatches(currentPassword, account.password_hash))
+        return send(response, 401, {
+          error: 'reauthentication_required',
+          message: 'A senha atual não confere.',
+        });
+      const timestamp = iso();
+      await db.transaction(async (tx) => {
+        await tx
+          .prepare('UPDATE users SET password_hash = ?, password_set = 1 WHERE id = ?')
+          .run(passwordHash(newPassword), auth.user.id);
+        await tx
+          .prepare(
+            'UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL',
+          )
+          .run(timestamp, auth.user.id);
+        if (auth.user.role === 'admin')
+          await tx
+            .prepare(
+              'INSERT INTO admin_actions (id, admin_user_id, action, target_id, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+            )
+            .run(
+              randomUUID(),
+              auth.user.id,
+              'admin.password.changed',
+              auth.user.id,
+              '{}',
+              timestamp,
+            );
+      });
+      setCookie(response, 'cactos_session', '', {
+        maxAge: 0,
+        secure: process.env.NODE_ENV === 'production',
+      });
+      return send(response, 200, {
+        passwordChanged: true,
+        sessionsRevoked: true,
+        message: 'Senha alterada. Faça login novamente.',
+      });
+    }
+
     const oauthRateLimited = () => {
       const decision = oauthLimiter(clientAddress(request));
       if (decision.allowed) return false;
@@ -3225,6 +3264,26 @@ async function handle(request, response) {
           error: 'taskhub_not_configured',
           message: `OAuth ${taskHubProviderLabel(provider)} ainda não está configurado neste ambiente.`,
         });
+      const reconnectConnectionId = String(body.connectionId ?? '').trim() || null;
+      let expectedExternalAccountId = null;
+      if (reconnectConnectionId) {
+        const existing = await db
+          .prepare(
+            'SELECT id, provider, external_account_id FROM taskhub_connections WHERE id = ? AND user_id = ?',
+          )
+          .get(reconnectConnectionId, auth.user.id);
+        if (!existing || existing.provider !== provider)
+          return send(response, 404, {
+            error: 'taskhub_connection_not_found',
+            message: 'A conexão não pertence à sua conta ou não existe.',
+          });
+        if (!existing.external_account_id)
+          return send(response, 409, {
+            error: 'taskhub_connection_identity_missing',
+            message: 'A conexão não possui uma identidade externa confirmada para reconexão.',
+          });
+        expectedExternalAccountId = existing.external_account_id;
+      }
       const jiraWriteAccess = provider === 'jira' && body.writeAccess === true;
       if (jiraWriteAccess && !config.writeAuthorizationAvailable)
         return send(response, 403, {
@@ -3232,7 +3291,11 @@ async function handle(request, response) {
           message:
             'A autorização de gravação Jira está desabilitada neste ambiente. A conexão de leitura continua disponível.',
         });
-      const flow = await taskHubAuthorizationUrl(config, auth.user.id, { jiraWriteAccess });
+      const flow = await taskHubAuthorizationUrl(config, auth.user.id, {
+        jiraWriteAccess,
+        reconnectConnectionId,
+        expectedExternalAccountId,
+      });
       return send(response, 200, {
         provider,
         authorizationUrl: flow.url,
@@ -3295,6 +3358,17 @@ async function handle(request, response) {
       try {
         const token = await exchangeTaskHubCode(config, code, stateRow);
         const account = await taskHubAccount(config, token.access_token);
+        if (
+          stateRow.reconnect_connection_id &&
+          account.id !== stateRow.expected_external_account_id
+        ) {
+          await db
+            .prepare(
+              "UPDATE taskhub_oauth_states SET status = 'failed', error_code = 'external_account_mismatch' WHERE state_hash = ?",
+            )
+            .run(stateRow.state_hash);
+          return redirectOAuthError(response, 'taskhub_external_account_mismatch');
+        }
         const expectedScope = jiraWriteAccess ? config.writeScope : config.scope;
         const scopes = String(token.scope ?? expectedScope)
           .split(/[ ,]+/)
@@ -3931,7 +4005,7 @@ async function handle(request, response) {
       return send(response, 202, { accepted: true });
     }
 
-    if (request.method === 'GET' && /^\/api\/releases\/(alpha|stable)$/.test(path)) {
+    if (request.method === 'GET' && /^\/api\/releases\/(beta|production)$/.test(path)) {
       const channel = path.split('/').at(-1);
       const release = await publicReleaseSource?.(channel).catch(() => null);
       if (!release)
@@ -3942,7 +4016,7 @@ async function handle(request, response) {
       return send(response, 200, release.catalog);
     }
 
-    if (request.method === 'GET' && /^\/api\/updates\/(alpha|stable)$/.test(path)) {
+    if (request.method === 'GET' && /^\/api\/updates\/(beta|production)$/.test(path)) {
       const channel = path.split('/').at(-1);
       const release = await publicReleaseSource?.(channel).catch(() => null);
       if (!release)
@@ -4148,6 +4222,52 @@ async function handle(request, response) {
     if (request.method === 'GET' && path === '/api/admin/metrics') {
       if (!(await requireAdmin(request, response))) return;
       return send(response, 200, await metrics(adminMetricFilters(url.searchParams)));
+    }
+
+    if (request.method === 'POST' && path === '/api/admin/taskhub/reencrypt') {
+      const auth = await requireAdminIdentity(request, response);
+      if (!auth) return;
+      if (!requireRecentAuth(auth, response)) return;
+      const body = await readBody(request);
+      const account = await db
+        .prepare('SELECT password_hash FROM users WHERE id = ?')
+        .get(auth.user.id);
+      if (!account || !passwordMatches(String(body.currentPassword ?? ''), account.password_hash))
+        return send(response, 401, {
+          error: 'reauthentication_required',
+          message: 'Confirme sua senha para migrar o cofre do Task Hub.',
+        });
+      if (!taskHubKeys().current || !taskHubKeys().old)
+        return send(response, 503, {
+          error: 'taskhub_dual_key_configuration_required',
+          message: 'Configure temporariamente as chaves atual e anterior antes da migração.',
+        });
+      try {
+        const result = await reencryptTaskHubConnections(db, process.env, async (tx, summary) => {
+          await tx
+            .prepare(
+              'INSERT INTO admin_actions (id, admin_user_id, action, target_id, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+            )
+            .run(
+              randomUUID(),
+              auth.user.id,
+              'admin.taskhub.keys.reencrypted',
+              null,
+              json(safeMetadata(summary)),
+              iso(),
+            );
+        });
+        return send(response, 200, result);
+      } catch (error) {
+        console.error(
+          '[cactos-api] migração do cofre Task Hub falhou:',
+          error?.code ?? error?.message ?? 'unknown_error',
+        );
+        return send(response, 500, {
+          error: 'taskhub_reencryption_failed',
+          message: 'A migração não foi concluída; nenhuma alteração parcial foi mantida.',
+        });
+      }
     }
 
     if (request.method === 'GET' && path === '/api/admin/mfa/status') {

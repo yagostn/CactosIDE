@@ -72,6 +72,37 @@ struct SpawnedTerminalPty {
 fn apply_terminal_environment(command: &mut CommandBuilder) {
     command.env("TERM", "xterm-256color");
     command.env("COLORTERM", "truecolor");
+    // Executar um CLI por caminho absoluto ainda pode exigir `node` via /usr/bin/env.
+    // Completa o PATH limitado do Finder sem remover ou reordenar as entradas do usuário.
+    let mut search_path = std::env::var_os("PATH")
+        .map(|value| std::env::split_paths(&value).collect::<Vec<_>>())
+        .unwrap_or_default();
+    #[cfg(not(windows))]
+    {
+        for directory in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"] {
+            let path = PathBuf::from(directory);
+            if path.is_dir() && !search_path.contains(&path) {
+                search_path.push(path);
+            }
+        }
+        if let Some(home) = std::env::var_os("HOME") {
+            for directory in [
+                ".local/bin",
+                ".npm-global/bin",
+                ".volta/bin",
+                ".bun/bin",
+                "Library/pnpm",
+            ] {
+                let path = PathBuf::from(&home).join(directory);
+                if path.is_dir() && !search_path.contains(&path) {
+                    search_path.push(path);
+                }
+            }
+        }
+    }
+    if let Ok(path) = std::env::join_paths(search_path) {
+        command.env("PATH", path);
+    }
     // Finder launches GUI apps without the interactive shell environment. Keep the
     // user's values when present, but provide a UTF-8 locale for that launch path.
     if command.get_env("LANG").is_none() {
@@ -4042,22 +4073,56 @@ fn resolve_executable_path_with(
             .into_iter()
             .map(|directory| PathBuf::from(directory).join(executable)),
         );
+        // Apps iniciados pelo Finder não herdam necessariamente o PATH do shell.
+        // Estes diretórios são instalações locais comuns; nenhum script de login é executado.
+        #[cfg(not(windows))]
+        if let Some(home) = std::env::var_os("HOME") {
+            let home = PathBuf::from(home);
+            bases.extend(
+                [
+                    ".local/bin",
+                    ".npm-global/bin",
+                    ".volta/bin",
+                    ".bun/bin",
+                    "Library/pnpm",
+                ]
+                .into_iter()
+                .map(|directory| home.join(directory).join(executable)),
+            );
+        }
         #[cfg(windows)]
         if let Some(program_files) = std::env::var_os("ProgramFiles") {
             bases.push(PathBuf::from(program_files).join(executable));
         }
+        #[cfg(windows)]
+        for (variable, subdirectory) in [
+            ("USERPROFILE", ".local\\bin"),
+            ("APPDATA", "npm"),
+            ("LOCALAPPDATA", "pnpm"),
+        ] {
+            if let Some(root) = std::env::var_os(variable) {
+                bases.push(PathBuf::from(root).join(subdirectory).join(executable));
+            }
+        }
         bases
     };
+    let path_extensions = _pathext_value
+        .map(|value| value.to_string_lossy().into_owned())
+        .unwrap_or_else(|| {
+            if cfg!(windows) {
+                ".COM;.EXE;.BAT;.CMD".into()
+            } else {
+                String::new()
+            }
+        });
     let mut candidates = Vec::with_capacity(bases.len());
     for base in bases {
         candidates.push(base.clone());
         if base.extension().is_none() {
-            if let Some(pathext) = &_pathext_value {
-                for extension in pathext.to_string_lossy().split(';') {
-                    let extension = extension.trim_start_matches('.');
-                    if !extension.is_empty() {
-                        candidates.push(base.with_extension(extension));
-                    }
+            for extension in path_extensions.split(';') {
+                let extension = extension.trim_start_matches('.');
+                if !extension.is_empty() {
+                    candidates.push(base.with_extension(extension));
                 }
             }
         }
@@ -4615,7 +4680,7 @@ async fn persist_environment_items(
 ) -> Result<Vec<EnvironmentItemRecord>, AppError> {
     for item in items {
         let project_scope = item.project_path.as_deref().unwrap_or("");
-        sqlx::query("INSERT INTO environment_items (id, environment_key, project_path, category, name, executable, path, version, source, status, compatibility, capabilities_json, metadata_json, detected_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'detected', ?, ?, ?, ?, ?) ON CONFLICT(environment_key, project_path, id) DO UPDATE SET category=excluded.category, name=excluded.name, executable=excluded.executable, path=excluded.path, version=excluded.version, source=excluded.source, compatibility=excluded.compatibility, capabilities_json=excluded.capabilities_json, metadata_json=excluded.metadata_json, detected_at=excluded.detected_at, updated_at=excluded.updated_at")
+        sqlx::query("INSERT INTO environment_items (id, environment_key, project_path, category, name, executable, path, version, source, status, compatibility, capabilities_json, metadata_json, detected_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'detected', ?, ?, ?, ?, ?) ON CONFLICT(environment_key, project_path, id) DO UPDATE SET category=excluded.category, name=excluded.name, executable=excluded.executable, path=CASE WHEN environment_items.source = 'manual' THEN environment_items.path ELSE excluded.path END, version=excluded.version, source=CASE WHEN environment_items.source = 'manual' THEN environment_items.source ELSE excluded.source END, compatibility=excluded.compatibility, capabilities_json=excluded.capabilities_json, metadata_json=excluded.metadata_json, detected_at=excluded.detected_at, updated_at=excluded.updated_at")
             .bind(&item.id)
             .bind(&item.environment_key)
             .bind(project_scope)
@@ -4763,7 +4828,27 @@ async fn apply_environment_item_configs(
         };
         let arguments =
             serde_json::from_str::<Vec<String>>(&config.arguments_json).unwrap_or_default();
-        item.path = Some(config.executable_path);
+        if !project_path.starts_with("ssh://") {
+            let inspection = inspect_executable(&config.executable_path);
+            item.path = inspection
+                .as_ref()
+                .map(|(path, _, _)| path.to_string_lossy().into_owned());
+            item.version = inspection
+                .as_ref()
+                .and_then(|(_, version, _)| version.clone());
+            item.compatibility = match inspection {
+                Some((_, _, true)) => "timeout".into(),
+                Some(_) => ENVIRONMENT_TOOL_CATALOG
+                    .iter()
+                    .find(|spec| spec.id == item.id)
+                    .map(|spec| spec.compatibility)
+                    .unwrap_or("detected-only")
+                    .into(),
+                None => "unavailable".into(),
+            };
+        } else {
+            item.path = Some(config.executable_path);
+        }
         item.source = "manual".into();
         item.metadata_json = serde_json::json!({
             "manual": true,
@@ -5250,7 +5335,7 @@ fn spawn_agent_exit_watcher(
                             app.clone(),
                             project_path,
                             database.clone(),
-                            agents_for_dispatch,
+                            agents_for_dispatch.clone(),
                             &database_session_id,
                         )
                         .await
@@ -5301,10 +5386,14 @@ fn spawn_agent_exit_watcher(
                     "agent-session-exit",
                     serde_json::json!({ "sessionId": event_session_id, "status": next_status }),
                 );
+                // Só remova a sessão viva após persistir o estado terminal. Caso contrário,
+                // o supervisor pode observar `running` no banco e ausência no mapa entre
+                // o fim do processo e este UPDATE, classificando uma execução concluída
+                // como `interrupted`.
+                if let Ok(mut sessions) = agents_for_dispatch.lock() {
+                    sessions.remove(&database_session_id);
+                }
             });
-            if let Ok(mut sessions) = agents.lock() {
-                sessions.remove(&session_id);
-            }
             break;
         }
         std::thread::sleep(Duration::from_millis(100));
@@ -8918,12 +9007,78 @@ async fn create_terminal(
         .await;
     }
     let (_, cwd) = safe_project_path(&project_path, "", false)?;
-    let database = pool(&state)?;
     let shell = default_shell();
     #[cfg(not(windows))]
     let arguments = vec!["-l".to_string()];
     #[cfg(windows)]
     let arguments = Vec::new();
+    spawn_local_terminal(
+        app,
+        project_path,
+        workspace_id,
+        cwd,
+        shell,
+        arguments,
+        rows,
+        cols,
+        state,
+    )
+    .await
+}
+
+/// PTY de login isolado do projeto. Só executa comandos oficiais permitidos no backend.
+#[tauri::command]
+async fn create_agent_login_terminal(
+    app: AppHandle,
+    agent_id: String,
+    rows: u16,
+    cols: u16,
+    state: State<'_, AppState>,
+) -> Result<TerminalInfo, AppError> {
+    let (spec, args) = agent_detection::login_spec(&agent_id)
+        .ok_or_else(|| AppError::Permission("Este agente não oferece login integrado.".into()))?;
+    let configured_path = sqlx::query_scalar::<_, String>(
+        "SELECT executable_path FROM environment_item_configs WHERE environment_key = 'local' AND project_path = '' AND item_id = ?",
+    )
+    .bind(&agent_id)
+    .fetch_optional(&pool(&state)?)
+    .await?
+    .map(PathBuf::from);
+    let executable = configured_path
+        .or_else(|| resolve_executable_path(spec.executable))
+        .ok_or_else(|| AppError::Terminal("Executável do agente não encontrado.".into()))?;
+    let cwd = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+        .filter(|path| path.is_dir())
+        .ok_or_else(|| AppError::Terminal("Diretório pessoal não encontrado.".into()))?;
+    spawn_local_terminal(
+        app,
+        format!("agent-auth://{agent_id}"),
+        None,
+        cwd,
+        executable.to_string_lossy().into_owned(),
+        args.iter().map(|arg| (*arg).to_string()).collect(),
+        rows,
+        cols,
+        state,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn spawn_local_terminal(
+    app: AppHandle,
+    project_path: String,
+    workspace_id: Option<String>,
+    cwd: PathBuf,
+    shell: String,
+    arguments: Vec<String>,
+    rows: u16,
+    cols: u16,
+    state: State<'_, AppState>,
+) -> Result<TerminalInfo, AppError> {
+    let database = pool(&state)?;
     let pty = spawn_terminal_pty(&shell, &arguments, &cwd, rows, cols)?;
     let id = Uuid::new_v4().to_string();
     let session_id = id.clone();
@@ -14819,6 +14974,7 @@ pub fn run() {
             rename_workspace,
             open_in_iterm,
             agent_detection::check_agent_auth,
+            agent_detection::clear_agent_executable_override,
             agent_detection::detect_agent_cli,
             agent_detection::probe_executable,
             agent_models::list_agent_models,
@@ -14882,6 +15038,7 @@ pub fn run() {
             watch_project_files,
             unwatch_project_files,
             create_terminal,
+            create_agent_login_terminal,
             create_ssh_terminal,
             attach_terminal,
             inspect_vscode_settings,

@@ -43,7 +43,7 @@ describe('Agentes personalizados', () => {
     const installed = within(await screen.findByRole('list', { name: 'Agentes instalados' }));
     await waitFor(() => expect(installed.getByText('Aider')).toBeInTheDocument()); // secundário instalado continua acessível
     const available = within(screen.getByRole('list', { name: 'Agentes disponíveis para instalar' }));
-    expect(available.getAllByRole('listitem')).toHaveLength(11);
+    expect(available.getAllByRole('listitem')).toHaveLength(3);
     expect(available.queryByText('Goose')).not.toBeInTheDocument();
   });
 
@@ -144,6 +144,8 @@ describe('Agentes personalizados', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Adicionar agente' }));
     const list = within(await screen.findByRole('list', { name: 'Agentes personalizados' }));
     await list.findByText('Instalado');
+    fireEvent.click(list.getByRole('switch', { name: 'Ativar Minha IA' }));
+    await waitFor(() => expect(stored().agents[stored().custom[0].id]?.enabled).toBe(true));
     fireEvent.click(list.getByRole('button', { name: 'Definir padrão' }));
     await waitFor(() => expect(stored().defaultAgent).toBe(stored().custom[0].id));
     expect(resolveDefaultAgent(stored(), new Set([stored().custom[0].id]))).toBe(stored().custom[0].id);
@@ -178,7 +180,7 @@ describe('modelo dos agentes personalizados', () => {
   beforeEach(() => localStorage.clear());
 
   it('definição só com "Configurações próprias"; comando sem nenhum argumento de permissão presumido', () => {
-    const host = addCustomAgent(defaultHostSettings(), custom);
+    const host = updateAgent(addCustomAgent(defaultHostSettings(), custom), custom.id, { enabled: true });
     host.globalMode = 'full';
     const definition = resolveDefinition(host, custom.id)!;
     expect(definition.modes.own).not.toBeNull();

@@ -13,7 +13,7 @@ const platforms = [
   ['windows', 'x64', 'exe', 'windows-x86_64'],
   ['linux', 'x64', 'appimage', 'linux-x86_64'],
 ];
-const version = '0.8.0-alpha.3';
+const version = '0.8.0-beta.3';
 function fixture({ omit = null, badSignature = false } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'cactos-stage-test-'));
   const input = join(root, 'input');

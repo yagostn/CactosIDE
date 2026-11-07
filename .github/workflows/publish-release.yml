@@ -15,7 +15,7 @@ on:
         required: true
         type: string
       version_tag:
-        description: 'Tag exata, por exemplo v0.2.0-alpha.1'
+        description: 'Tag exata, por exemplo v0.2.0-beta.1'
         required: true
         type: string
       release_notes:
@@ -23,7 +23,7 @@ on:
         required: false
         type: string
       confirmation:
-        description: 'Para publicar, digite PUBLICAR seguido da tag (ex.: PUBLICAR v0.2.0-alpha.1)'
+        description: 'Para publicar, digite PUBLICAR seguido da tag (ex.: PUBLICAR v0.2.0-beta.1)'
         required: false
         type: string
 
@@ -63,9 +63,25 @@ jobs:
         shell: bash
         run: |
           test "$CACTOS_PUBLIC_RELEASE_REPO" = 'yagostn/cactos-ide-releases'
+          destination_json="$(gh api "repos/$CACTOS_PUBLIC_RELEASE_REPO")"
+          jq -e '.private == false and .archived == false' <<<"$destination_json" >/dev/null
           run_json="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID")"
           jq -e '.conclusion == "success" and .event == "workflow_dispatch" and .head_branch == "main" and .path == ".github/workflows/release.yml"' <<<"$run_json" >/dev/null
           node scripts/check-release-version.mjs "$VERSION_TAG"
+      - name: Validar credenciais de publicação
+        env:
+          RELEASES_APP_ID: ${{ vars.CACTOS_RELEASES_APP_ID }}
+          RELEASES_APP_PRIVATE_KEY: ${{ secrets.CACTOS_RELEASES_APP_PRIVATE_KEY }}
+        shell: bash
+        run: |
+          if [[ -z "$RELEASES_APP_ID" ]]; then
+            echo '::error::Configure a variable CACTOS_RELEASES_APP_ID no environment cactos-releases.'
+            exit 1
+          fi
+          if [[ -z "$RELEASES_APP_PRIVATE_KEY" ]]; then
+            echo '::error::Configure o secret CACTOS_RELEASES_APP_PRIVATE_KEY no environment cactos-releases.'
+            exit 1
+          fi
       - name: Baixar o stage imutável da execução aprovada
         uses: actions/download-artifact@v4
         with:
@@ -96,7 +112,7 @@ jobs:
             exit 1
           fi
           prerelease=()
-          [[ "$VERSION_TAG" == *-alpha.* ]] && prerelease+=(--prerelease)
+          [[ "$VERSION_TAG" == *-beta.* ]] && prerelease+=(--prerelease)
           gh release create "$VERSION_TAG" release-stage/* \
             --repo "$CACTOS_PUBLIC_RELEASE_REPO" \
             --target main \

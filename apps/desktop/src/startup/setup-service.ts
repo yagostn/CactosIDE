@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { EnvironmentItem } from '@cactos-ide/shared-types';
 import { configureEnvironmentItem, detectEnvironment, isTauriRuntime, setEnvironmentItemStatus, type EnvironmentSnapshot } from '../lib/runtime';
+import { readAgentSettings, updateAgent, updateHost, writeAgentSettings } from '../lib/agent-settings';
 import { listTaskHubConnections, listTaskHubProviders, type TaskHubConnection, type TaskHubProviderInfo } from '../lib/taskhub-client';
 
 /** Camada de serviços do assistente: toda chamada Tauri/API passa por aqui, a UI só consome. */
@@ -52,9 +53,10 @@ export async function scanEnvironment(): Promise<EnvironmentSummary> {
   return summarizeEnvironment(await detectEnvironment(null));
 }
 
-/** Habilitar/desabilitar grava no backend de ambiente já existente (não cria um segundo estado). */
+/** Uma única ação sincroniza a escolha usada por Canvas/Chat/Terminal e o inventário do backend. */
 export async function setAgentEnabled(environmentKey: string, id: string, enabled: boolean): Promise<void> {
   await setEnvironmentItemStatus(environmentKey, null, id, enabled ? 'active' : 'ignored');
+  writeAgentSettings(updateHost(readAgentSettings(), environmentKey, (host) => updateAgent(host, id, { enabled })));
 }
 
 export async function addManualAgent(environmentKey: string, id: string, executablePath: string): Promise<void> {
@@ -102,7 +104,7 @@ export async function detectAgentsProgressively(
         onResult({ agent: toAgentView(raw.item), elapsedMs: raw.elapsedMs, cached: raw.cached });
       } catch {
         if (signal?.aborted) return;
-        onResult({ agent: { id, name: id, path: null, version: null, detected: false, status: 'detected', compatibility: 'unavailable' }, elapsedMs: 0, cached: false });
+        onResult({ agent: { id, name: id, path: null, version: null, detected: false, status: 'detected', compatibility: 'detection-error' }, elapsedMs: 0, cached: false });
       }
     }
   };

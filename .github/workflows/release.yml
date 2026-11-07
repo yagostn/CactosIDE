@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       version_tag:
-        description: 'Tag SemVer exata, por exemplo v0.1.0-alpha.1; este workflow só prepara artefatos'
+        description: 'Tag SemVer exata, por exemplo v0.2.0-beta.1; este workflow só prepara artefatos'
         required: true
         type: string
 
@@ -22,6 +22,7 @@ jobs:
       CACTOS_PUBLIC_RELEASE_REPO: ${{ vars.CACTOS_PUBLIC_RELEASE_REPO }}
       CACTOS_UPDATER_PUBLIC_KEY: ${{ vars.CACTOS_UPDATER_PUBLIC_KEY }}
       CACTOS_UPDATER_ENDPOINT: ${{ vars.CACTOS_UPDATER_ENDPOINT }}
+      CACTOS_RELEASE_ENV: production
       VITE_CACTOS_API_URL: ${{ vars.CACTOS_API_URL }}
       VITE_REQUIRE_CACTOS_AUTH: 'true'
     steps:
@@ -39,6 +40,7 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          CACTOS_VERSION_TAG: ${{ inputs.version_tag }}
         run: |
           for name in CACTOS_API_URL CACTOS_PUBLIC_RELEASE_REPO CACTOS_UPDATER_PUBLIC_KEY CACTOS_UPDATER_ENDPOINT TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD; do
             if [[ -z "${!name}" ]]; then
@@ -46,8 +48,16 @@ jobs:
               exit 1
             fi
           done
-          test "$CACTOS_API_URL" = 'https://cactos-ide-api-staging-d4322b88bc0d.herokuapp.com'
+          [[ "$CACTOS_API_URL" == 'https://cactos-ide-api-staging-d4322b88bc0d.herokuapp.com' ]]
+          if [[ "$CACTOS_API_URL" == *localhost* || "$CACTOS_API_URL" == *127.0.0.1* || "$CACTOS_API_URL" == *.test* ]]; then
+            echo "::error::CACTOS_API_URL de produção não pode apontar para localhost ou domínio de teste."
+            exit 1
+          fi
           test "$CACTOS_PUBLIC_RELEASE_REPO" = 'yagostn/cactos-ide-releases'
+          if [[ "$CACTOS_VERSION_TAG" == *-alpha.* ]]; then
+            echo "::error::Novas releases Alpha estão desativadas; use o canal Beta."
+            exit 1
+          fi
       - run: node scripts/check-release-version.mjs "$CACTOS_VERSION_TAG"
         env:
           CACTOS_VERSION_TAG: ${{ inputs.version_tag }}
@@ -73,7 +83,10 @@ jobs:
             platform: macos
             arch: x64
           - os: windows-2022
-            bundle: nsis
+            # Tauri does not emit the NSIS updater archive when targets are
+            # narrowed with --bundles nsis. Build all native Windows targets
+            # and stage the NSIS installer/updater pair below.
+            bundle: all
             platform: windows
             arch: x64
           - os: ubuntu-22.04
@@ -84,6 +97,7 @@ jobs:
     env:
       CACTOS_UPDATER_PUBLIC_KEY: ${{ vars.CACTOS_UPDATER_PUBLIC_KEY }}
       CACTOS_UPDATER_ENDPOINT: ${{ vars.CACTOS_UPDATER_ENDPOINT }}
+      CACTOS_RELEASE_ENV: production
       VITE_CACTOS_API_URL: ${{ vars.CACTOS_API_URL }}
       VITE_REQUIRE_CACTOS_AUTH: 'true'
     steps:
@@ -227,6 +241,10 @@ jobs:
         run: |
           $installerPaths = @(Get-ChildItem -Path 'apps/desktop/src-tauri/target/release/bundle/nsis' -Filter '*.exe' -File | ForEach-Object { $_.FullName })
           if ($installerPaths.Count -eq 0) { throw 'Nenhum instalador NSIS foi produzido.' }
+          $updaterPaths = @(Get-ChildItem -Path 'apps/desktop/src-tauri/target/release/bundle/nsis' -Filter '*.nsis.zip' -File | ForEach-Object { $_.FullName })
+          if ($updaterPaths.Count -ne 1) { throw 'O pacote updater NSIS (.nsis.zip) não foi produzido exatamente uma vez.' }
+          $updaterSignatures = @(Get-ChildItem -Path 'apps/desktop/src-tauri/target/release/bundle/nsis' -Filter '*.nsis.zip.sig' -File | ForEach-Object { $_.FullName })
+          if ($updaterSignatures.Count -ne 1) { throw 'A assinatura do pacote updater NSIS (.nsis.zip.sig) não foi produzida exatamente uma vez.' }
           if ([string]::IsNullOrWhiteSpace($env:WINDOWS_CERTIFICATE_THUMBPRINT)) {
             Write-Host '::notice::Instalador Windows sem assinatura Authenticode; o SmartScreen pedirá confirmação na primeira execução.'
           }

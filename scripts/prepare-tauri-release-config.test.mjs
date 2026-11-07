@@ -18,7 +18,8 @@ const ambientEnv = Object.fromEntries(
 const baseEnv = {
   ...ambientEnv,
   CACTOS_UPDATER_PUBLIC_KEY: 'public-key-for-test',
-  CACTOS_UPDATER_ENDPOINT: 'https://updates.example.test/api/updates/alpha',
+  CACTOS_UPDATER_ENDPOINT: 'https://updates.example.test/api/updates/beta',
+  CACTOS_RELEASE_ENV: 'staging',
   TAURI_SIGNING_PRIVATE_KEY: 'private-key-for-test-only',
   TAURI_SIGNING_PRIVATE_KEY_PASSWORD: 'test-password-only',
 };
@@ -47,7 +48,7 @@ test('configura assinatura do updater sem inventar assinatura Authenticode', () 
   assert.equal(result.config.bundle.createUpdaterArtifacts, true);
   assert.deepEqual(result.config.plugins.updater, {
     pubkey: 'public-key-for-test',
-    endpoints: ['https://updates.example.test/api/updates/alpha'],
+    endpoints: ['https://updates.example.test/api/updates/beta'],
     requireSignedVersion: true,
     windows: { installMode: 'passive' },
   });
@@ -92,10 +93,28 @@ test('falha fechado para thumbprint inválido ou timestamp HTTP', () => {
 
 test('rejeita endpoint de canal divergente da versão instalada', () => {
   const result = runConfig({
-    CACTOS_UPDATER_ENDPOINT: 'https://updates.example.test/api/updates/stable',
+    CACTOS_UPDATER_ENDPOINT: 'https://updates.example.test/api/updates/production',
   });
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /api\/updates\/alpha/);
+  assert.match(result.stderr, /api\/updates\/beta/);
+});
+
+test('aceita o hostname Heroku oficial como API única de produção', () => {
+  const result = runConfig({
+    CACTOS_RELEASE_ENV: 'production',
+    CACTOS_UPDATER_ENDPOINT:
+      'https://cactos-ide-api-staging-d4322b88bc0d.herokuapp.com/api/updates/beta',
+  });
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('rejeita endpoint de staging não autorizado em build publicado', () => {
+  const result = runConfig({
+    CACTOS_RELEASE_ENV: 'production',
+    CACTOS_UPDATER_ENDPOINT: 'https://cactos-ide-api-staging.example.com/api/updates/beta',
+  });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /staging\/teste não autorizado/);
 });
 
 test('assina o macOS ad-hoc por padrão, sem exigir certificado Apple', () => {

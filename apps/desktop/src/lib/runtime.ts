@@ -461,6 +461,16 @@ export async function createTerminal(
   });
 }
 
+export async function createAgentLoginTerminal(agentId: string, rows: number, cols: number): Promise<TerminalInfo> {
+  if (!isTauriRuntime) throw new Error('O login integrado exige o aplicativo desktop.');
+  return invoke<TerminalInfo>('create_agent_login_terminal', { agentId, rows, cols });
+}
+
+export async function clearAgentExecutableOverride(agentId: string): Promise<void> {
+  if (!isTauriRuntime) throw new Error('A configuração manual exige o aplicativo desktop.');
+  await invoke('clear_agent_executable_override', { agentId });
+}
+
 export async function createSshTerminal(
   connectionId: string,
   rows: number,

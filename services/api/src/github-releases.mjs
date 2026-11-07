@@ -8,7 +8,8 @@ const requiredInstallers = [
   ['linux', 'x64', 'AppImage'],
 ];
 const requiredTargets = ['darwin-aarch64', 'darwin-x86_64', 'windows-x86_64', 'linux-x86_64'];
-const versionPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(alpha\.(0|[1-9]\d*)))?$/;
+const versionPattern =
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((alpha|beta)\.(0|[1-9]\d*)))?$/;
 
 export function parseReleaseVersion(tag) {
   const version = String(tag ?? '').replace(/^v/, '');
@@ -17,7 +18,11 @@ export function parseReleaseVersion(tag) {
   return {
     version,
     numbers: [Number(match[1]), Number(match[2]), Number(match[3])],
-    alpha: match[5] === undefined ? null : Number(match[5]),
+    prerelease: match[4]
+      ? { channel: match[5], number: Number(match[6]) }
+      : null,
+    alpha: match[5] === 'alpha' ? Number(match[6]) : null,
+    beta: match[5] === 'beta' ? Number(match[6]) : null,
   };
 }
 
@@ -29,9 +34,12 @@ export function compareReleaseVersions(left, right) {
     if (a.numbers[index] !== b.numbers[index])
       return Math.sign(a.numbers[index] - b.numbers[index]);
   }
-  if (a.alpha === null && b.alpha !== null) return 1;
-  if (a.alpha !== null && b.alpha === null) return -1;
-  return Math.sign((a.alpha ?? 0) - (b.alpha ?? 0));
+  if (!a.prerelease && b.prerelease) return 1;
+  if (a.prerelease && !b.prerelease) return -1;
+  if (!a.prerelease || !b.prerelease) return 0;
+  if (a.prerelease.channel !== b.prerelease.channel)
+    return a.prerelease.channel === 'beta' ? 1 : -1;
+  return Math.sign(a.prerelease.number - b.prerelease.number);
 }
 
 export function installerName(version, platform, arch, extension) {
@@ -42,9 +50,9 @@ export function inspectGithubRelease(release, channel, repository) {
   const parsed = parseReleaseVersion(release?.tag_name);
   if (!parsed || release.draft || !release.published_at) return null;
   if (
-    channel === 'alpha'
-      ? parsed.alpha === null || !release.prerelease
-      : parsed.alpha !== null || release.prerelease
+    channel === 'beta'
+      ? parsed.prerelease === null || !release.prerelease
+      : parsed.prerelease !== null || release.prerelease
   )
     return null;
   const assets = new Map(
@@ -106,9 +114,9 @@ export function selectGithubRelease(releases, channel, repository) {
         parsed &&
         !release.draft &&
         release.published_at &&
-        (channel === 'alpha'
-          ? parsed.alpha !== null && release.prerelease
-          : parsed.alpha === null && !release.prerelease)
+        (channel === 'beta'
+          ? parsed.prerelease !== null && release.prerelease
+          : parsed.prerelease === null && !release.prerelease)
       );
     })
     .sort((a, b) => compareReleaseVersions(b.tag_name, a.tag_name));
@@ -158,7 +166,7 @@ export function createGithubReleaseSource(repository, fetcher = fetch) {
     return releases;
   };
   return async (channel) => {
-    if (!['alpha', 'stable'].includes(channel)) return null;
+    if (!['beta', 'production'].includes(channel)) return null;
     let candidates = await getReleases();
     while (candidates.length) {
       const selected = selectGithubRelease(candidates, channel, repository);

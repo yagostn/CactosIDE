@@ -33,6 +33,7 @@ import {
   listJiraTransitions,
   syncRemoteTaskHub,
   taskHubAction,
+  waitForTaskHubFlow,
   type TaskHubConnection,
   type TaskHubContainer,
   type TaskHubProviderInfo,
@@ -381,7 +382,7 @@ export function TaskHubPane({ project, workspace }: TaskHubPaneProps) {
 
   const connectExternal = async (
     provider: 'github' | 'trello' | 'notion' | 'linear' | 'jira',
-    options: { writeAccess?: boolean } = {},
+    options: { writeAccess?: boolean; connectionId?: string } = {},
   ) => {
     setLoading(true);
     setError('');
@@ -390,6 +391,39 @@ export function TaskHubPane({ project, workspace }: TaskHubPaneProps) {
       setError('Autorização aberta no navegador. Conclua o consentimento e atualize o Task Hub.');
     } catch (caught: unknown) {
       setError(runtimeErrorMessage(caught, 'Não foi possível iniciar o OAuth deste provedor.'));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const reconnectGithub = async (connection: TaskHubConnection) => {
+    setLoading(true);
+    setError('');
+    try {
+      const started = await connectTaskHubProvider('github', { connectionId: connection.id });
+      const result = await waitForTaskHubFlow(started.flowId);
+      if (result.status !== 'connected') {
+        setError(
+          result.status === 'cancelled'
+            ? 'A reconexão do GitHub foi cancelada.'
+            : result.status === 'expired'
+              ? 'A reconexão do GitHub expirou. Tente novamente.'
+              : result.error === 'external_account_mismatch'
+                ? 'A conta GitHub autorizada é diferente da conexão original; nada foi alterado.'
+                : 'O GitHub não confirmou a reconexão. Nada foi alterado.',
+        );
+        return;
+      }
+      const refreshed = await listTaskHubConnections();
+      const updated = refreshed.find((item) => item.id === connection.id);
+      if (!updated || updated.externalAccountId !== connection.externalAccountId) {
+        setError('A identidade externa não corresponde à conexão original; nada foi aceito.');
+        return;
+      }
+      setRemoteConnections(refreshed);
+      setError('Reconexão do GitHub concluída. A conexão existente foi preservada.');
+    } catch (caught: unknown) {
+      setError(runtimeErrorMessage(caught, 'Não foi possível reconectar o GitHub.'));
     } finally {
       setLoading(false);
     }
@@ -838,6 +872,21 @@ export function TaskHubPane({ project, workspace }: TaskHubPaneProps) {
                   </div>
                   {remoteConnection?.status === 'connected' ? (
                     <span className="th-connector-actions">
+                      {id === 'github' && (
+                        <button
+                          type="button"
+                          className="th-btn th-btn--sm"
+                          onClick={() => void reconnectGithub(remoteConnection)}
+                          disabled={loading || !cactosAuthConfigured}
+                          title={
+                            cactosAuthConfigured
+                              ? 'Reautorizar a mesma conta GitHub sem criar outra conexão.'
+                              : 'Requer o backend Cactos (VITE_CACTOS_API_URL).'
+                          }
+                        >
+                          Reconectar
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="th-btn th-btn--sm"

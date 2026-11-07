@@ -6,6 +6,7 @@ import { TooltipProvider } from '../shared/Tooltip';
 import { buildAgentTab, nextAgentTitle, sectionAgents, type MenuAgent } from './agent-menu-model';
 import { resetAgentMenuCache } from './use-agent-menu';
 import { WorkspaceTabBar } from './WorkspaceTabBar';
+import { activateTestAgents } from '../../test/activate-agents';
 
 const mocks = vi.hoisted(() => ({ detect: vi.fn(), probe: vi.fn() }));
 vi.mock('../../startup/setup-service', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../startup/setup-service')>()), detectAgentsProgressively: mocks.detect }));
@@ -26,6 +27,7 @@ const open = async () => { fireEvent.click(screen.getByRole('button', { name: 'N
 describe('menu "+" com agentes', () => {
   beforeEach(() => {
     localStorage.clear();
+    activateTestAgents(['claude', 'codex', 'gemini']);
     resetAgentMenuCache();
     mocks.detect.mockReset();
     mocks.probe.mockReset();
@@ -135,10 +137,10 @@ describe('menu "+" com agentes', () => {
 describe('menu "+": agentes personalizados', () => {
   const custom = (id: string, name: string, executable: string) => ({ id, name, executable, args: '', icon: { kind: 'preset', value: 'bot' } });
   const store = (agents: unknown[], overrides: Record<string, unknown> = {}) => localStorage.setItem('cactos-ide.agent-settings.v1', JSON.stringify({ hosts: { local: { custom: agents, agents: overrides } } }));
-  beforeEach(() => { localStorage.clear(); resetAgentMenuCache(); });
+  beforeEach(() => { localStorage.clear(); activateTestAgents(['claude', 'codex', 'gemini', 'aider']); resetAgentMenuCache(); });
 
   it('lista só os personalizados instalados e habilitados e abre com o caminho detectado', async () => {
-    store([custom('custom-aaaa1111', 'Minha IA', 'minha-ia'), custom('custom-bbbb2222', 'Sumiu', 'nao-existe'), custom('custom-cccc3333', 'Desligada', 'minha-ia')], { 'custom-cccc3333': { enabled: false } });
+    store([custom('custom-aaaa1111', 'Minha IA', 'minha-ia'), custom('custom-bbbb2222', 'Sumiu', 'nao-existe'), custom('custom-cccc3333', 'Desligada', 'minha-ia')], { 'custom-aaaa1111': { enabled: true }, 'custom-cccc3333': { enabled: false } });
     const { handlers } = setup();
     const menu = await open();
     expect(await within(menu).findByText('Agentes personalizados')).toBeInTheDocument();
@@ -176,15 +178,16 @@ describe('modelo do menu', () => {
 describe('buildAgentTab / abas de agente', () => {
   const project = { id: 'p', name: 'Alpha', path: '/work/alpha', createdAt: '', updatedAt: '' };
   const agent = { id: 'claude', name: 'Claude Code', path: '/bin/claude' };
+  const enabledHost = { ...defaultHostSettings(), agents: { claude: { enabled: true }, codex: { enabled: true } } };
   const tab = (title: string, agentId?: string): WorkspaceTab => ({ id: title, kind: 'terminal', projectId: 'p', workspaceId: null, title, agentId });
 
   it('cria uma aba de terminal com PTY próprio, agente, executável e launch', () => {
-    expect(buildAgentTab(project, null, agent, [])).toMatchObject({ kind: 'terminal', projectId: 'p', title: 'Claude Code', agentId: 'claude', agentExecutable: '/bin/claude', launch: true, sessionId: null, cwd: null });
+    expect(buildAgentTab(project, null, agent, [], enabledHost)).toMatchObject({ kind: 'terminal', projectId: 'p', title: 'Claude Code', agentId: 'claude', agentExecutable: '/bin/claude', launch: true, sessionId: null, cwd: null });
   });
   it('o mesmo agente em várias abas independentes recebe títulos distintos; outro agente não interfere', () => {
-    expect(buildAgentTab(project, null, agent, [tab('Claude Code', 'claude'), tab('Codex CLI', 'codex')])?.title).toBe('Claude Code 2');
-    expect(buildAgentTab(project, null, agent, [tab('Claude Code', 'claude'), tab('Claude Code 2', 'claude')])?.title).toBe('Claude Code 3');
-    expect(buildAgentTab(project, null, { id: 'codex', name: 'OpenAI Codex CLI', path: '/bin/codex' }, [tab('Claude Code', 'claude')])?.title).toBe('OpenAI Codex CLI');
+    expect(buildAgentTab(project, null, agent, [tab('Claude Code', 'claude'), tab('Codex CLI', 'codex')], enabledHost)?.title).toBe('Claude Code 2');
+    expect(buildAgentTab(project, null, agent, [tab('Claude Code', 'claude'), tab('Claude Code 2', 'claude')], enabledHost)?.title).toBe('Claude Code 3');
+    expect(buildAgentTab(project, null, { id: 'codex', name: 'OpenAI Codex CLI', path: '/bin/codex' }, [tab('Claude Code', 'claude')], enabledHost)?.title).toBe('OpenAI Codex CLI');
   });
   it('sem projeto ou com projeto remoto não cria aba', () => {
     expect(buildAgentTab(null, null, agent, [])).toBeNull();
@@ -196,16 +199,16 @@ describe('abas de agente com as configurações da central', () => {
   const project = { id: 'p', name: 'Alpha', path: '/work/alpha', createdAt: '', updatedAt: '' };
   const claude = { id: 'claude', name: 'Claude Code', path: '/bin/claude' };
   it('o botão "+" aplica o modo de permissão e os argumentos configurados (executável e argumentos separados)', () => {
-    const host = { ...defaultHostSettings(), globalMode: 'full' as const, agents: { claude: { extraArgs: '--model sonnet' } } };
+    const host = { ...defaultHostSettings(), globalMode: 'full' as const, agents: { claude: { enabled: true, extraArgs: '--model sonnet' } } };
     expect(buildAgentTab(project, null, claude, [], host)).toMatchObject({ agentExecutable: '/bin/claude', agentArgs: ['--dangerously-skip-permissions', '--model', 'sonnet'] });
-    expect(buildAgentTab(project, null, claude, [], defaultHostSettings())).toMatchObject({ agentArgs: [] });
+    expect(buildAgentTab(project, null, claude, [], { ...defaultHostSettings(), agents: { claude: { enabled: true } } })).toMatchObject({ agentArgs: [] });
   });
   it('agente desativado não inicia sessão nova', () => {
     const host = { ...defaultHostSettings(), agents: { claude: { enabled: false } } };
     expect(buildAgentTab(project, null, claude, [], host)).toBeNull();
   });
   it('modo não suportado não vira acesso total silenciosamente', () => {
-    const host = { ...defaultHostSettings(), globalMode: 'auto' as const };
+    const host = { ...defaultHostSettings(), globalMode: 'auto' as const, agents: { copilot: { enabled: true } } };
     expect(buildAgentTab(project, null, { id: 'copilot', name: 'GitHub Copilot CLI', path: '/bin/copilot' }, [], host)).toMatchObject({ agentArgs: [] });
   });
 });

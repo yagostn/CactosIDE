@@ -34,6 +34,18 @@ fn agent_spec(agent_id: &str) -> Option<EnvironmentToolSpec> {
         .find(|spec| spec.category == "agent" && spec.id == agent_id)
 }
 
+/// Apenas fluxos de login oficiais; Gemini autentica na primeira execução interativa.
+pub(crate) fn login_spec(agent_id: &str) -> Option<(EnvironmentToolSpec, &'static [&'static str])> {
+    let args: &'static [&'static str] = match agent_id {
+        "claude" => &["auth", "login"],
+        "codex" => &["login"],
+        "gemini" => &[],
+        "copilot" => &["login"],
+        _ => return None,
+    };
+    Some((agent_spec(agent_id)?, args))
+}
+
 /// Núcleo testável: cache → resolução no PATH → `--version` só se encontrado.
 fn probe_spec(spec: EnvironmentToolSpec, refresh: bool) -> AgentCliProbe {
     let started = Instant::now();
@@ -78,9 +90,39 @@ pub(crate) async fn detect_agent_cli(
         .await
         .map_err(|error| AppError::Terminal(error.to_string()))?;
     let database = pool(&state)?;
+    let manual_path = sqlx::query_scalar::<_, String>(
+        "SELECT executable_path FROM environment_item_configs WHERE environment_key = 'local' AND project_path = '' AND item_id = ?",
+    )
+    .bind(&agent_id)
+    .fetch_optional(&database)
+    .await?;
     let saved = persist_environment_items(&database, std::slice::from_ref(&probe.item)).await?;
     if let Some(item) = saved.into_iter().find(|item| item.id == agent_id) {
         probe.item = item;
+    }
+    if let Some(path) = manual_path {
+        let inspection = tokio::task::spawn_blocking(move || inspect_executable(&path))
+            .await
+            .map_err(|error| AppError::Terminal(error.to_string()))?;
+        probe.item.path = inspection
+            .as_ref()
+            .map(|(path, _, _)| path.to_string_lossy().into_owned());
+        probe.item.version = inspection
+            .as_ref()
+            .and_then(|(_, version, _)| version.clone());
+        probe.item.source = "manual".into();
+        probe.item.compatibility = match inspection {
+            Some((_, _, true)) => "timeout".into(),
+            Some(_) => spec.compatibility.into(),
+            None => "detection-error".into(),
+        };
+        sqlx::query("UPDATE environment_items SET path = ?, version = ?, source = 'manual', compatibility = ? WHERE environment_key = 'local' AND project_path = '' AND id = ?")
+            .bind(&probe.item.path)
+            .bind(&probe.item.version)
+            .bind(&probe.item.compatibility)
+            .bind(&agent_id)
+            .execute(&database)
+            .await?;
     }
     Ok(probe)
 }
@@ -104,13 +146,13 @@ pub struct AgentAuthCheck {
     pub state: &'static str,
 }
 
-fn check_auth_blocking(agent_id: &str) -> AgentAuthCheck {
+fn check_auth_blocking(agent_id: &str, configured_path: Option<PathBuf>) -> AgentAuthCheck {
     let (Some(args), Some(spec)) = (auth_status_args(agent_id), agent_spec(agent_id)) else {
         return AgentAuthCheck {
             state: "unsupported",
         };
     };
-    let Some(path) = resolve_executable_path(spec.executable) else {
+    let Some(path) = configured_path.or_else(|| resolve_executable_path(spec.executable)) else {
         return AgentAuthCheck {
             state: "not-confirmed",
         };
@@ -154,10 +196,38 @@ fn check_auth_blocking(agent_id: &str) -> AgentAuthCheck {
 
 /// Ação explícita do usuário ("Verificar login"): roda o comando oficial de status do agente, sem ler tokens.
 #[tauri::command]
-pub(crate) async fn check_agent_auth(agent_id: String) -> Result<AgentAuthCheck, AppError> {
-    tokio::task::spawn_blocking(move || check_auth_blocking(&agent_id))
+pub(crate) async fn check_agent_auth(
+    agent_id: String,
+    state: State<'_, AppState>,
+) -> Result<AgentAuthCheck, AppError> {
+    let configured_path = sqlx::query_scalar::<_, String>(
+        "SELECT executable_path FROM environment_item_configs WHERE environment_key = 'local' AND project_path = '' AND item_id = ?",
+    )
+    .bind(&agent_id)
+    .fetch_optional(&pool(&state)?)
+    .await?
+    .map(PathBuf::from);
+    tokio::task::spawn_blocking(move || check_auth_blocking(&agent_id, configured_path))
         .await
         .map_err(|error| AppError::Terminal(error.to_string()))
+}
+
+#[tauri::command]
+pub(crate) async fn clear_agent_executable_override(
+    agent_id: String,
+    state: State<'_, AppState>,
+) -> Result<(), AppError> {
+    agent_spec(&agent_id).ok_or_else(|| AppError::Permission("Agente desconhecido.".into()))?;
+    let database = pool(&state)?;
+    sqlx::query("DELETE FROM environment_item_configs WHERE environment_key = 'local' AND project_path = '' AND item_id = ?")
+        .bind(&agent_id)
+        .execute(&database)
+        .await?;
+    sqlx::query("UPDATE environment_items SET path = NULL, source = 'PATH' WHERE environment_key = 'local' AND project_path = '' AND id = ?")
+        .bind(&agent_id)
+        .execute(&database)
+        .await?;
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -343,8 +413,12 @@ mod tests {
         assert_eq!(auth_status_args("claude"), Some(&["auth", "status"][..]));
         assert!(auth_status_args("gemini").is_none());
         assert!(auth_status_args("rm -rf /").is_none());
-        assert_eq!(check_auth_blocking("gemini").state, "unsupported");
-        assert_eq!(check_auth_blocking("../x").state, "unsupported");
+        assert_eq!(check_auth_blocking("gemini", None).state, "unsupported");
+        assert_eq!(check_auth_blocking("../x", None).state, "unsupported");
+        assert_eq!(login_spec("claude").unwrap().1, &["auth", "login"]);
+        assert_eq!(login_spec("codex").unwrap().1, &["login"]);
+        assert!(login_spec("gemini").unwrap().1.is_empty());
+        assert!(login_spec("rm -rf /").is_none());
     }
 
     #[cfg(unix)]

@@ -54,7 +54,7 @@ function fixture(version, options = {}) {
   return {
     release: {
       tag_name: tag,
-      prerelease: version.includes('-alpha.'),
+      prerelease: version.includes('-'),
       draft: false,
       published_at: '2026-10-28T00:00:00Z',
       html_url: `https://github.com/${repository}/releases/tag/${tag}`,
@@ -66,23 +66,24 @@ function fixture(version, options = {}) {
   };
 }
 
-test('SemVer escolhe Alpha numericamente e nunca rebaixa stable', () => {
+test('SemVer ordena Beta, preserva Alpha legado e nunca rebaixa Produção', () => {
   assert.ok(compareReleaseVersions('0.2.0-alpha.10', '0.2.0-alpha.9') > 0);
+  assert.ok(compareReleaseVersions('0.2.0-beta.1', '0.2.0-alpha.99') > 0);
   assert.ok(compareReleaseVersions('0.2.0', '0.2.0-alpha.99') > 0);
   assert.throws(() => compareReleaseVersions('0.2.0-qa.1', '0.2.0'));
   const releases = [
     fixture('0.2.0-alpha.9').release,
-    fixture('0.2.0-alpha.10').release,
+    fixture('0.2.0-beta.1').release,
     fixture('0.1.9').release,
   ];
-  assert.equal(selectGithubRelease(releases, 'alpha', repository).version, '0.2.0-alpha.10');
-  assert.equal(selectGithubRelease(releases, 'stable', repository).version, '0.1.9');
+  assert.equal(selectGithubRelease(releases, 'beta', repository).version, '0.2.0-beta.1');
+  assert.equal(selectGithubRelease(releases, 'production', repository).version, '0.1.9');
 });
 
 test('release parcial, rascunho, tag incompatível e URL divergente nunca entram no catálogo', () => {
   const incomplete = fixture('0.3.0-alpha.1').release;
   incomplete.assets.pop();
-  assert.equal(selectGithubRelease([incomplete], 'alpha', repository), null);
+  assert.equal(selectGithubRelease([incomplete], 'beta', repository), null);
   assert.equal(
     selectGithubRelease(
       [
@@ -90,18 +91,18 @@ test('release parcial, rascunho, tag incompatível e URL divergente nunca entram
         { ...fixture('0.2.1-alpha.1').release, tag_name: 'v0.2.1-BETA' },
         fixture('0.2.0-alpha.1').release,
       ],
-      'alpha',
+      'beta',
       repository,
     ).version,
     '0.2.0-alpha.1',
   );
   assert.equal(
-    selectGithubRelease([fixture('0.3.0', { draft: true }).release], 'stable', repository),
+    selectGithubRelease([fixture('0.3.0', { draft: true }).release], 'production', repository),
     null,
   );
   const wrongUrl = fixture('0.4.0').release;
   wrongUrl.assets[0].browser_download_url = 'https://example.test/old.dmg';
-  assert.equal(selectGithubRelease([wrongUrl], 'stable', repository), null);
+  assert.equal(selectGithubRelease([wrongUrl], 'production', repository), null);
 });
 
 test('manifesto precisa corresponder aos pacotes da release e ao digest do GitHub', async () => {
@@ -114,9 +115,9 @@ test('manifesto precisa corresponder aos pacotes da release e ao digest do GitHu
     }
     return { ok: true, text: async () => raw };
   });
-  assert.equal((await source('alpha')).catalog.version, '0.5.0-alpha.2');
+  assert.equal((await source('beta')).catalog.version, '0.5.0-alpha.2');
   assert.equal(
-    (await source('alpha')).updater.platforms['linux-x86_64'].signature,
+    (await source('beta')).updater.platforms['linux-x86_64'].signature,
     'valid-signature-content',
   );
   assert.equal(catalogCalls, 1);
@@ -125,7 +126,7 @@ test('manifesto precisa corresponder aos pacotes da release e ao digest do GitHu
       ? { ok: true, json: async () => [release] }
       : { ok: true, text: async () => `${raw}corrupt` },
   );
-  assert.equal(await corrupted('alpha'), null);
+  assert.equal(await corrupted('beta'), null);
 });
 
 test('manifesto inválido na tag mais alta recua para a release completa anterior', async () => {
@@ -138,5 +139,5 @@ test('manifesto inválido na tag mais alta recua para a release completa anterio
       return { ok: true, text: async () => `${latest.raw}corrompido` };
     return { ok: true, text: async () => previous.raw };
   });
-  assert.equal((await source('alpha')).catalog.version, '0.6.0-alpha.1');
+  assert.equal((await source('beta')).catalog.version, '0.6.0-alpha.1');
 });

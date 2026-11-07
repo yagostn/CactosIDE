@@ -3,13 +3,15 @@ import { clearAgentAuthCache } from '../../lib/agent-auth';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SshConnection } from '@cactos-ide/shared-types';
 import { AGENT_SETTINGS_KEY, hostSettings, readAgentSettings } from '../../lib/agent-settings';
+import { updateAgent, updateHost, writeAgentSettings } from '../../lib/agent-settings';
 import { DialogHost } from '../shared/dialogs';
 import { TooltipProvider } from '../shared/Tooltip';
 import { AgentsCenter } from './AgentsCenter';
 
-const mocks = vi.hoisted(() => ({ detect: vi.fn(), remote: vi.fn(), auth: vi.fn(), openLink: vi.fn() }));
-vi.mock('../../startup/setup-service', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../startup/setup-service')>()), detectAgentsProgressively: mocks.detect }));
-vi.mock('../../lib/runtime', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../lib/runtime')>()), isTauriRuntime: true, detectRemoteAgents: mocks.remote, checkAgentAuth: mocks.auth }));
+const mocks = vi.hoisted(() => ({ detect: vi.fn(), remote: vi.fn(), auth: vi.fn(), openLink: vi.fn(), setAgentEnabled: vi.fn(), configure: vi.fn(), clearPath: vi.fn() }));
+vi.mock('../../startup/setup-service', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../startup/setup-service')>()), detectAgentsProgressively: mocks.detect, setAgentEnabled: mocks.setAgentEnabled }));
+vi.mock('../../startup/onboarding/AgentLoginTerminal', () => ({ AgentLoginTerminal: ({ name }: { name: string }) => <div role="dialog" aria-label={`Conectar ${name}`} /> }));
+vi.mock('../../lib/runtime', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../lib/runtime')>()), isTauriRuntime: true, detectRemoteAgents: mocks.remote, checkAgentAuth: mocks.auth, configureEnvironmentItem: mocks.configure, clearAgentExecutableOverride: mocks.clearPath }));
 vi.mock('../../lib/app-links', () => ({ openAppLink: mocks.openLink, LEGAL_LINKS: {} }));
 
 const PATHS: Record<string, string> = { claude: '/Users/a/.local/bin/claude', codex: '/Users/a/.local/bin/codex', gemini: '/Users/a/.local/bin/gemini', copilot: '/opt/homebrew/bin/copilot' };
@@ -29,6 +31,11 @@ describe('Central de agentes', () => {
     mocks.detect.mockImplementation(async (ids: string[], onResult: (p: unknown) => void) => { for (const id of ids) onResult(probe(id)); return { firstMs: 1, totalMs: 2 }; });
     mocks.remote.mockResolvedValue([{ id: 'claude', installed: true, executable: 'claude', version: '9.9' }, { id: 'codex', installed: false, executable: 'codex', version: null }]);
     mocks.auth.mockResolvedValue('authenticated');
+    mocks.configure.mockResolvedValue(undefined);
+    mocks.clearPath.mockResolvedValue(undefined);
+    mocks.setAgentEnabled.mockImplementation(async (host: string, id: string, enabled: boolean) => {
+      writeAgentSettings(updateHost(readAgentSettings(), host, (current) => updateAgent(current, id, { enabled })));
+    });
   });
 
   it('mostra título, subtítulo e as seções na ordem pedida, em português', async () => {
@@ -47,19 +54,18 @@ describe('Central de agentes', () => {
     await waitFor(() => expect(installed.getAllByRole('listitem')).toHaveLength(4));
     expect(installed.getByText('Claude Code')).toBeInTheDocument();
     const available = within(screen.getByRole('list', { name: 'Agentes disponíveis para instalar' }));
-    expect(available.getByText('Kiro CLI')).toBeInTheDocument();
+    expect(available.queryByText('Kiro CLI')).not.toBeInTheDocument();
     // agentes fora do catálogo padrão (Aider, Goose…) não são oferecidos quando ausentes
     expect(available.queryByText('Aider')).not.toBeInTheDocument();
-    expect(available.getAllByRole('listitem')).toHaveLength(11);
-    // o catálogo principal é sempre exibido; o instalado aparece marcado, sem instruções de instalação
-    const claudeCard = available.getByText('Claude Code', { selector: 'strong' }).closest('.ag-row') as HTMLElement;
-    expect(within(claudeCard).getByText('Instalado')).toBeInTheDocument();
-    expect(within(claudeCard).queryByRole('button', { name: 'Ver instruções' })).not.toBeInTheDocument();
+    expect(available.queryAllByRole('listitem')).toHaveLength(0);
+    expect(available.queryByText('Claude Code')).not.toBeInTheDocument();
   });
 
   it('ativar/desativar sem desinstalar e persistir; desativado não é escolhível como padrão', async () => {
     setup();
     const claude = await waitFor(() => row('Claude Code'));
+    fireEvent.click(within(claude).getByRole('switch', { name: 'Ativar Claude Code' }));
+    await waitFor(() => expect(stored().agents.claude?.enabled).toBe(true));
     fireEvent.click(within(claude).getByRole('switch', { name: 'Desativar Claude Code' }));
     await waitFor(() => expect(stored().agents.claude?.enabled).toBe(false));
     expect(within(claude).getByRole('button', { name: 'Definir padrão' })).toBeDisabled();
@@ -73,8 +79,9 @@ describe('Central de agentes', () => {
     setup();
     const group = await screen.findByRole('radiogroup', { name: 'Agente padrão' });
     expect(within(group).getByRole('radio', { name: 'Automático' })).toHaveAttribute('aria-checked', 'true');
-    expect(await screen.findByText(/hoje, Claude Code/)).toBeInTheDocument();
+    expect(await screen.findByText(/nenhum agente instalado e habilitado/)).toBeInTheDocument();
     expect(within(group).queryByRole('radio', { name: /Kiro/ })).not.toBeInTheDocument();
+    fireEvent.click(within(await waitFor(() => row('Gemini CLI'))).getByRole('switch', { name: 'Ativar Gemini CLI' }));
     fireEvent.click(await within(group).findByRole('radio', { name: /Gemini CLI/ }));
     expect(stored().defaultAgent).toBe('gemini');
     expect(screen.getByText(/Padrão: Gemini CLI/)).toBeInTheDocument();
@@ -109,6 +116,19 @@ describe('Central de agentes', () => {
     expect(within(claude).getByText(/individual/)).toBeInTheDocument();
     fireEvent.click(within(modes).getByRole('radio', { name: 'Usar global' }));
     expect(within(claude).getByText(/\(global\)/)).toBeInTheDocument();
+  });
+
+  it('fechar o card não regrava campos vazios nem perde a permissão individual', async () => {
+    setup();
+    const claude = await waitFor(() => row('Claude Code'));
+    fireEvent.click(within(claude).getByRole('button', { name: 'Configurar Claude Code' }));
+    fireEvent.click(within(within(claude).getByRole('radiogroup', { name: 'Permissão de Claude Code' })).getByRole('radio', { name: 'Pedir aprovação' }));
+    expect(stored().agents.claude?.mode).toBe('ask');
+    fireEvent.blur(within(claude).getByLabelText('Executável personalizado de Claude Code'));
+    fireEvent.blur(within(claude).getByLabelText('Argumentos adicionais de Claude Code'));
+    fireEvent.click(within(claude).getByRole('button', { name: 'Configurar Claude Code' }));
+    expect(mocks.clearPath).not.toHaveBeenCalled();
+    expect(stored().agents.claude?.mode).toBe('ask');
   });
 
   it('modo não suportado pela CLI fica desabilitado e o global cai em "Configurações próprias" com aviso (nunca em acesso total)', async () => {
@@ -154,17 +174,15 @@ describe('Central de agentes', () => {
     const input = within(claude).getByLabelText('Executável personalizado de Claude Code');
     fireEvent.change(input, { target: { value: '/opt/claude-beta' } });
     fireEvent.blur(input);
-    expect(stored().agents.claude?.executable).toBe('/opt/claude-beta');
+    await waitFor(() => expect(stored().agents.claude?.executable).toBe('/opt/claude-beta'));
+    expect(mocks.configure).toHaveBeenCalledWith('local', null, 'claude', '/opt/claude-beta');
     expect(within(claude).getByLabelText('Comando efetivo de Claude Code').textContent).toBe('/opt/claude-beta');
   });
 
   it('disponíveis para instalar: instruções oficiais, comando só para copiar e nenhum instalador executado', async () => {
     setup();
     const list = await screen.findByRole('list', { name: 'Agentes disponíveis para instalar' });
-    const opencode = within(list).getByText('OpenCode', { selector: 'strong' }).closest('.ag-row') as HTMLElement;
-    expect(within(opencode).getByText('npm install -g opencode-ai')).toBeInTheDocument();
-    fireEvent.click(within(opencode).getByRole('button', { name: 'Ver instruções' }));
-    expect(mocks.openLink).toHaveBeenCalledWith('https://opencode.ai');
+    expect(within(list).queryByText('OpenCode')).not.toBeInTheDocument();
     expect(within(list).queryByText('Não verificado')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Instalar$/ })).not.toBeInTheDocument();
   });
@@ -179,7 +197,8 @@ describe('Central de agentes', () => {
     await waitFor(() => expect(within(row('OpenAI Codex CLI')).getByText('Logado')).toBeInTheDocument());
     expect(within(row('OpenAI Codex CLI')).queryByRole('button', { name: /Logar/ })).not.toBeInTheDocument();
     fireEvent.click(within(claude).getByRole('button', { name: /Logar/ }));
-    expect(onRunAgentLogin).toHaveBeenCalledWith({ id: 'claude', name: 'Claude Code', path: PATHS.claude, args: ['auth', 'login'] });
+    expect(await screen.findByRole('dialog', { name: 'Conectar Claude Code' })).toBeInTheDocument();
+    expect(onRunAgentLogin).not.toHaveBeenCalled();
     fireEvent.click(within(claude).getByRole('button', { name: 'Configurar Claude Code' }));
     mocks.auth.mockResolvedValue('authenticated');
     fireEvent.click(within(claude).getByRole('button', { name: 'Verificar login' }));
@@ -189,15 +208,15 @@ describe('Central de agentes', () => {
   it('host SSH: usa a detecção remota, não mistura com o local e guarda configurações separadas', async () => {
     const view = setup();
     const claude = await waitFor(() => row('Claude Code'));
-    fireEvent.click(within(claude).getByRole('switch', { name: 'Desativar Claude Code' }));
-    await waitFor(() => expect(stored('local').agents.claude?.enabled).toBe(false));
+    fireEvent.click(within(claude).getByRole('switch', { name: 'Ativar Claude Code' }));
+    await waitFor(() => expect(stored('local').agents.claude?.enabled).toBe(true));
     view.unmount();
     setup({ hostId: 'ssh-1' });
     await waitFor(() => expect(mocks.remote).toHaveBeenCalledWith('ssh://ssh-1/'));
     const installed = within(await screen.findByRole('list', { name: 'Agentes instalados' }));
     await waitFor(() => expect(installed.getAllByRole('listitem')).toHaveLength(1));
     expect(installed.getByText('Claude Code')).toBeInTheDocument();
-    expect(within(row('Claude Code')).getByRole('switch', { name: 'Desativar Claude Code' })).toBeInTheDocument();
+    expect(within(row('Claude Code')).getByRole('switch', { name: 'Ativar Claude Code' })).toBeInTheDocument();
     expect(screen.getAllByText(/SSH · VPS/).length).toBeGreaterThan(0);
     expect(screen.getByText(/detecção remota cobre/)).toBeInTheDocument();
     expect(stored('ssh-1').agents.claude?.enabled).toBeUndefined();

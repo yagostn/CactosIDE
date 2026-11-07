@@ -16,7 +16,7 @@ const COPY = [
   { icon: <BrandMark size={24} />, title: 'Bem-vindo ao seu novo ambiente.', description: 'Vamos preparar o Cactos IDE para você. Em poucos passos, seu ambiente estará pronto para desenvolver com inteligência artificial.' },
   { icon: <Palette size={20} />, title: 'Aparência e editor', description: 'Tema da interface e do código, fonte e comportamento. A escolha vale no editor real.' },
   { icon: <SquareTerminal size={20} />, title: 'Terminal', description: 'Tema, fonte e cursor do terminal integrado, com prévia ao vivo.' },
-  { icon: <Bot size={20} />, title: 'Conecte seus agentes de IA', description: 'Escolha as ferramentas que vão trabalhar com você no Cactos IDE.' },
+  { icon: <Bot size={20} />, title: 'Conecte seus agentes de IA', description: 'Detectamos as ferramentas disponíveis no seu computador. Escolha quais deseja utilizar.' },
   { icon: <Link2 size={20} />, title: 'Conecte suas ferramentas', description: 'Centralize seus projetos, tarefas e serviços em um único ambiente. Tudo é opcional.' },
   { icon: <Check size={20} />, title: 'Seu ambiente está pronto.', description: 'Suas preferências foram configuradas. Agora é hora de criar, desenvolver e orquestrar.' },
 ] as const;

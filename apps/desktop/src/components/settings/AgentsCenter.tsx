@@ -8,13 +8,15 @@ import { openAppLink } from '../../lib/app-links';
 import { desktopOs } from '../../lib/platform';
 import { authLabel, useAgentAuth, type AgentAuthView } from '../../lib/agent-auth';
 import { openAgentTabNow } from '../../lib/open-agent-tab';
-import { isTauriRuntime, probeExecutable } from '../../lib/runtime';
+import { clearAgentExecutableOverride, configureEnvironmentItem, isTauriRuntime, probeExecutable } from '../../lib/runtime';
 import { ProviderIcon } from '../../startup/shared/ProviderIcon';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Badge, SegmentedControl, Switch } from '../ui/Controls';
 import { askConfirm } from '../shared/dialogs';
 import { CustomAgentDialog } from './CustomAgentDialog';
 import { useHostAgents, type HostAgentState } from './use-host-agents';
+import { setAgentEnabled } from '../../startup/setup-service';
+import { AgentLoginTerminal } from '../../startup/onboarding/AgentLoginTerminal';
 
 type Props = {
   hostId: string;
@@ -36,16 +38,16 @@ export function AgentsCenter({ hostId, sshConnections, onRunAgentLogin, advanced
   const [confirmFull, setConfirmFull] = useState<{ agentId: string | null } | null>(null);
   const local = hostId === 'local';
   const [notice, setNotice] = useState('');
+  const [login, setLogin] = useState<{ id: string; name: string } | null>(null);
   const hostName = local ? 'Computador local' : `SSH · ${sshConnections.find((connection) => connection.id === hostId)?.name ?? 'host'}`;
 
   const save = (change: (current: HostAgentSettings) => HostAgentSettings) => writeAgentSettings(updateHost(readLatest(), hostId, change));
-  // Catálogo padrão: 8 agentes. Os "secundários" já instalados continuam acessíveis; os ausentes não são oferecidos.
+  // Agentes detectados do catálogo permanecem acessíveis; os ausentes são exibidos separadamente.
   const installed = AGENT_CATALOG.filter((agent) => agent.category !== 'personalizado' && agents[agent.id]?.state === 'installed');
-  // O catálogo principal é sempre exibido; os já instalados aparecem marcados.
-  const catalog = MAIN_AGENTS;
+  const catalog = MAIN_AGENTS.filter((agent) => ['claude', 'codex', 'gemini', 'copilot'].includes(agent.id) && agents[agent.id]?.state !== 'installed');
   const agentAuth = useAgentAuth(installed.map((agent) => agent.id), local && isTauriRuntime);
   const auth = agentAuth.auth;
-  const missingCount = MAIN_AGENTS.filter((agent) => agents[agent.id]?.state !== 'installed').length;
+  const missingCount = catalog.length;
   const [customState, setCustomState] = useState<Record<string, HostAgentState>>({});
   const [dialog, setDialog] = useState<{ initial: CustomAgent | null } | null>(null);
   const customKey = host.custom.map((agent) => `${agent.id}:${agent.path ?? agent.executable}`).join('|');
@@ -143,17 +145,37 @@ export function AgentsCenter({ hostId, sshConnections, onRunAgentLogin, advanced
               host={host}
               hostId={hostId}
               local={local}
-              isDefault={resolved === agent.id}
+              isDefault={host.defaultAgent === agent.id}
               open={expanded === agent.id}
               auth={auth[agent.id]}
               onToggleOpen={() => setExpanded(expanded === agent.id ? null : agent.id)}
-              onEnabled={(enabled) => save((current) => updateAgent(current, agent.id, { enabled }))}
+              onEnabled={(enabled) => {
+                if (!local) { save((current) => updateAgent(current, agent.id, { enabled })); return; }
+                void setAgentEnabled(hostId, agent.id, enabled).catch((caught) => setNotice(caught instanceof Error ? caught.message : 'Não foi possível salvar a ativação.'));
+              }}
               onSetDefault={() => save((current) => ({ ...current, defaultAgent: agent.id }))}
               onMode={(mode) => chooseMode(agent.id, mode)}
-              onPatch={(patch) => save((current) => updateAgent(current, agent.id, patch))}
+              onPatch={(patch) => {
+                if (local && patch.executable !== undefined && isTauriRuntime) {
+                  const path = patch.executable;
+                  const operation = path
+                    ? configureEnvironmentItem('local', null, agent.id, path)
+                    : clearAgentExecutableOverride(agent.id);
+                  void operation.then(() => {
+                    save((current) => updateAgent(current, agent.id, patch));
+                    refresh();
+                  }).catch((caught) => setNotice(caught instanceof Error ? caught.message : 'Não foi possível salvar o executável.'));
+                  return;
+                }
+                save((current) => updateAgent(current, agent.id, patch));
+              }}
               onVerify={() => void agentAuth.verify(agent.id)}
-              onOpenToLogin={() => { const message = openAgentTabNow({ id: agent.id, name: agent.name, path: agents[agent.id].path! }); if (message) setNotice(message); }}
-              onLogin={onRunAgentLogin && agent.loginArgs && agents[agent.id]?.path ? () => onRunAgentLogin({ id: agent.id, name: agent.name, path: agents[agent.id].path!, args: agent.loginArgs! }) : undefined}
+              onOpenToLogin={() => {
+                if (local && ['claude', 'codex', 'gemini', 'copilot'].includes(agent.id)) { setLogin({ id: agent.id, name: agent.name }); return; }
+                const message = openAgentTabNow({ id: agent.id, name: agent.name, path: agents[agent.id].path! });
+                if (message) setNotice(message);
+              }}
+              onLogin={local && ['claude', 'codex', 'gemini', 'copilot'].includes(agent.id) ? () => setLogin({ id: agent.id, name: agent.name }) : onRunAgentLogin && agent.loginArgs && agents[agent.id]?.path ? () => onRunAgentLogin({ id: agent.id, name: agent.name, path: agents[agent.id].path!, args: agent.loginArgs! }) : undefined}
             />
           ))}
         </ul>
@@ -187,7 +209,7 @@ export function AgentsCenter({ hostId, sshConnections, onRunAgentLogin, advanced
                 host={host}
                 hostId={hostId}
                 local={local}
-                isDefault={resolved === agent.id}
+                isDefault={host.defaultAgent === agent.id}
                 open={expanded === agent.id}
                 auth={undefined}
                 custom={{ missing: status.state !== 'installed', checking: status.state === 'checking', remote: !local, onEdit: () => setDialog({ initial: agent }), onRemove: () => void removeCustom(agent) }}
@@ -221,6 +243,7 @@ export function AgentsCenter({ hostId, sshConnections, onRunAgentLogin, advanced
           setDialog(null);
         }}
       />
+      {login && <AgentLoginTerminal id={login.id} name={login.name} onDone={() => void agentAuth.verify(login.id)} onClose={() => setLogin(null)} />}
       <ConfirmDialog
         open={confirmFull !== null}
         title="Ativar acesso total?"
@@ -293,11 +316,11 @@ function InstalledRow({ agent, status, host, hostId, local, isDefault, open, aut
             <p className="ag-muted">Este agente utiliza suas próprias configurações de permissão.</p>
           ) : (<>
           <label className="ag-field">Executável personalizado
-            <input aria-label={`Executável personalizado de ${agent.name}`} placeholder={status.path ?? agent.executable} value={executable} onChange={(event) => setExecutable(event.target.value)} onBlur={() => !executableError && onPatch({ executable: executable.trim() })} spellCheck={false} />
+            <input aria-label={`Executável personalizado de ${agent.name}`} placeholder={status.path ?? agent.executable} value={executable} onChange={(event) => setExecutable(event.target.value)} onBlur={() => !executableError && executable.trim() !== (override.executable ?? '') && onPatch({ executable: executable.trim() })} spellCheck={false} />
           </label>
           {executableError && <p role="alert" className="cx-form-error">Caminho inválido (sem quebras de linha ou caracteres de controle).</p>}
           <label className="ag-field">Argumentos adicionais
-            <input aria-label={`Argumentos adicionais de ${agent.name}`} placeholder="--model sonnet" value={extra} onChange={(event) => setExtra(event.target.value)} onBlur={() => extraError.length === 0 && onPatch({ extraArgs: extra.trim() })} spellCheck={false} />
+            <input aria-label={`Argumentos adicionais de ${agent.name}`} placeholder="--model sonnet" value={extra} onChange={(event) => setExtra(event.target.value)} onBlur={() => extraError.length === 0 && extra.trim() !== (override.extraArgs ?? '') && onPatch({ extraArgs: extra.trim() })} spellCheck={false} />
           </label>
           {extraError.length > 0 && <p role="alert" className="cx-form-error">Argumento não permitido: {extraError.join(' ')}. Use apenas letras, números e . _ : = / @ + , -</p>}
           </>)}
