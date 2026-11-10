@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Pipeline preparado para canais Alpha, Beta e Stable.
+- Builds futuros passam a exigir MSI para Windows e DEB para Linux, além de EXE e AppImage.
+- OAuth do Task Hub vinculado à sessão Cactos que iniciou o fluxo.
+- Processos MCP deixam de herdar variáveis de ambiente não autorizadas da IDE.
+
+## [0.2.0-beta.1] - 2026-11-10
+
+> Primeira Beta pública. Os quatro instaladores publicados e seus checksums estão em
+> [cactos-ide-releases](https://github.com/yagostn/cactos-ide-releases/releases/tag/v0.2.0-beta.1).
+
 - Fundação do monorepo Cactos IDE.
 - Canvas espacial com nós, conexões, painel contextual e persistência de posições.
 - Runtime Tauri 2 com SQLite/WAL, projetos e workspaces.

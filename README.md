@@ -10,8 +10,9 @@ Codex, Claude Code e Gemini CLI, com o seu código sempre na sua máquina.
 </p>
 
 <p>
-<img alt="Versão" src="https://img.shields.io/badge/vers%C3%A3o-0.1.2--qa-2fbf7a?style=flat-square" />
-<img alt="Status" src="https://img.shields.io/badge/status-pr%C3%A9--lan%C3%A7amento-orange?style=flat-square" />
+<a href="https://github.com/yagostn/cactos-ide-releases/releases/tag/v0.2.0-beta.1"><img alt="Versão" src="https://img.shields.io/badge/vers%C3%A3o-0.2.0--beta.1-2fbf7a?style=flat-square" /></a>
+<img alt="Status" src="https://img.shields.io/badge/status-beta-orange?style=flat-square" />
+<a href="https://github.com/yagostn/CactosIDE/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/yagostn/CactosIDE/ci.yml?branch=main&style=flat-square&label=CI" /></a>
 <img alt="Plataformas" src="https://img.shields.io/badge/plataformas-macOS%20%7C%20Windows%20%7C%20Linux-555?style=flat-square" />
 <img alt="Licença" src="https://img.shields.io/badge/licen%C3%A7a-propriet%C3%A1ria-red?style=flat-square" />
 </p>
@@ -87,7 +88,7 @@ Os agentes rodam **sob uma política de permissões**: começam somente leitura,
 | 🌿  | **Git completo**: stage por hunk, branches, worktrees, sync, PRs via `gh` e **checkpoints** que não tocam no seu histórico.        |
 | 🔌  | **MCP Hub** para registrar servidores MCP uma vez e entregá-los às sessões sem mexer na configuração global dos agentes.           |
 | 🌐  | **Remote SSH**: arquivos, terminais, Git, agentes, LSP e DAP executados no servidor remoto.                                        |
-| 📋  | **Task Hub** com GitHub Issues/Projects, Trello, Notion, Linear e Jira em Lista e Kanban.                                          |
+| 📋  | **Task Hub local** com notas, anexos, lista e Kanban persistidos dentro da própria IDE.                                          |
 | 🔒  | **Privacidade**: telemetria opt-in, segredos no cofre do sistema e nenhum conteúdo de trabalho enviado para a nuvem.               |
 
 ---
@@ -105,19 +106,11 @@ Os agentes rodam **sob uma política de permissões**: começam somente leitura,
   </tr>
   <tr>
     <td width="50%"><img src="docs/assets/readme/git.png" alt="Painel Git" /></td>
-    <td width="50%"><img src="docs/assets/readme/task-hub.png" alt="Task Hub" /></td>
+    <td width="50%"><img src="docs/assets/readme/agentes.png" alt="Configurações de agentes CLI" /></td>
   </tr>
   <tr>
     <td align="center"><b>Git</b><br/><sub>Conflitos, staged/não staged, commit e PR</sub></td>
-    <td align="center"><b>Task Hub</b><br/><sub>Issues, Projects v2 e conectores externos</sub></td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="docs/assets/readme/agentes.png" alt="Configurações de agentes CLI" /></td>
-    <td width="50%"><img src="docs/assets/readme/canvas.png" alt="Canvas" /></td>
-  </tr>
-  <tr>
     <td align="center"><b>Agentes CLI</b><br/><sub>Detecção por host e permissão padrão das conversas</sub></td>
-    <td align="center"><b>Canvas</b><br/><sub>Nós de notas, agente, terminal, Git e navegador</sub></td>
   </tr>
 </table>
 
@@ -208,10 +201,10 @@ Os agentes rodam **sob uma política de permissões**: começam somente leitura,
 <summary><b>📋 Task Hub</b></summary>
 <br/>
 
-- Tarefas externas em **Lista**, **Kanban** e **Minhas tarefas**, com sincronização opcional a cada 15 minutos.
-- Conectores: **GitHub Issues e Projects v2** (via `gh` ou OAuth), **Trello**, **Notion**, **Linear** e **Jira Cloud** (leitura).
-- Escritas limitadas a comentário e mudança de status, sempre com confirmação.
-- Tokens dos provedores ficam cifrados na API e nunca chegam ao desktop.
+- Gerenciador de trabalho próprio da IDE, sem depender de Trello, Notion ou outros serviços.
+- Visualizações em **Lista** e **Kanban**, com status, prioridade, prazo, notas e busca.
+- Anexos de imagens e arquivos copiados para o armazenamento local do aplicativo.
+- Dados organizados por projeto e mantidos na máquina junto ao estado da IDE.
 
 </details>
 
@@ -242,7 +235,7 @@ Os agentes rodam **sob uma política de permissões**: começam somente leitura,
 
 - Login com e-mail e senha ou Google/GitHub pelo navegador do sistema.
 - Sessão guardada no Keychain, Credential Manager ou Secret Service quando disponível.
-- Atualizações pelo updater oficial do Tauri, com assinatura verificada, canais **Alpha** e **Stable** e bloqueio enquanto houver trabalho em andamento (arquivos não salvos, terminais, agentes ou SSH ativos).
+- Atualizações pelo updater oficial do Tauri, com assinatura verificada, canais **Alpha**, **Beta** e **Stable** e bloqueio enquanto houver trabalho em andamento (arquivos não salvos, terminais, agentes ou SSH ativos).
 
 </details>
 
@@ -265,24 +258,32 @@ A Cactos usa os CLIs oficiais que você já tem instalados e autenticados. Ela n
 ## 📦 Instalação
 
 > [!IMPORTANT]
-> A Cactos IDE está em **pré-lançamento**. Ainda não há release pública assinada.
+> A versão atual é a **v0.2.0-beta.1**. Ela é destinada a testes e pode conter instabilidades. Os pacotes do updater têm assinatura Tauri; os instaladores ainda não possuem Developer ID/notarização da Apple nem Authenticode da Microsoft.
 
-Quando publicadas, as versões ficarão disponíveis em dois canais:
+As versões são separadas em três canais:
 
-| Canal      | Versões         | Para quem                        |
+| Canal      | Versões         | Uso                              |
 | ---------- | --------------- | -------------------------------- |
-| **Alpha**  | `x.y.z-alpha.N` | Quem quer testar novidades antes |
-| **Stable** | `x.y.z`         | Uso no dia a dia                 |
+| **Alpha**  | `x.y.z-alpha.N` | Validação inicial                |
+| **Beta**   | `x.y.z-beta.N`  | Testes públicos                  |
+| **Stable** | `x.y.z`         | Versões estáveis                 |
 
 Cada release terá instaladores para:
 
 | Sistema | Arquitetura                   | Formato           |
 | ------- | ----------------------------- | ----------------- |
 | macOS   | Apple Silicon (arm64) e Intel | `.dmg`            |
-| Windows | x64                           | Instalador NSIS   |
+| Windows | x64                           | Setup `.exe`; MSI nas próximas builds |
 | Linux   | x64                           | AppImage e `.deb` |
 
-Os downloads serão feitos pela landing page, com login na conta Cactos. Os binários serão publicados num repositório público separado, que guarda só os instaladores; o código-fonte continua privado. Enquanto isso, rode a partir do código seguindo a seção abaixo.
+Downloads atuais:
+
+- [macOS Apple Silicon](https://github.com/yagostn/cactos-ide-releases/releases/download/v0.2.0-beta.1/Cactos-IDE_0.2.0-beta.1_macos-arm64.dmg)
+- [macOS Intel](https://github.com/yagostn/cactos-ide-releases/releases/download/v0.2.0-beta.1/Cactos-IDE_0.2.0-beta.1_macos-x64.dmg)
+- [Windows x64 Setup](https://github.com/yagostn/cactos-ide-releases/releases/download/v0.2.0-beta.1/Cactos-IDE_0.2.0-beta.1_windows-x64.exe)
+- [Linux x64 AppImage](https://github.com/yagostn/cactos-ide-releases/releases/download/v0.2.0-beta.1/Cactos-IDE_0.2.0-beta.1_linux-x64.AppImage)
+
+Consulte também as [notas da versão](docs/releases/v0.2.0-beta.1.md), os [checksums](https://github.com/yagostn/cactos-ide-releases/releases/download/v0.2.0-beta.1/SHA256SUMS.txt) e a [página oficial de releases](https://github.com/yagostn/cactos-ide-releases/releases). A landing exige uma conta Cactos antes de iniciar o download.
 
 ---
 
@@ -558,11 +559,12 @@ Encontrou uma vulnerabilidade? Siga a [política de segurança](SECURITY.md) e r
 - [x] MCP Hub, Task Hub e Remote SSH
 - [x] LSP e DAP (local e SSH)
 - [x] Conta Cactos, landing, console admin e MFA
-- [x] Pipeline de release com canais Alpha/Stable
+- [x] Pipeline de release com canais Alpha/Beta/Stable
 
 **Falta validar ou publicar**
 
-- [ ] Primeira release pública assinada (Alpha)
+- [x] Primeira Beta pública com assinaturas do updater Tauri
+- [ ] MSI e DEB publicados em uma próxima build validada
 - [ ] Assinatura e notarização macOS e Authenticode Windows em execução real
 - [ ] Atualização ponta a ponta em macOS, Windows e Linux
 - [ ] OAuth com clientes reais (Google, GitHub, Trello, Notion, Linear, Jira)
@@ -626,11 +628,11 @@ Por padrão as sessões são somente leitura. A escrita depende de um escopo que
 
 Contribuições são feitas por membros autorizados do time.
 
-1. Crie uma branch a partir de `develop`.
+1. Crie uma branch curta a partir de `main`.
 2. Mantenha os limites entre frontend, comandos Tauri e módulos Rust: operações de sistema ficam no Rust.
 3. Atualize a documentação em `docs/` quando mudar arquitetura ou o estado de uma funcionalidade.
 4. Rode o build e os testes relacionados à mudança.
-5. Abra o pull request para `develop`.
+5. Abra o pull request para `main`.
 6. Nunca inclua credenciais, tokens, `.env`, bancos locais ou dados de usuários.
 
 Detalhes em [`CONTRIBUTING.md`](CONTRIBUTING.md).
