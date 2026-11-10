@@ -740,7 +740,7 @@ function renderPublicRelease(): string {
     })
     .join('');
   const notes = release ? `<details><summary>Notas da versão</summary><p>${escapeHtml(release.notes || 'Sem notas publicadas.')}</p></details>` : '';
-  return `${status}<div class="release-os-grid">${cards}</div>${notes}<p class="release-arch-hint">No Mac, escolha Apple Silicon para chips M1 ou mais novos e Intel para processadores Intel. O chip aparece em Sobre este Mac.</p><p class="release-arch-hint">Na primeira abertura, o macOS e o Windows pedem uma confirmação, porque os instaladores ainda não têm certificado da Apple nem da Microsoft. <a href="/docs/instalacao#liberar-o-app-na-primeira-abertura">Veja como liberar o app</a>.</p>`;
+  return `${status}<div class="release-os-grid">${cards}</div>${notes}<p class="release-arch-hint">No Mac, escolha Apple Silicon para chips M1 ou mais novos e Intel para processadores Intel. O chip aparece em Sobre este Mac.</p><p class="release-arch-hint">Na primeira abertura, o macOS e o Windows pedem uma confirmação, porque os instaladores ainda não têm certificado da Apple nem da Microsoft. <a href="/docs/instalacao#avisos-de-seguranca-na-primeira-abertura">Veja como liberar o app</a>.</p>`;
 }
 
 function refreshReleasePanel(): void {

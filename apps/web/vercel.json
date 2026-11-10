@@ -4,6 +4,10 @@
     {
       "source": "/api/:path*",
       "destination": "https://cactos-ide-api-staging-d4322b88bc0d.herokuapp.com/api/:path*"
+    },
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
     }
   ]
 }

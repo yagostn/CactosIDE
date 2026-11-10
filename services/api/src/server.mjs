@@ -33,7 +33,7 @@ import {
   verifyJiraIssueContainer,
 } from './taskhub-jira.mjs';
 import { buildTaskHubActionRequest } from './taskhub-actions.mjs';
-import { artifactDownloadFilename, claimDownloadGrant } from './download-grants.mjs';
+import { artifactDownloadFilename, claimDownloadGrant, fetchConfiguredArtifact } from './download-grants.mjs';
 import { createGithubReleaseSource } from './github-releases.mjs';
 import { createRateLimiter } from './rate-limit.mjs';
 import {
@@ -4181,10 +4181,7 @@ async function handle(request, response) {
       });
       let upstream;
       try {
-        upstream = await fetch(grant.artifact_url, {
-          redirect: 'manual',
-          signal: AbortSignal.timeout(30_000),
-        });
+        upstream = await fetchConfiguredArtifact(grant.artifact_url);
       } catch {
         await recordEvent(grant.user_id, {
           eventType: 'download.failed',
