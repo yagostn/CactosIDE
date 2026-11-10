@@ -37,17 +37,22 @@ if (
 const version = JSON.parse(
   readFileSync(new URL('../apps/desktop/src-tauri/tauri.conf.json', import.meta.url), 'utf8'),
 ).version;
-const channel = version.includes('-') ? 'beta' : 'production';
-if (!parsed.pathname.endsWith(`/api/updates/${channel}`))
+const channel = version.includes('-alpha.')
+  ? 'alpha'
+  : version.includes('-beta.')
+    ? 'beta'
+    : 'production';
+if (!/\/api\/updates\/(?:alpha|beta|production)$/.test(parsed.pathname))
   throw new Error(
-    `CACTOS_UPDATER_ENDPOINT deve apontar para /api/updates/${channel}, conforme a versão ${version}.`,
+    'CACTOS_UPDATER_ENDPOINT deve terminar em /api/updates/alpha, /beta ou /production.',
   );
+parsed.pathname = parsed.pathname.replace(/\/api\/updates\/(?:alpha|beta|production)$/, `/api/updates/${channel}`);
 const config = {
   bundle: { createUpdaterArtifacts: true },
   plugins: {
     updater: {
       pubkey: publicKey,
-      endpoints: [endpoint],
+      endpoints: [parsed.toString()],
       requireSignedVersion: true,
       windows: { installMode: 'passive' },
     },

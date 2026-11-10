@@ -31,7 +31,7 @@ Ainda **não** definidas (dependem de credenciais suas):
 - Conta administrativa: `CACTOS_BOOTSTRAP_ADMIN_EMAIL` e `CACTOS_BOOTSTRAP_ADMIN_PASSWORD`. Com `NODE_ENV=production` o administrador precisa cadastrar MFA no primeiro acesso.
 - OAuth de login (Google/GitHub) e do Task Hub (GitHub, Trello, Notion, Linear, Jira): `CACTOS_*_CLIENT_ID/SECRET` e `CACTOS_*_REDIRECT_URI`. Os redirects têm o formato `https://cactos-ide-api-staging-d4322b88bc0d.herokuapp.com/api/auth/oauth/callback/<provedor>` e `.../api/taskhub/oauth/callback/<provedor>`; use o mesmo valor ao criar o app em cada provedor.
 - E-mail transacional: `CACTOS_EMAIL_WEBHOOK_URL` e `CACTOS_EMAIL_WEBHOOK_TOKEN`. Sem isso a verificação de e-mail e a redefinição de senha não são entregues.
-- `CACTOS_RELEASE_MANIFEST` e `CACTOS_UPDATER_MANIFEST` são legados da rota única `/api/updates`; as rotas oficiais `/api/updates/beta` e `/api/updates/production` consultam diretamente `CACTOS_PUBLIC_RELEASE_REPO`.
+- `CACTOS_RELEASE_MANIFEST` e `CACTOS_UPDATER_MANIFEST` são legados da rota única `/api/updates`; as rotas oficiais `/api/updates/alpha`, `/api/updates/beta` e `/api/updates/production` consultam diretamente `CACTOS_PUBLIC_RELEASE_REPO`.
 
 Definir sem expor valores no terminal: `heroku config:set -a cactos-ide-api-staging NOME="valor"`.
 
@@ -42,7 +42,7 @@ cd services/api
 ./scripts/deploy-heroku.sh cactos-ide-api-staging
 ```
 
-O script monta uma cópia limpa de `services/api` num diretório temporário, gera o `package-lock.json` e envia essa cópia ao Heroku usando um repositório git descartável. Ele **não cria commits nem mexe no histórico** deste repositório.
+O script clona o repositório Git do app num diretório temporário, sincroniza somente o conteúdo publicável de `services/api`, gera o `package-lock.json`, cria um commit de deploy nesse repositório de implantação e faz push fast-forward. Ele não altera o histórico do monorepo, não usa force push e falha se o remoto avançar durante a operação.
 
 ## Apontar o app desktop para a API oficial
 
@@ -53,7 +53,7 @@ CACTOS_API_URL=https://cactos-ide-api-staging-d4322b88bc0d.herokuapp.com
 CACTOS_UPDATER_ENDPOINT=https://cactos-ide-api-staging-d4322b88bc0d.herokuapp.com/api/updates/beta
 ```
 
-Para uma versão sem prerelease, use `/api/updates/production`. As duas rotas consultam o mesmo repositório público de releases e compartilham a mesma API, banco e autenticação.
+Para Alpha use `/api/updates/alpha`; para uma versão sem prerelease, use `/api/updates/production`. As três rotas consultam o mesmo repositório público de releases e compartilham a mesma API, banco e autenticação.
 
 ## Backups do PostgreSQL
 

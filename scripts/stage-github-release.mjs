@@ -35,16 +35,16 @@ const platforms = new Map(
   documents.map((item) => [`${item.data.platform}:${item.data.arch}`, item]),
 );
 const expected = [
-  ['macos', 'arm64', 'dmg', 'darwin-aarch64', 'tar.gz'],
-  ['macos', 'x64', 'dmg', 'darwin-x86_64', 'tar.gz'],
-  ['windows', 'x64', 'exe', 'windows-x86_64', 'exe'],
-  ['linux', 'x64', 'appimage', 'linux-x86_64', 'AppImage'],
+  ['macos', 'arm64', 'dmg', [], 'darwin-aarch64', 'tar.gz'],
+  ['macos', 'x64', 'dmg', [], 'darwin-x86_64', 'tar.gz'],
+  ['windows', 'x64', 'exe', ['msi'], 'windows-x86_64', 'exe'],
+  ['linux', 'x64', 'appimage', ['deb'], 'linux-x86_64', 'AppImage'],
 ];
 if (platforms.size !== 4) throw new Error('Plataforma duplicada ou ausente.');
 mkdirSync(output, { recursive: true });
 const checksums = [];
 const manifestPlatforms = {};
-for (const [platform, arch, kind, target, updaterExtension] of expected) {
+for (const [platform, arch, kind, secondaryKinds, target, updaterExtension] of expected) {
   const item = platforms.get(`${platform}:${arch}`);
   if (!item || item.data.version !== version)
     throw new Error(`Metadados ausentes ou divergentes: ${platform}/${arch}.`);
@@ -57,6 +57,14 @@ for (const [platform, arch, kind, target, updaterExtension] of expected) {
   const extension = kind === 'appimage' ? 'AppImage' : kind;
   const name = installerName(version, platform, arch, extension);
   stage(item.path, artifact, name);
+  for (const secondaryKind of secondaryKinds) {
+    const matches = item.data.artifacts?.filter(
+      (entry) => entry.kind?.toLowerCase() === secondaryKind,
+    );
+    if (matches?.length !== 1)
+      throw new Error(`Instalador secundário único ausente: ${platform}/${arch}/${secondaryKind}.`);
+    stage(item.path, matches[0], installerName(version, platform, arch, secondaryKind));
+  }
   const updaterItem = updaterPaths
     .map((path) => ({ path, data: JSON.parse(readFileSync(path, 'utf8')) }))
     .find(({ data }) => data.platform === platform && data.arch === arch);
@@ -87,7 +95,7 @@ writeFileSync(latestPath, `${JSON.stringify(latest, null, 2)}\n`);
 checksums.push(`${hash(latestPath)}  latest.json`);
 writeFileSync(join(output, 'SHA256SUMS.txt'), `${checksums.join('\n')}\n`);
 console.log(
-  `Release v${version} preparada com quatro instaladores, quatro pacotes assinados e latest.json em ${output}. Nenhuma publicação realizada.`,
+  `Release v${version} preparada com seis instaladores, quatro pacotes assinados e latest.json em ${output}. Nenhuma publicação realizada.`,
 );
 
 function stage(metadataPath, artifact, name) {

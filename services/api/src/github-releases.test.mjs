@@ -66,7 +66,7 @@ function fixture(version, options = {}) {
   };
 }
 
-test('SemVer ordena Beta, preserva Alpha legado e nunca rebaixa Produção', () => {
+test('SemVer ordena Alpha, Beta e Produção sem promover versões entre canais', () => {
   assert.ok(compareReleaseVersions('0.2.0-alpha.10', '0.2.0-alpha.9') > 0);
   assert.ok(compareReleaseVersions('0.2.0-beta.1', '0.2.0-alpha.99') > 0);
   assert.ok(compareReleaseVersions('0.2.0', '0.2.0-alpha.99') > 0);
@@ -77,13 +77,14 @@ test('SemVer ordena Beta, preserva Alpha legado e nunca rebaixa Produção', () 
     fixture('0.1.9').release,
   ];
   assert.equal(selectGithubRelease(releases, 'beta', repository).version, '0.2.0-beta.1');
+  assert.equal(selectGithubRelease(releases, 'alpha', repository).version, '0.2.0-alpha.9');
   assert.equal(selectGithubRelease(releases, 'production', repository).version, '0.1.9');
 });
 
 test('release parcial, rascunho, tag incompatível e URL divergente nunca entram no catálogo', () => {
   const incomplete = fixture('0.3.0-alpha.1').release;
   incomplete.assets.pop();
-  assert.equal(selectGithubRelease([incomplete], 'beta', repository), null);
+  assert.equal(selectGithubRelease([incomplete], 'alpha', repository), null);
   assert.equal(
     selectGithubRelease(
       [
@@ -91,7 +92,7 @@ test('release parcial, rascunho, tag incompatível e URL divergente nunca entram
         { ...fixture('0.2.1-alpha.1').release, tag_name: 'v0.2.1-BETA' },
         fixture('0.2.0-alpha.1').release,
       ],
-      'beta',
+      'alpha',
       repository,
     ).version,
     '0.2.0-alpha.1',
@@ -115,9 +116,9 @@ test('manifesto precisa corresponder aos pacotes da release e ao digest do GitHu
     }
     return { ok: true, text: async () => raw };
   });
-  assert.equal((await source('beta')).catalog.version, '0.5.0-alpha.2');
+  assert.equal((await source('alpha')).catalog.version, '0.5.0-alpha.2');
   assert.equal(
-    (await source('beta')).updater.platforms['linux-x86_64'].signature,
+    (await source('alpha')).updater.platforms['linux-x86_64'].signature,
     'valid-signature-content',
   );
   assert.equal(catalogCalls, 1);
@@ -126,7 +127,7 @@ test('manifesto precisa corresponder aos pacotes da release e ao digest do GitHu
       ? { ok: true, json: async () => [release] }
       : { ok: true, text: async () => `${raw}corrupt` },
   );
-  assert.equal(await corrupted('beta'), null);
+  assert.equal(await corrupted('alpha'), null);
 });
 
 test('manifesto inválido na tag mais alta recua para a release completa anterior', async () => {
@@ -139,5 +140,5 @@ test('manifesto inválido na tag mais alta recua para a release completa anterio
       return { ok: true, text: async () => `${latest.raw}corrompido` };
     return { ok: true, text: async () => previous.raw };
   });
-  assert.equal((await source('beta')).catalog.version, '0.6.0-alpha.1');
+  assert.equal((await source('alpha')).catalog.version, '0.6.0-alpha.1');
 });

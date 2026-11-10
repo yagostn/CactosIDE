@@ -8,17 +8,17 @@ import { join, resolve } from 'node:path';
 
 const script = resolve('scripts/stage-github-release.mjs');
 const platforms = [
-  ['macos', 'arm64', 'dmg', 'darwin-aarch64'],
-  ['macos', 'x64', 'dmg', 'darwin-x86_64'],
-  ['windows', 'x64', 'exe', 'windows-x86_64'],
-  ['linux', 'x64', 'appimage', 'linux-x86_64'],
+  ['macos', 'arm64', 'dmg', null, 'darwin-aarch64'],
+  ['macos', 'x64', 'dmg', null, 'darwin-x86_64'],
+  ['windows', 'x64', 'exe', 'msi', 'windows-x86_64'],
+  ['linux', 'x64', 'appimage', 'deb', 'linux-x86_64'],
 ];
 const version = '0.8.0-beta.3';
 function fixture({ omit = null, badSignature = false } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'cactos-stage-test-'));
   const input = join(root, 'input');
   const output = join(root, 'output');
-  for (const [platform, arch, kind, target] of platforms) {
+  for (const [platform, arch, kind, secondaryKind, target] of platforms) {
     if (`${platform}:${arch}` === omit) continue;
     const base = join(input, `${platform}-${arch}`);
     mkdirSync(join(base, 'release-metadata'), { recursive: true });
@@ -26,6 +26,9 @@ function fixture({ omit = null, badSignature = false } = {}) {
     const installerFile = `${platform}.${kind}`;
     const updaterFile = `${platform}${platform === 'windows' ? '-setup.exe' : platform === 'linux' ? '-updater.AppImage' : '.tar.gz'}`;
     writeFileSync(join(base, 'bundle', installerFile), `${platform}/${arch}/installer`);
+    const secondaryFile = secondaryKind ? `${platform}.${secondaryKind}` : null;
+    if (secondaryFile)
+      writeFileSync(join(base, 'bundle', secondaryFile), `${platform}/${arch}/${secondaryKind}`);
     writeFileSync(join(base, 'bundle', updaterFile), `${platform}/${arch}/updater`);
     const metadata = (file) => ({
       file,
@@ -40,7 +43,10 @@ function fixture({ omit = null, badSignature = false } = {}) {
         version,
         platform,
         arch,
-        artifacts: [{ ...metadata(installerFile), kind }],
+        artifacts: [
+          { ...metadata(installerFile), kind },
+          ...(secondaryFile ? [{ ...metadata(secondaryFile), kind: secondaryKind }] : []),
+        ],
       }),
     );
     writeFileSync(
@@ -68,7 +74,7 @@ function run(input, output) {
   });
 }
 
-test('prepara quatro instaladores e quatro pacotes assinados do mesmo SemVer', () => {
+test('prepara seis instaladores e quatro pacotes assinados do mesmo SemVer', () => {
   const item = fixture();
   try {
     const result = run(item.input, item.output);
@@ -77,6 +83,8 @@ test('prepara quatro instaladores e quatro pacotes assinados do mesmo SemVer', (
     assert.equal(manifest.version, version);
     assert.equal(Object.keys(manifest.platforms).length, 4);
     assert.match(readFileSync(join(item.output, 'SHA256SUMS.txt'), 'utf8'), /macos-arm64\.dmg/);
+    assert.match(readFileSync(join(item.output, 'SHA256SUMS.txt'), 'utf8'), /windows-x64\.msi/);
+    assert.match(readFileSync(join(item.output, 'SHA256SUMS.txt'), 'utf8'), /linux-x64\.deb/);
   } finally {
     rmSync(item.root, { recursive: true, force: true });
   }

@@ -66,7 +66,7 @@ jobs:
           destination_json="$(gh api "repos/$CACTOS_PUBLIC_RELEASE_REPO")"
           jq -e '.private == false and .archived == false' <<<"$destination_json" >/dev/null
           run_json="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID")"
-          jq -e '.conclusion == "success" and .event == "workflow_dispatch" and .head_branch == "main" and .path == ".github/workflows/release.yml"' <<<"$run_json" >/dev/null
+          jq -e --arg sha "$GITHUB_SHA" '.conclusion == "success" and .event == "workflow_dispatch" and .head_branch == "main" and .path == ".github/workflows/release.yml" and .head_sha == $sha' <<<"$run_json" >/dev/null
           node scripts/check-release-version.mjs "$VERSION_TAG"
       - name: Validar credenciais de publicação
         env:
@@ -112,7 +112,7 @@ jobs:
             exit 1
           fi
           prerelease=()
-          [[ "$VERSION_TAG" == *-beta.* ]] && prerelease+=(--prerelease)
+          [[ "$VERSION_TAG" == *-* ]] && prerelease+=(--prerelease)
           gh release create "$VERSION_TAG" release-stage/* \
             --repo "$CACTOS_PUBLIC_RELEASE_REPO" \
             --target main \
@@ -132,7 +132,9 @@ jobs:
             exit 1
           fi
           release_json="$(gh release view "$VERSION_TAG" --repo "$CACTOS_PUBLIC_RELEASE_REPO" --json isDraft,isPrerelease,tagName)"
-          jq -e --arg tag "$VERSION_TAG" '.isDraft == true and .tagName == $tag' <<<"$release_json" >/dev/null
+          expected_prerelease=false
+          [[ "$VERSION_TAG" == *-* ]] && expected_prerelease=true
+          jq -e --arg tag "$VERSION_TAG" --argjson prerelease "$expected_prerelease" '.isDraft == true and .tagName == $tag and .isPrerelease == $prerelease' <<<"$release_json" >/dev/null
           mkdir remote-stage
           gh release download "$VERSION_TAG" --repo "$CACTOS_PUBLIC_RELEASE_REPO" --dir remote-stage
           node scripts/validate-release-stage.mjs remote-stage "$VERSION_TAG"

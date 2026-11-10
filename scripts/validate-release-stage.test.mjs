@@ -23,7 +23,9 @@ function fixture() {
     `Cactos-IDE_${version}_macos-arm64.dmg`,
     `Cactos-IDE_${version}_macos-x64.dmg`,
     `Cactos-IDE_${version}_windows-x64.exe`,
+    `Cactos-IDE_${version}_windows-x64.msi`,
     `Cactos-IDE_${version}_linux-x64.AppImage`,
+    `Cactos-IDE_${version}_linux-x64.deb`,
     ...targets.map(([target, extension]) => `Cactos-IDE_${version}_${target}_updater.${extension}`),
   ];
   for (const name of files) writeFileSync(join(directory, name), `fixture:${name}\n`);
@@ -70,7 +72,7 @@ test('aceita somente um stage completo e consistente', () => {
   try {
     const result = run(directory);
     assert.equal(result.status, 0, result.stderr);
-    assert.match(result.stdout, /quatro instaladores/);
+    assert.match(result.stdout, /seis instaladores/);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

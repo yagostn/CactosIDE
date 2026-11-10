@@ -7,6 +7,10 @@ const requiredInstallers = [
   ['windows', 'x64', 'exe'],
   ['linux', 'x64', 'AppImage'],
 ];
+const optionalInstallers = [
+  ['windows', 'x64', 'msi'],
+  ['linux', 'x64', 'deb'],
+];
 const requiredTargets = ['darwin-aarch64', 'darwin-x86_64', 'windows-x86_64', 'linux-x86_64'];
 const versionPattern =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((alpha|beta)\.(0|[1-9]\d*)))?$/;
@@ -50,9 +54,9 @@ export function inspectGithubRelease(release, channel, repository) {
   const parsed = parseReleaseVersion(release?.tag_name);
   if (!parsed || release.draft || !release.published_at) return null;
   if (
-    channel === 'beta'
-      ? parsed.prerelease === null || !release.prerelease
-      : parsed.prerelease !== null || release.prerelease
+    channel === 'production'
+      ? parsed.prerelease !== null || release.prerelease
+      : parsed.prerelease?.channel !== channel || !release.prerelease
   )
     return null;
   const assets = new Map(
@@ -77,6 +81,17 @@ export function inspectGithubRelease(release, channel, repository) {
     };
   });
   if (installers.some((item) => !item)) return null;
+  const optional = optionalInstallers.flatMap(([platform, arch, extension]) => {
+    const name = installerName(parsed.version, platform, arch, extension);
+    const asset = assets.get(name);
+    if (!asset) return [];
+    const digest = asset.digest?.match(/^sha256:([a-f0-9]{64})$/i)?.[1];
+    const expected = `https://github.com/${repository}/releases/download/${release.tag_name}/${encodeURIComponent(name)}`;
+    if (!digest || !Number.isSafeInteger(asset.size) || asset.size <= 0 || asset.browser_download_url !== expected)
+      return [null];
+    return [{ platform, arch, kind: extension, version: parsed.version, url: expected, sha256: digest, size: asset.size }];
+  });
+  if (optional.some((item) => !item)) return null;
   const updaterAsset = assets.get('latest.json');
   if (
     !/^sha256:[a-f0-9]{64}$/i.test(updaterAsset?.digest ?? '') ||
@@ -99,7 +114,7 @@ export function inspectGithubRelease(release, channel, repository) {
     version: parsed.version,
     publishedAt: release.published_at,
     notes: release.body ?? '',
-    artifacts: installers,
+    artifacts: [...installers, ...optional],
     latestUrl: updaterAsset.browser_download_url,
     latestDigest: updaterAsset.digest,
     releaseUrl: release.html_url,
@@ -114,9 +129,9 @@ export function selectGithubRelease(releases, channel, repository) {
         parsed &&
         !release.draft &&
         release.published_at &&
-        (channel === 'beta'
-          ? parsed.prerelease !== null && release.prerelease
-          : parsed.prerelease === null && !release.prerelease)
+        (channel === 'production'
+          ? parsed.prerelease === null && !release.prerelease
+          : parsed.prerelease?.channel === channel && release.prerelease)
       );
     })
     .sort((a, b) => compareReleaseVersions(b.tag_name, a.tag_name));
@@ -166,7 +181,7 @@ export function createGithubReleaseSource(repository, fetcher = fetch) {
     return releases;
   };
   return async (channel) => {
-    if (!['beta', 'production'].includes(channel)) return null;
+    if (!['alpha', 'beta', 'production'].includes(channel)) return null;
     let candidates = await getReleases();
     while (candidates.length) {
       const selected = selectGithubRelease(candidates, channel, repository);

@@ -91,12 +91,22 @@ test('falha fechado para thumbprint inválido ou timestamp HTTP', () => {
   assert.match(timestampWithoutCertificate.stderr, /sem certificado importado/);
 });
 
-test('rejeita endpoint de canal divergente da versão instalada', () => {
+test('normaliza o endpoint configurado para o canal da versão instalada', () => {
   const result = runConfig({
     CACTOS_UPDATER_ENDPOINT: 'https://updates.example.test/api/updates/production',
   });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(result.config.plugins.updater.endpoints, [
+    'https://updates.example.test/api/updates/beta',
+  ]);
+});
+
+test('rejeita endpoint que não representa um canal do updater', () => {
+  const result = runConfig({
+    CACTOS_UPDATER_ENDPOINT: 'https://updates.example.test/downloads/latest.json',
+  });
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /api\/updates\/beta/);
+  assert.match(result.stderr, /api\/updates\/alpha/);
 });
 
 test('aceita o hostname Heroku oficial como API única de produção', () => {

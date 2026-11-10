@@ -10,7 +10,7 @@ O segundo repositório público de distribuição é `yagostn/cactos-ide-release
 
 O número do app deve ser igual em `apps/desktop/package.json`, `apps/desktop/src-tauri/Cargo.toml`, `Cargo.lock` (pacote `cactos-ide`) e `tauri.conf.json`. A UI lê a versão instalada do Tauri. A tag da release deve ser exatamente `v<versão>`; por exemplo, `v0.2.0-beta.1` ou `v0.2.0`. A data do commit não substitui esse número. `node scripts/check-release-version.mjs v0.2.0-beta.1` confere a igualdade antes do build. **Não há incremento automático de versão.**
 
-Beta aceita `x.y.z-beta.N` e, apenas para migração, ainda reconhece `x.y.z-alpha.N` como prerelease legado. Produção aceita somente `x.y.z` sem prerelease. A seleção usa SemVer numérico e ignora rascunhos, releases parciais, URLs divergentes e versões como `qa.1`. Usuários Beta nunca consultam Produção, e usuários de Produção nunca recebem Beta. Cada release precisa ter quatro instaladores, quatro pacotes assinados do updater e `latest.json`. Pacotes de todas as plataformas precisam vir do **mesmo workflow e versão**. Releases incompletas não aparecem na landing nem no endpoint do updater.
+Alpha aceita `x.y.z-alpha.N`, Beta aceita `x.y.z-beta.N` e Produção aceita somente `x.y.z` sem prerelease. A seleção usa SemVer numérico e ignora rascunhos, releases parciais, URLs divergentes e versões como `qa.1`. Cada instalação consulta somente o canal definido pelo próprio SemVer. Builds futuros precisam ter seis instaladores (dois DMGs, EXE, MSI, AppImage e DEB), quatro pacotes assinados do updater e `latest.json`. Pacotes de todas as plataformas precisam vir do **mesmo workflow e versão**. Releases incompletas não aparecem na landing nem no endpoint do updater.
 
 ## Preparação dos builds
 
@@ -33,6 +33,7 @@ O hostname contém `staging` por razões históricas, mas é a API única oficia
 
 Para a transição Beta, configure `CACTOS_API_URL` com a origem acima e `CACTOS_UPDATER_ENDPOINT` por:
 
+- Alpha: `https://cactos-ide-api-staging-d4322b88bc0d.herokuapp.com/api/updates/alpha`
 - Beta: `https://cactos-ide-api-staging-d4322b88bc0d.herokuapp.com/api/updates/beta`
 - Produção: `https://cactos-ide-api-staging-d4322b88bc0d.herokuapp.com/api/updates/production`
 
@@ -46,11 +47,11 @@ Configure o environment `cactos-releases` restrito à branch `main`. Quando o pl
 
 Após revisar `cactos-ide-release-stage`, execute manualmente `Publish release` no modo `create-draft`, informando o ID da execução e a tag. O workflow baixa o stage da execução bem-sucedida na `main`, revalida lista de arquivos, checksums, manifesto e assinaturas, e cria somente um rascunho. Faça os testes de instalação e updater usando o rascunho revisado. Para publicar, obtenha autorização explícita e execute novamente no modo `publish-existing`, digitando `PUBLICAR <tag>`. O workflow baixa os assets remotos, revalida-os e recusa sobrescrever uma release existente.
 
-Depois da publicação, valide `GET /api/updates/beta` ou `GET /api/updates/production` e confirme a versão, os quatro targets, as assinaturas e os URLs dos GitHub Releases. A API deve publicar o manifesto somente após o stage completo ser validado e manter o manifesto anterior quando uma nova publicação falhar. O endpoint incorporado no app é sempre o canal correspondente ao SemVer compilado.
+Depois da publicação, valide `GET /api/updates/alpha`, `GET /api/updates/beta` ou `GET /api/updates/production` e confirme a versão, os quatro targets, as assinaturas e os URLs dos GitHub Releases. A API deve publicar o manifesto somente após o stage completo ser validado e manter o manifesto anterior quando uma nova publicação falhar. O endpoint incorporado no app é sempre o canal correspondente ao SemVer compilado.
 
 ## Teste do updater e recuperação
 
-O plugin Tauri verifica a assinatura criptográfica do pacote com a chave embutida. O frontend também compara SemVer, recusa downgrade e nunca aceita Beta no canal Produção. O canal do desktop é definido pelo SemVer instalado e pelo endpoint embutido no build; instalações Alpha legadas são tratadas como Beta durante a migração. Teste cenário de versão atual, Beta mais recente, Produção mais recente, erro de rede, pacote ausente, assinatura inválida e reinício. Testes nativos de instalador e assinatura dependem de runners ou máquinas macOS, Windows e Linux; testes Node/React locais não os substituem.
+O plugin Tauri verifica a assinatura criptográfica do pacote com a chave embutida. O frontend também compara SemVer, recusa downgrade e recusa versões de outro canal. O canal do desktop é definido pelo SemVer instalado e pelo endpoint embutido no build. Teste a versão atual, atualização no mesmo canal, erro de rede, pacote ausente, assinatura inválida e reinício. Testes nativos de instalador e assinatura dependem de runners ou máquinas macOS, Windows e Linux; testes Node/React locais não os substituem.
 
 Para corrigir instalações antigas sem updater, baixe e instale manualmente um bundle assinado atual da arquitetura correta. O instalador `0.1.2` da prerelease QA é estático e não ganha commits futuros. Não aponte um manifesto novo para binários antigos. Para reverter uma publicação, retire a release problemática do catálogo público somente após avaliar usuários afetados e publique uma **nova versão SemVer maior** contendo o código corrigido. Não anuncie versão menor: o updater bloqueia downgrade. Se um manifesto ou asset foi comprometido, suspenda o canal e investigue a chave antes de republicar.
 

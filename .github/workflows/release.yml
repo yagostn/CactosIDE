@@ -54,10 +54,6 @@ jobs:
             exit 1
           fi
           test "$CACTOS_PUBLIC_RELEASE_REPO" = 'yagostn/cactos-ide-releases'
-          if [[ "$CACTOS_VERSION_TAG" == *-alpha.* ]]; then
-            echo "::error::Novas releases Alpha estão desativadas; use o canal Beta."
-            exit 1
-          fi
       - run: node scripts/check-release-version.mjs "$CACTOS_VERSION_TAG"
         env:
           CACTOS_VERSION_TAG: ${{ inputs.version_tag }}
@@ -85,7 +81,7 @@ jobs:
           - os: windows-2022
             # Tauri v2 CLI aceita apenas msi|nsis. Com createUpdaterArtifacts=true
             # o NSIS produz o próprio setup .exe + .exe.sig como artefato do updater.
-            bundle: nsis
+            bundle: msi,nsis
             platform: windows
             arch: x64
           - os: ubuntu-22.04
@@ -243,11 +239,13 @@ jobs:
           if ($installerPaths.Count -ne 1) { throw 'O instalador NSIS (.exe) não foi produzido exatamente uma vez.' }
           $updaterSignatures = @(Get-ChildItem -Path 'apps/desktop/src-tauri/target/release/bundle/nsis' -Filter '*.exe.sig' -File | ForEach-Object { $_.FullName })
           if ($updaterSignatures.Count -ne 1) { throw 'A assinatura do updater NSIS (.exe.sig) não foi produzida exatamente uma vez.' }
+          $msiPaths = @(Get-ChildItem -Path 'apps/desktop/src-tauri/target/release/bundle/msi' -Filter '*.msi' -File | ForEach-Object { $_.FullName })
+          if ($msiPaths.Count -ne 1) { throw 'O instalador MSI não foi produzido exatamente uma vez.' }
           if ([string]::IsNullOrWhiteSpace($env:WINDOWS_CERTIFICATE_THUMBPRINT)) {
             Write-Host '::notice::Instalador Windows sem assinatura Authenticode; o SmartScreen pedirá confirmação na primeira execução.'
           }
           else {
-            foreach ($installerPath in $installerPaths) {
+            foreach ($installerPath in @($installerPaths + $msiPaths)) {
               $signature = Get-AuthenticodeSignature -FilePath $installerPath
               if ($signature.Status -ne 'Valid') { throw "Assinatura Authenticode inválida: $($signature.Status)" }
               if ($signature.SignerCertificate.Thumbprint -ne $env:WINDOWS_CERTIFICATE_THUMBPRINT) { throw 'O instalador foi assinado por um certificado inesperado.' }
