@@ -93,19 +93,21 @@ export type CatalogEntry = {
   args?: string[];
   url?: string;
   /** Segredos/cabeçalhos que o usuário precisa informar. */
-  requires: Array<{ key: string; label: string; hint: string; header?: boolean }>;
+  requires: Array<{ key: string; label: string; hint: string; header?: boolean; optional?: boolean }>;
   /** Requisitos e limites honestos (ex.: OAuth não suportado pelo Hub). */
   notes: string[];
+  /** Resumo curto do tipo de acesso exigido pelo catálogo. */
+  accessLabel: string;
   docsUrl: string;
 };
 
 /** Sugestões: endereços/comandos públicos dos próprios projetos. Compatibilidade real só se confirma com "Testar". */
 export const MCP_CATALOG: CatalogEntry[] = [
-  { id: 'github', name: 'github', description: 'Repositórios, issues e pull requests do GitHub.', transport: 'http', url: 'https://api.githubcopilot.com/mcp/', requires: [{ key: 'Authorization', label: 'Cabeçalho Authorization', hint: 'Bearer <seu token pessoal do GitHub>', header: true }], notes: ['Exige um token pessoal do GitHub (PAT). O login por OAuth não é feito pelo Hub.'], docsUrl: 'https://github.com/github/github-mcp-server' },
-  { id: 'supabase', name: 'supabase', description: 'Projetos, banco de dados e funções do Supabase.', transport: 'http', url: 'https://mcp.supabase.com/mcp', requires: [{ key: 'Authorization', label: 'Cabeçalho Authorization (opcional)', hint: 'Bearer <token de acesso pessoal>', header: true }], notes: ['O servidor oficial usa login OAuth, que o Hub ainda não conduz. Use um token pessoal se o servidor aceitar, ou configure o login pelo próprio cliente.'], docsUrl: 'https://supabase.com/docs/guides/getting-started/mcp' },
-  { id: 'figma', name: 'figma', description: 'Contexto de design do app desktop do Figma (servidor local do Dev Mode).', transport: 'http', url: 'http://127.0.0.1:3845/mcp', requires: [], notes: ['Exige o app desktop do Figma aberto com o servidor MCP do Dev Mode ativado. Roda apenas nesta máquina.'], docsUrl: 'https://help.figma.com/hc/en-us/articles/32132100833559' },
-  { id: 'playwright', name: 'playwright', description: 'Automação e testes de navegador com Playwright.', transport: 'stdio', command: 'npx', args: ['@playwright/mcp@latest'], requires: [], notes: ['Baixa o pacote via npx na primeira execução; exige Node.js instalado.'], docsUrl: 'https://github.com/microsoft/playwright-mcp' },
-  { id: 'context7', name: 'context7', description: 'Documentação atualizada de bibliotecas para os agentes.', transport: 'stdio', command: 'npx', args: ['-y', '@upstash/context7-mcp'], requires: [], notes: ['Baixa o pacote via npx na primeira execução; exige Node.js instalado.'], docsUrl: 'https://github.com/upstash/context7' },
+  { id: 'github', name: 'github', description: 'Repositórios, issues e pull requests do GitHub.', transport: 'http', url: 'https://api.githubcopilot.com/mcp/', requires: [{ key: 'Authorization', label: 'Token pessoal do GitHub', hint: 'Bearer github_pat_…', header: true }], notes: ['O Hub não abre o OAuth do GitHub. Use um PAT com apenas os repositórios e permissões necessários.'], accessLabel: 'PAT obrigatório', docsUrl: 'https://github.com/github/github-mcp-server/blob/main/docs/remote-server.md' },
+  { id: 'supabase', name: 'supabase', description: 'Projetos, banco de dados e funções do Supabase.', transport: 'http', url: 'https://mcp.supabase.com/mcp?read_only=true', requires: [{ key: 'Authorization', label: 'Token pessoal do Supabase', hint: 'Bearer sbp_…', header: true }], notes: ['O Hub não abre o OAuth do Supabase. Use um PAT restrito ao projeto e às permissões necessárias. O catálogo começa em modo somente leitura; edite a URL para liberar escrita ou adicionar project_ref.'], accessLabel: 'PAT obrigatório', docsUrl: 'https://supabase.com/docs/guides/ai-tools/mcp' },
+  { id: 'figma', name: 'figma', description: 'Servidor local do Figma Desktop para contexto de design.', transport: 'http', url: 'http://127.0.0.1:3845/mcp', requires: [], notes: ['Não conecta uma conta pelo Hub. Abra o Figma Desktop, entre no Dev Mode e ative o servidor MCP local. A versão remota recomendada pelo Figma exige OAuth, ainda não conduzido pelo Hub.'], accessLabel: 'App local', docsUrl: 'https://help.figma.com/hc/en-us/articles/39888612464151' },
+  { id: 'playwright', name: 'playwright', description: 'Automação e testes de navegador com Playwright.', transport: 'stdio', command: 'npx', args: ['-y', '@playwright/mcp@latest'], requires: [], notes: ['Não exige conta. A primeira execução baixa o pacote automaticamente e requer Node.js 20 ou superior.'], accessLabel: 'Sem conta', docsUrl: 'https://github.com/microsoft/playwright-mcp' },
+  { id: 'context7', name: 'context7', description: 'Documentação atualizada de bibliotecas para os agentes.', transport: 'stdio', command: 'npx', args: ['-y', '@upstash/context7-mcp'], requires: [{ key: 'CONTEXT7_API_KEY', label: 'Chave da API do Context7', hint: 'ctx7… (opcional)', optional: true }], notes: ['Funciona sem conta com limites menores. Uma chave opcional aumenta os limites e libera recursos privados. Requer Node.js instalado.'], accessLabel: 'Chave opcional', docsUrl: 'https://github.com/upstash/context7' },
 ];
 
 /** Logo do servidor: só marcas com ícone licenciado em /logos; os demais usam o ícone genérico do MCP. */

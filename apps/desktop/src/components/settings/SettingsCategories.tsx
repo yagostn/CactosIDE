@@ -12,7 +12,7 @@ import { getAppUpdateInfo } from '../../lib/updater';
 import { getPlatformInfo, listDirectory, githubAuthStatus, runtimeErrorMessage, type GitHubAuthStatus } from '../../lib/runtime';
 import { DEFAULT_WORKSPACE_OPTIONS, saveWorkspaceOptions } from '../../lib/workspace-options';
 import { desktopOs } from '../../lib/platform';
-import { AppearanceSettings, EnvironmentSettings, IntegrationsSettings, SelectRow, SwitchRow, UpdaterSettings, VscodeImportSettings } from './SettingsSections';
+import { AppearanceSettings, EnvironmentSettings, SelectRow, SwitchRow, UpdaterSettings, VscodeImportSettings } from './SettingsSections';
 import type { Preferences } from './preferences';
 import { KeyboardShortcuts } from './KeyboardShortcuts';
 import { useStartupStore } from '../../startup/startup-store';
@@ -55,7 +55,7 @@ function GeneralCategory({ preferences, update, reset, dirtyFileCount }: Categor
     <>
       <Setting id="review-onboarding">
         <div className="settings-setting-row">
-          <div><div className="settings-setting-title">Rever introdução e personalização</div><p className="settings-setting-description">Reabre o assistente de cinco etapas (agentes, Git/GitHub, integrações) ou a personalização de aparência, editor e terminal. Suas escolhas atuais são mantidas.</p></div>
+          <div><div className="settings-setting-title">Rever introdução e personalização</div><p className="settings-setting-description">Reabre o assistente de agentes e Git/GitHub ou a personalização de aparência, editor e terminal. Suas escolhas atuais são mantidas.</p></div>
           <div style={{ display: 'flex', gap: 8 }}>
             <button type="button" className="settings-reset-button" disabled={dirtyFileCount > 0} onClick={startReview}>Rever introdução</button>
             <button type="button" className="settings-reset-button" disabled={dirtyFileCount > 0} onClick={reopenPersonalization}>Personalizar IDE</button>
@@ -338,7 +338,6 @@ export const CATEGORY_RENDERERS: Record<SettingsCategoryId, (ctx: CategoryContex
   chat: (ctx) => <ChatCategory {...ctx} />,
   remote: ({ onOpenSshTerminal, onSshProjectCreated }) => <Setting id="ssh"><SshPanel onOpenTerminal={onOpenSshTerminal} onProjectCreated={onSshProjectCreated} /></Setting>,
   git: (ctx) => <GitCategory {...ctx} />,
-  integrations: ({ onOpenTaskHub }) => <Setting id="task-hub"><IntegrationsSettings onOpenTaskHub={onOpenTaskHub} /></Setting>,
   notifications: () => <NotificationsCategory />,
   privacy: (ctx) => <PrivacyCategory {...ctx} />,
   updates: ({ dirtyFileCount }) => <Setting id="updater"><UpdaterSettings dirtyFileCount={dirtyFileCount} /></Setting>,

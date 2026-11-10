@@ -18,14 +18,10 @@ export const AGENT_REGISTRY: AgentMeta[] = [
 
 export const agentMeta = (id: string): AgentMeta | null => AGENT_REGISTRY.find((agent) => agent.id === id) ?? null;
 
-export type IntegrationMeta = { id: 'github' | 'trello' | 'notion' | 'linear' | 'jira'; name: string; description: string; scopes: string };
+export type IntegrationMeta = { id: 'github'; name: string; description: string; scopes: string };
 
 export const INTEGRATION_REGISTRY: IntegrationMeta[] = [
-  { id: 'github', name: 'GitHub Issues e Projects', description: 'Issues e Projects v2 do GitHub no Task Hub.', scopes: 'Leitura de issues/projetos; escrita só se você autorizar.' },
-  { id: 'trello', name: 'Trello', description: 'Quadros, listas e cartões.', scopes: 'Leitura de quadros; escrita opcional.' },
-  { id: 'notion', name: 'Notion', description: 'Bancos de dados e páginas escolhidos por você.', scopes: 'Apenas as páginas compartilhadas com a integração.' },
-  { id: 'linear', name: 'Linear', description: 'Issues e times (API oficial).', scopes: 'Leitura; limites do plano Free.' },
-  { id: 'jira', name: 'Jira', description: 'Issues do Jira Cloud (leitura).', scopes: 'Leitura de issues; exige app OAuth do Cactos.' },
+  { id: 'github', name: 'GitHub', description: 'Repositórios, branches e pull requests.', scopes: 'Usa a autenticação do GitHub CLI instalada no computador.' },
 ];
 
 export const integrationMeta = (id: string): IntegrationMeta | null => INTEGRATION_REGISTRY.find((item) => item.id === id) ?? null;

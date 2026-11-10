@@ -5,6 +5,7 @@ import { GitPanel } from './GitPanel';
 import { ProcessPanel } from './ProcessPanel';
 import { rightTabPanelId } from './RightPanelTabs';
 import { AgentUsagePanel } from '../layout/AgentUsagePanel';
+import { AgentReviewPanel } from './AgentReviewPanel';
 
 type RightPanelShellProps = {
   project: Project | null;
@@ -34,6 +35,7 @@ export function RightPanelShell({ project, projects, activeTab, agentSessions, o
       {panel('git', <GitPanel project={project} active={activeTab === 'git'} onOpenDiff={onOpenDiff} onOpenFile={onOpenFile} />)}
       {panel('processes', <ProcessPanel project={project} projects={projects} active={activeTab === 'processes'} />)}
       {panel('agents', activeTab === 'agents' ? <AgentUsagePanel project={project} sessions={agentSessions} onOpenSettings={onOpenAgents} /> : null)}
+      {panel('review', <AgentReviewPanel project={project} sessions={agentSessions} active={activeTab === 'review'} />)}
     </div>
   );
 }

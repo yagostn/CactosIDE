@@ -204,7 +204,7 @@ export function McpHub({ sshConnections, projectPath }: Props) {
                 <div className="ag-row-main">
                   <McpLogo name={entry.id} />
                   <div className="ag-row-copy">
-                    <strong>{entry.name} <Badge>{entry.transport === 'http' ? 'HTTP' : 'stdio'}</Badge>{added && <Badge tone="success">Adicionado</Badge>}</strong>
+                    <strong>{entry.name} <Badge>{entry.transport === 'http' ? 'HTTP' : 'stdio'}</Badge><Badge>{entry.accessLabel}</Badge>{added && <Badge tone="success">Adicionado</Badge>}</strong>
                     <span className="ag-muted">{entry.description}</span>
                     <span className="ag-muted">{entry.notes.join(' ')}</span>
                   </div>

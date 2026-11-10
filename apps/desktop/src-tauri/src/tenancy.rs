@@ -130,6 +130,88 @@ pub async fn create_local(db: &SqlitePool, name: &str) -> Result<Tenant, AppErro
     })
 }
 
+/// Exclui um espaço local e seus registros da IDE. Os diretórios dos projetos nunca são tocados.
+pub async fn delete_local(db: &SqlitePool, tenant_id: &str) -> Result<(), AppError> {
+    let tenant = sqlx::query_as::<_, (String, String)>("SELECT id, kind FROM tenants WHERE id = ?")
+        .bind(tenant_id)
+        .fetch_optional(db)
+        .await?
+        .ok_or_else(|| AppError::Permission("Espaço local desconhecido".into()))?;
+    if tenant.0 == "personal" || tenant.1 != "personal" {
+        return Err(AppError::Permission(
+            "Somente espaços locais podem ser excluídos".into(),
+        ));
+    }
+
+    let mut tx = db.begin().await?;
+    let paths: Vec<String> = sqlx::query_scalar("SELECT path FROM projects WHERE tenant_id = ?")
+        .bind(tenant_id)
+        .fetch_all(&mut *tx)
+        .await?;
+    for path in &paths {
+        for table in [
+            "agent_messages",
+            "agent_sessions",
+            "approvals",
+            "audit_events",
+            "environment_item_configs",
+            "git_worktrees",
+            "message_bus_messages",
+            "orch_events",
+            "orch_memory",
+            "orch_plans",
+            "orch_settings",
+            "orch_tasks",
+            "permissions",
+            "processes",
+            "shared_context",
+            "terminals",
+            "workflows",
+        ] {
+            let sql = if table == "agent_messages" {
+                "DELETE FROM agent_messages WHERE session_id IN (SELECT id FROM agent_sessions WHERE project_path = ?)".to_string()
+            } else {
+                format!("DELETE FROM {table} WHERE project_path = ?")
+            };
+            sqlx::query(&sql).bind(path).execute(&mut *tx).await?;
+        }
+        sqlx::query("DELETE FROM flow_runs WHERE project_path = ?")
+            .bind(path)
+            .execute(&mut *tx)
+            .await?;
+    }
+    sqlx::query("DELETE FROM external_tasks WHERE cactos_project_id IN (SELECT id FROM projects WHERE tenant_id = ?)")
+        .bind(tenant_id)
+        .execute(&mut *tx)
+        .await?;
+    for sql in [
+        "DELETE FROM flows WHERE tenant_id = ?",
+        "DELETE FROM flow_runs WHERE tenant_id = ?",
+        "DELETE FROM notification_entries WHERE tenant_id = ?",
+        "DELETE FROM notification_prefs WHERE tenant_id = ?",
+        "DELETE FROM orch_teams WHERE tenant_id = ?",
+        "DELETE FROM orchestration_profiles WHERE tenant_id = ?",
+        "DELETE FROM projects WHERE tenant_id = ?",
+        "DELETE FROM ssh_connections WHERE tenant_id = ?",
+        "DELETE FROM orch_memory WHERE project_path = ?",
+        "DELETE FROM tenants WHERE id = ?",
+    ] {
+        if sql.contains("project_path") {
+            sqlx::query(sql)
+                .bind(format!("workspace:{tenant_id}"))
+                .execute(&mut *tx)
+                .await?;
+        } else {
+            sqlx::query(sql).bind(tenant_id).execute(&mut *tx).await?;
+        }
+    }
+    sqlx::query("INSERT INTO tenancy_state (key, value) VALUES ('active_tenant', 'personal') ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
 /// Substitui o conjunto de organizações pelo que a API devolveu. Lista vazia (sem sessão) deixa só o Pessoal.
 /// Linhas de organizações que sumiram ficam ocultas, não apagadas: os dados voltam se o usuário reentrar.
 pub async fn sync(db: &SqlitePool, remote: &[RemoteWorkspace]) -> Result<Vec<Tenant>, AppError> {
@@ -475,6 +557,14 @@ pub(crate) async fn tenancy_create_local(
     state: tauri::State<'_, crate::AppState>,
 ) -> Result<Tenant, AppError> {
     create_local(&crate::pool(&state)?, &name).await
+}
+
+#[tauri::command]
+pub(crate) async fn tenancy_delete_local(
+    tenant_id: String,
+    state: tauri::State<'_, crate::AppState>,
+) -> Result<(), AppError> {
+    delete_local(&crate::pool(&state)?, &tenant_id).await
 }
 
 #[tauri::command]

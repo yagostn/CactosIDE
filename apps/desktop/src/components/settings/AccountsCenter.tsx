@@ -4,7 +4,6 @@ import { MAIN_AGENTS } from '../../lib/agent-catalog';
 import { openAppLink } from '../../lib/app-links';
 import { cactosAuthConfigured, logoutCactos } from '../../lib/auth-client';
 import { checkAgentAuth, githubAuthStatus, isTauriRuntime, probeExecutable, type AgentAuthState, type GitHubAuthStatus } from '../../lib/runtime';
-import { GithubConnectCard } from '../../startup/shared/GithubConnectCard';
 import { ProviderIcon } from '../../startup/shared/ProviderIcon';
 import { BrandMark } from '../../startup/shared/BrandMark';
 import { CactosAuthContext } from '../AuthGate';
@@ -105,7 +104,6 @@ export function AccountsCenter({ projectPath, onRunAgentLogin, onOpenAgent }: Pr
             </div>
           </li>
         </ul>
-        <GithubConnectCard session={user !== null} />
       </section>
 
       <section className="ag-section" aria-labelledby="ac-agents">

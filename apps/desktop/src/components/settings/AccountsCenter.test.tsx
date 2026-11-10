@@ -6,12 +6,11 @@ import { DialogHost } from '../shared/dialogs';
 import { TooltipProvider } from '../shared/Tooltip';
 import { AccountsCenter } from './AccountsCenter';
 
-const mocks = vi.hoisted(() => ({ detect: vi.fn(), probe: vi.fn(), auth: vi.fn(), gh: vi.fn(), logout: vi.fn(), openLink: vi.fn(), taskhub: { providers: vi.fn(), connections: vi.fn() } }));
+const mocks = vi.hoisted(() => ({ detect: vi.fn(), probe: vi.fn(), auth: vi.fn(), gh: vi.fn(), logout: vi.fn(), openLink: vi.fn() }));
 vi.mock('../../startup/setup-service', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../startup/setup-service')>()), detectAgentsProgressively: mocks.detect }));
 vi.mock('../../lib/runtime', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../lib/runtime')>()), isTauriRuntime: true, probeExecutable: mocks.probe, checkAgentAuth: mocks.auth, githubAuthStatus: mocks.gh, detectRemoteAgents: vi.fn(async () => []) }));
 vi.mock('../../lib/auth-client', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../lib/auth-client')>()), logoutCactos: mocks.logout, cactosAuthConfigured: true }));
 vi.mock('../../lib/app-links', () => ({ openAppLink: mocks.openLink, LEGAL_LINKS: {} }));
-vi.mock('../../lib/taskhub-client', () => ({ listTaskHubProviders: mocks.taskhub.providers, listTaskHubConnections: mocks.taskhub.connections, connectTaskHubProvider: vi.fn(), getTaskHubFlow: vi.fn(), cancelTaskHubFlow: vi.fn(), disconnectTaskHubConnection: vi.fn() }));
 
 const PATHS: Record<string, string> = { claude: '/bin/claude', codex: '/bin/codex', gemini: '/bin/gemini' };
 const user: CactosUser = { id: 'u', name: 'Ana', email: 'ana@test.invalid', role: 'user', emailVerified: true };
@@ -21,14 +20,11 @@ const setup = (props: Partial<React.ComponentProps<typeof AccountsCenter>> = {},
 describe('Contas de provedores', () => {
   beforeEach(() => {
     Object.values(mocks).forEach((mock) => typeof mock === 'function' && mock.mockReset());
-    mocks.taskhub.providers.mockReset(); mocks.taskhub.connections.mockReset();
     mocks.detect.mockImplementation(async (ids: string[], onResult: (p: unknown) => void) => { for (const id of ids) onResult({ agent: { id, name: id, path: PATHS[id] ?? null, version: '1', detected: Boolean(PATHS[id]), status: 'detected', compatibility: 'x' }, elapsedMs: 1, cached: false }); return { firstMs: 1, totalMs: 1 }; });
     mocks.probe.mockResolvedValue({ found: true, path: '/usr/bin/gh', executable: true, version: null, checkRan: false, checkError: null });
     mocks.gh.mockResolvedValue({ installed: true, authenticated: true, user: 'octo' });
     mocks.auth.mockResolvedValue('authenticated');
     mocks.logout.mockResolvedValue(undefined);
-    mocks.taskhub.providers.mockResolvedValue([{ provider: 'github', configured: true, label: 'GitHub' }]);
-    mocks.taskhub.connections.mockResolvedValue([]);
   });
 
   it('mostra um cartão com logo e estado para Cactos, GitHub e cada agente instalado', async () => {
@@ -114,8 +110,10 @@ describe('Contas de provedores', () => {
     expect(cactos.getByRole('button', { name: 'Conectar' })).toBeInTheDocument();
   });
 
-  it('integração GitHub do Task Hub aparece com seu cartão (Conectar GitHub)', async () => {
+  it('não exibe conectores externos removidos do Task Hub', async () => {
     setup();
-    expect(await screen.findByRole('button', { name: /Conectar GitHub/ })).toBeInTheDocument();
+    expect(await screen.findByRole('list', { name: 'Contas do GitHub' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Conectar GitHub/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Trello|Notion|Linear|Jira Cloud/)).not.toBeInTheDocument();
   });
 });

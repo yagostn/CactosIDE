@@ -20,10 +20,26 @@ export function oklchLuminance({ l, c, h }: { l: number; c: number; h: number })
   return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
 }
 
+function hexLuminance(value: string): number | null {
+  const match = /^#([\da-f]{3}|[\da-f]{6})$/i.exec(value.trim());
+  if (!match) return null;
+  const hex = match[1].length === 3
+    ? [...match[1]].map((digit) => `${digit}${digit}`).join('')
+    : match[1];
+  const channels = [0, 2, 4].map((offset) => Number.parseInt(hex.slice(offset, offset + 2), 16) / 255)
+    .map((channel) => channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+}
+
+function colorLuminance(value: string): number | null {
+  const parsed = parseOklch(value);
+  return parsed ? oklchLuminance(parsed) : hexLuminance(value);
+}
+
 export function oklchContrast(foreground: string, background: string): number | null {
-  const fg = parseOklch(foreground);
-  const bg = parseOklch(background);
-  if (!fg || !bg) return null;
-  const [light, dark] = [oklchLuminance(fg), oklchLuminance(bg)].sort((x, y) => y - x);
+  const fg = colorLuminance(foreground);
+  const bg = colorLuminance(background);
+  if (fg === null || bg === null) return null;
+  const [light, dark] = [fg, bg].sort((x, y) => y - x);
   return (light + 0.05) / (dark + 0.05);
 }

@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { VscodeImportPanel } from './VscodeImportPanel';
 import { askText } from '../shared/dialogs';
-import { Check, Github, Trello, FileText, RefreshCw } from 'lucide-react';
+import { Check, RefreshCw } from 'lucide-react';
 import {
   checkForUpdates,
   describeUpdaterReason,
   getAppUpdateInfo,
   getManualDownloadUrl,
+  getUpdateChannel,
   getUpdaterStatus,
   installAvailableUpdate,
   openManualDownloadPage,
@@ -18,15 +19,6 @@ import {
   type UpdateProgress,
   type UpdaterStatus,
 } from '../../lib/updater';
-import { cactosAuthConfigured } from '../../lib/auth-client';
-import {
-  connectTaskHubProvider,
-  disconnectTaskHubConnection,
-  listTaskHubConnections,
-  listTaskHubProviders,
-  type TaskHubConnection,
-  type TaskHubProviderInfo,
-} from '../../lib/taskhub-client';
 import {
   configureEnvironmentItem,
   detectEnvironment,
@@ -345,170 +337,6 @@ export function VscodeImportSettings(props: {
   return <VscodeImportPanel {...props} />;
 }
 
-export function IntegrationsSettings({ onOpenTaskHub }: { onOpenTaskHub?: () => void }) {
-  const [providers, setProviders] = useState<TaskHubProviderInfo[]>([]);
-  const [connections, setConnections] = useState<TaskHubConnection[]>([]);
-  const [busyProvider, setBusyProvider] = useState<string | null>(null);
-  const [message, setMessage] = useState('');
-  const refresh = async () => {
-    if (!cactosAuthConfigured) return;
-    try {
-      const [nextProviders, nextConnections] = await Promise.all([
-        listTaskHubProviders(),
-        listTaskHubConnections(),
-      ]);
-      setProviders(nextProviders);
-      setConnections(nextConnections);
-    } catch (error) {
-      setMessage(
-        error instanceof Error ? error.message : 'Não foi possível carregar as integrações.',
-      );
-    }
-  };
-  useEffect(() => {
-    void refresh();
-  }, []);
-  const integrations = [
-    {
-      id: 'github',
-      name: 'GitHub Issues / Projects',
-      icon: Github,
-      status: providerStatus('github', providers, connections, cactosAuthConfigured),
-      description:
-        'Sincroniza Issues/Projects reais via gh local ou OAuth oficial; a Cactos não acessa nem copia o token do GitHub CLI.',
-    },
-    {
-      id: 'trello',
-      name: 'Trello',
-      icon: Trello,
-      status: providerStatus('trello', providers, connections, cactosAuthConfigured),
-      description:
-        'OAuth oficial; lê quadros e cartões autorizados e mantém somente o cache normalizado local.',
-    },
-    {
-      id: 'notion',
-      name: 'Notion',
-      icon: FileText,
-      status: providerStatus('notion', providers, connections, cactosAuthConfigured),
-      description:
-        'Acessa somente páginas/data sources compartilhados explicitamente com a integração.',
-    },
-  ] as const;
-  const act = async (
-    provider: 'github' | 'trello' | 'notion',
-    action: 'connect' | 'disconnect',
-    connectionId?: string,
-  ) => {
-    setBusyProvider(provider);
-    setMessage('');
-    try {
-      if (action === 'connect') await connectTaskHubProvider(provider);
-      else if (connectionId) await disconnectTaskHubConnection(connectionId);
-      await refresh();
-      if (action === 'connect')
-        setMessage(
-          'Autorização aberta no navegador. Conclua o consentimento e atualize esta seção.',
-        );
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Não foi possível alterar a conexão.');
-    } finally {
-      setBusyProvider(null);
-    }
-  };
-  return (
-    <div className="settings-panel-stack">
-      <div className="flex items-start justify-between gap-3">
-        <p className="settings-help">
-          Gerenciadores de tarefas aparecem no Task Hub. Nenhum token é salvo em localStorage ou no
-          banco local.
-        </p>
-        <button
-          type="button"
-          className="settings-reset-button"
-          onClick={() => void refresh()}
-          disabled={busyProvider !== null}
-        >
-          <RefreshCw size={13} /> Atualizar
-        </button>
-      </div>
-      {integrations.map(({ id, name, icon: Icon, status, description }) => {
-        const connection = connections.find((item) => item.provider === id);
-        const connected = connection?.status === 'connected';
-        const busy = busyProvider === id;
-        return (
-          <div className="settings-setting-row" key={id}>
-            <div className="flex min-w-0 items-start gap-2">
-              <Icon className="mt-0.5 size-4 shrink-0 text-primary" />
-              <div className="min-w-0">
-                <div className="settings-setting-title">{name}</div>
-                <p className="settings-setting-description">{description}</p>
-                <p className="settings-help">
-                  {status}
-                  {connection?.lastSyncAt
-                    ? ` · última sincronização ${new Date(connection.lastSyncAt).toLocaleString('pt-BR')}`
-                    : ''}
-                </p>
-              </div>
-            </div>
-            <div className="flex shrink-0 flex-wrap justify-end gap-1">
-              <button
-                type="button"
-                className="settings-reset-button"
-                onClick={() => onOpenTaskHub?.()}
-                disabled={!onOpenTaskHub}
-              >
-                Sincronizar no Task Hub
-              </button>
-              {connected ? (
-                <button
-                  type="button"
-                  className="settings-reset-button"
-                  onClick={() => void act(id, 'disconnect', connection.id)}
-                  disabled={busy}
-                >
-                  Desconectar
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="settings-reset-button"
-                  onClick={() => void act(id, 'connect')}
-                  disabled={busy || !cactosAuthConfigured}
-                >
-                  {connection?.status === 'expired' || connection?.status === 'error'
-                    ? 'Reconectar'
-                    : 'Conectar'}
-                </button>
-              )}
-            </div>
-          </div>
-        );
-      })}
-      {message && <p className="settings-help">{message}</p>}
-    </div>
-  );
-}
-
-function providerStatus(
-  provider: 'github' | 'trello' | 'notion',
-  providers: TaskHubProviderInfo[],
-  connections: TaskHubConnection[],
-  authConfigured: boolean,
-): string {
-  if (!authConfigured)
-    return provider === 'github'
-      ? 'CLI local disponível · OAuth requer conta Cactos'
-      : 'Conta Cactos não configurada';
-  const connection = connections.find((item) => item.provider === provider);
-  if (connection?.status === 'connected') return `Conectado · ${connection.label}`;
-  const configured = providers.find((item) => item.provider === provider)?.configured;
-  return configured
-    ? 'Configurado · conectar no Task Hub'
-    : provider === 'github'
-      ? 'CLI local disponível · OAuth não configurado'
-      : 'OAuth não configurado';
-}
-
 export function UpdaterSettings({ dirtyFileCount }: { dirtyFileCount: number }) {
   const [status, setStatus] = useState<UpdaterStatus | null>(null);
   const [appInfo, setAppInfo] = useState<{
@@ -559,7 +387,7 @@ export function UpdaterSettings({ dirtyFileCount }: { dirtyFileCount: number }) 
         configured: Boolean(status?.configured),
         available: false,
         currentVersion: appInfo?.version ?? null,
-        channel: appInfo?.version?.includes('-') ? 'beta' : 'production',
+        channel: getUpdateChannel(appInfo?.version),
         reason: error instanceof Error ? error.message : 'Falha ao consultar atualizações.',
       });
     } finally {

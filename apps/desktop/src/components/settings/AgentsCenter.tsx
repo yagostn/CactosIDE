@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ChevronDown, Copy, LogIn, ExternalLink, Loader2, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { Check, ChevronDown, Copy, LogIn, ExternalLink, Loader2, LockKeyhole, Pencil, Plus, RefreshCw, Settings2, ShieldCheck, Trash2, Zap } from 'lucide-react';
 import type { SshConnection } from '@cactos-ide/shared-types';
 import { AGENT_CATALOG, MAIN_AGENTS, PERMISSION_LABEL, PERMISSION_MODES, modeSupported, type AgentDefinition, type PermissionMode } from '../../lib/agent-catalog';
 import { buildAgentCommand } from '../../lib/agent-command';
@@ -117,19 +117,45 @@ export function AgentsCenter({ hostId, sshConnections, onRunAgentLogin, advanced
       </section>
 
       <section className="ag-section" aria-labelledby="ag-perm">
-        <h3 id="ag-perm">Permissões dos agentes</h3>
-        <div className="ag-perm-row">
-          <div className="ag-perm-copy">
-            <p>Aplica-se aos agentes sem configuração individual, onde a CLI oferece o modo. Vale para novas sessões; sessões em andamento não mudam.</p>
-            <p aria-live="polite"><strong>{PERMISSION_LABEL[host.globalMode].title}:</strong> {PERMISSION_LABEL[host.globalMode].description}</p>
+        <div className="ag-access-heading">
+          <div>
+            <h3 id="ag-perm">Permissões dos agentes</h3>
+            <p>Escolha como os agentes podem agir nas novas sessões. Configurações individuais continuam tendo prioridade.</p>
           </div>
-          <SegmentedControl<PermissionMode>
-            label="Permissão global"
-            value={host.globalMode}
-            onChange={(mode) => chooseMode(null, mode)}
-            options={PERMISSION_MODES.map((mode) => ({ id: mode, label: PERMISSION_LABEL[mode].title, title: PERMISSION_LABEL[mode].description }))}
-          />
+          <span className={`ag-access-current ag-access-current--${host.globalMode}`} aria-live="polite">
+            {host.globalMode === 'full' ? <LockKeyhole size={13} /> : <ShieldCheck size={13} />}
+            Atual: {PERMISSION_LABEL[host.globalMode].title}
+          </span>
         </div>
+        <div className="ag-access-grid" role="radiogroup" aria-label="Permissão global">
+          {PERMISSION_MODES.map((mode) => {
+            const selected = host.globalMode === mode;
+            const Icon = mode === 'own' ? Settings2 : mode === 'ask' ? ShieldCheck : mode === 'auto' ? Zap : LockKeyhole;
+            return (
+              <button
+                key={mode}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                className="ag-access-option"
+                data-selected={selected || undefined}
+                data-danger={mode === 'full' || undefined}
+                onClick={() => chooseMode(null, mode)}
+              >
+                <span className="ag-access-icon"><Icon size={18} aria-hidden /></span>
+                <span className="ag-access-content">
+                  <span className="ag-access-title">
+                    <strong>{PERMISSION_LABEL[mode].title}</strong>
+                    {mode === 'ask' && <small>Recomendado</small>}
+                  </span>
+                  <span>{PERMISSION_LABEL[mode].description}</span>
+                </span>
+                <span className="ag-access-check" aria-hidden>{selected && <Check size={14} />}</span>
+              </button>
+            );
+          })}
+        </div>
+        <p className="ag-access-note">A mudança vale somente para novas sessões. Modos não suportados por uma CLI usam as configurações próprias dela.</p>
       </section>
 
       <section className="ag-section" aria-labelledby="ag-installed">

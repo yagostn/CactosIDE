@@ -1,4 +1,4 @@
-import { GitBranch, Github, Trello } from 'lucide-react';
+import { GitBranch, Github } from 'lucide-react';
 import { agentDefinition } from '../../lib/agent-catalog';
 import { agentLogo } from '../../lib/agent-meta';
 import { agentMeta, initialsOf, integrationMeta } from './provider-registry';
@@ -20,6 +20,5 @@ export function ProviderIcon(props: Props) {
     return <span className="pv-icon pv-icon--initials" style={{ ...frame, fontSize: size * 0.38 }} aria-hidden>{initialsOf(agentDefinition(props.id)?.name ?? meta?.name ?? props.id)}</span>;
   }
   if (props.id === 'github') return <span className="pv-icon" style={frame} aria-hidden><Github size={size * 0.6} /></span>;
-  if (props.id === 'trello') return <span className="pv-icon" style={frame} aria-hidden><Trello size={size * 0.6} /></span>;
   return <span className="pv-icon pv-icon--initials" style={{ ...frame, fontSize: size * 0.38 }} aria-hidden>{initialsOf(integrationMeta(props.id)?.name ?? props.id)}</span>;
 }

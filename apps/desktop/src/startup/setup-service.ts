@@ -126,11 +126,7 @@ export async function readGithubLogin(): Promise<string | null> {
 }
 
 export const SETUP_PROVIDERS = [
-  { id: 'github', label: 'GitHub Issues e Projects' },
-  { id: 'trello', label: 'Trello' },
-  { id: 'notion', label: 'Notion' },
-  { id: 'linear', label: 'Linear' },
-  { id: 'jira', label: 'Jira' },
+  { id: 'github', label: 'GitHub' },
 ] as const;
 export type SetupProviderId = (typeof SETUP_PROVIDERS)[number]['id'];
 

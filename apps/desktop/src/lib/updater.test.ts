@@ -74,16 +74,21 @@ describe('updater', () => {
     expect(candidate.close).toHaveBeenCalledOnce();
   });
 
-  it('aceita Beta superior para uma instalação Alpha legada', async () => {
+  it('mantém Alpha no canal Alpha e recusa promoção implícita para Beta', async () => {
     mocks.getVersion.mockResolvedValue('0.2.0-alpha.1');
     const candidate = { version: '0.2.0-beta.1', close: vi.fn(async () => undefined) };
     mocks.check.mockResolvedValue(candidate);
     const result = await updater.checkForUpdates();
-    expect(result).toMatchObject({ available: true, version: '0.2.0-beta.1', channel: 'beta' });
+    expect(result).toMatchObject({
+      available: false,
+      reason: 'canal_remoto_incorreto',
+      channel: 'alpha',
+    });
+    expect(candidate.close).toHaveBeenCalledOnce();
   });
 
   it('ignora Produção retornada indevidamente pelo endpoint Beta', async () => {
-    mocks.getVersion.mockResolvedValue('0.2.0-alpha.1');
+    mocks.getVersion.mockResolvedValue('0.2.0-beta.1');
     const candidate = { version: '0.2.0', close: vi.fn(async () => undefined) };
     mocks.check.mockResolvedValue(candidate);
     const result = await updater.checkForUpdates();

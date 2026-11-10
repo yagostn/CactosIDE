@@ -1,20 +1,15 @@
-import { useCallback, useContext, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { CheckCircle2, CircleAlert, Loader2, Terminal } from 'lucide-react';
-import { CactosAuthContext } from '../../components/AuthGate';
 import { OwnerAvatar } from '../../components/projects/OwnerAvatar';
 import { runtimeErrorMessage } from '../../lib/runtime';
-import { GithubConnectCard } from '../shared/GithubConnectCard';
 import { readGitSetup, readGithubLogin, type SetupGitStatus } from '../setup-service';
 import { useStartupStore } from '../startup-store';
 
 /**
- * GitHub: a conta autorizada pelo Cactos (OAuth, reutilizando o card real) é independente do Git local e da sessão do
- * GitHub CLI. Nada é clonado, publicado nem escrito na configuração global aqui.
+ * Verifica Git e GitHub CLI sem alterar automaticamente a configuração global.
  */
 export function GitHubSetupStep() {
-  const session = useContext(CactosAuthContext) !== null;
   const intent = useStartupStore((state) => state.onboarding.choices.githubIntent);
-  const integrations = useStartupStore((state) => state.onboarding.choices.integrations);
   const updateChoices = useStartupStore((state) => state.updateChoices);
   const [status, setStatus] = useState<SetupGitStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -33,7 +28,7 @@ export function GitHubSetupStep() {
   useEffect(() => { void load(); }, [load]);
 
   const useCli = async () => {
-    updateChoices({ githubIntent: 'existing', integrations: { ...integrations, github: 'skipped' } });
+    updateChoices({ githubIntent: 'existing' });
     setBusy(true);
     setError(null);
     try {
@@ -47,13 +42,6 @@ export function GitHubSetupStep() {
 
   const ghReady = Boolean(status?.ghInstalled && status.ghAuthenticated);
   return (
-    <div className="fr-stack-col">
-      <section className="fr-surface" aria-label="GitHub">
-        <h2 className="fr-h2">Conta GitHub</h2>
-        <p className="fr-muted">Autoriza o Task Hub (issues e projetos). É uma autorização do GitHub, separada do seu login no Cactos; você pode desconectar quando quiser.</p>
-        <GithubConnectCard session={session} />
-        <small className="fr-muted">Método: OAuth do GitHub, via sua conta Cactos. Os tokens ficam no servidor do Cactos, nunca neste app.</small>
-      </section>
       <section className="fr-surface" aria-label="Git neste computador" aria-live="polite">
         <h2 className="fr-h2">Git neste computador</h2>
         {!status && !error && <p className="fr-muted"><Loader2 size={13} className="fr-spin" aria-hidden /> Verificando Git e GitHub CLI…</p>}
@@ -73,6 +61,5 @@ export function GitHubSetupStep() {
           </div>
         )}
       </section>
-    </div>
   );
 }

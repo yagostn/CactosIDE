@@ -5,6 +5,7 @@ import { oklchContrast } from './oklch-contrast';
 describe('contraste WCAG AA dos temas (calculado a partir dos tokens reais)', () => {
   it('o conversor reproduz referências conhecidas', () => {
     expect(oklchContrast('oklch(100% 0 0)', 'oklch(0% 0 0)')).toBeCloseTo(21, 0);
+    expect(oklchContrast('#fff', '#000000')).toBeCloseTo(21, 0);
     expect(oklchContrast('oklch(50% 0 0)', 'oklch(50% 0 0)')).toBeCloseTo(1, 5);
   });
 

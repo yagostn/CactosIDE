@@ -36,7 +36,7 @@ import { CanvasEmptyState } from './components/canvas/CanvasEmptyState';
 import { askConfirm } from './components/shared/dialogs';
 import { copyName, nextCanvasName } from './lib/canvas-names';
 import { EmptyWorkspaceHome, type HomeAction } from './startup/home/EmptyWorkspaceHome';
-import { VSCODE_IMPORT_LABEL, usePendingSetup } from './startup/home/use-pending-setup';
+import { usePendingSetup } from './startup/home/use-pending-setup';
 import { StartupSplash } from './startup/StartupSplash';
 import { useStartupStore } from './startup/startup-store';
 import { bootMark } from './startup/boot-log';
@@ -159,7 +159,6 @@ function getCanvasPreferences(): CanvasPreferences {
 }
 
 const SETTINGS_SHORTCUT_CATEGORIES: Record<string, SettingsCategoryId> = {
-  integrations: 'integrations',
   privacy: 'privacy',
   shortcuts: 'shortcuts',
   updates: 'updates',
@@ -1499,9 +1498,6 @@ export function App() {
           onOpenProject={(project) => void reopenFromHome(project)}
           onOpenSettings={() => openSettings()}
           onContinueSetup={() => {
-            // Integrações primeiro; a revisão da importação do VS Code só some depois de aberta (nada é importado sem prévia).
-            if (pendingSetup.some((label) => label !== VSCODE_IMPORT_LABEL))
-              return openSettings('integrations');
             useStartupStore.getState().updateChoices({ vscodeImport: false });
             openSettings('privacy');
           }}

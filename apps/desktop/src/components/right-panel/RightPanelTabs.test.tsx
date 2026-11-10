@@ -10,11 +10,11 @@ describe('RightPanelTabs', () => {
     useRightPanelStore.setState({ activeByWorkspace: {}, fallback: 'files' });
   });
 
-  it('expõe Arquivos, Git, Processos e Agentes, nessa ordem, com a ativa marcada', () => {
+  it('expõe Revisão logo após Arquivos e mantém a aba ativa marcada', () => {
     render(<TooltipProvider><RightPanelTabs active="git" onChange={vi.fn()} /></TooltipProvider>);
     const tabs = screen.getAllByRole('tab');
-    expect(tabs.map((tab) => tab.getAttribute('aria-label'))).toEqual(['Arquivos', 'Git', 'Processos', 'Agentes']);
-    expect(tabs[1]).toHaveAttribute('aria-selected', 'true');
+    expect(tabs.map((tab) => tab.getAttribute('aria-label'))).toEqual(['Arquivos', 'Revisar alterações dos agentes', 'Git', 'Processos', 'Agentes']);
+    expect(tabs[2]).toHaveAttribute('aria-selected', 'true');
     expect(tabs[0]).toHaveAttribute('tabindex', '-1');
   });
 

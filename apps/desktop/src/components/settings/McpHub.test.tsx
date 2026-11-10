@@ -98,6 +98,35 @@ describe('MCP Hub', () => {
     expect(JSON.stringify(saved)).not.toContain('ghp_exemplo123');
   });
 
+  it('catálogo diferencia conta, app local e serviços sem login, com defaults seguros', async () => {
+    setup();
+    const catalog = within(await screen.findByRole('list', { name: 'Catálogo de MCPs' }));
+    expect(catalog.getAllByText('PAT obrigatório')).toHaveLength(2);
+    expect(catalog.getByText('App local')).toBeInTheDocument();
+    expect(catalog.getByText('Sem conta')).toBeInTheDocument();
+    expect(catalog.getByText('Chave opcional')).toBeInTheDocument();
+
+    fireEvent.click(catalog.getByRole('button', { name: 'Adicionar supabase do catálogo' }));
+    let form = await screen.findByRole('form', { name: 'Servidor MCP' });
+    expect(within(form).getByLabelText('URL')).toHaveValue('https://mcp.supabase.com/mcp?read_only=true');
+    expect(within(form).getByLabelText(/Valor de Authorization/)).toHaveAttribute('placeholder', 'Bearer sbp_…');
+    fireEvent.click(within(form).getByRole('button', { name: 'Cancelar' }));
+
+    fireEvent.click(catalog.getByRole('button', { name: 'Adicionar playwright do catálogo' }));
+    form = await screen.findByRole('form', { name: 'Servidor MCP' });
+    expect(within(form).getByLabelText('Argumentos')).toHaveValue('-y\n@playwright/mcp@latest');
+    fireEvent.click(within(form).getByRole('button', { name: 'Cancelar' }));
+
+    fireEvent.click(catalog.getByRole('button', { name: 'Adicionar context7 do catálogo' }));
+    form = await screen.findByRole('form', { name: 'Servidor MCP' });
+    expect(within(form).getByLabelText(/Valor de CONTEXT7_API_KEY/)).toHaveAttribute('placeholder', 'ctx7… (opcional)');
+    fireEvent.click(within(form).getByRole('button', { name: 'Adicionar servidor' }));
+    await waitFor(() => expect(mocks.save).toHaveBeenCalled());
+    const [saved, secrets] = mocks.save.mock.calls.at(-1) as [McpServer, Record<string, string>];
+    expect(saved.secretKeys).toEqual([]);
+    expect(secrets).toEqual({});
+  });
+
   it('cadastro manual stdio: argumentos por linha, variáveis não secretas e validação imediata', async () => {
     setup();
     fireEvent.click(await screen.findByRole('button', { name: /Adicionar servidor/ }));

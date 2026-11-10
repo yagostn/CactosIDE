@@ -610,9 +610,67 @@ impl StdioTransport {
         timeout: Duration,
     ) -> Result<Self, String> {
         let command = server.command.as_deref().unwrap_or_default();
-        let mut process = Command::new(command);
+        let executable = resolve_executable_path(command).unwrap_or_else(|| PathBuf::from(command));
+        let mut process = Command::new(executable);
+        let mut search_path = std::env::var_os("PATH")
+            .map(|value| std::env::split_paths(&value).collect::<Vec<_>>())
+            .unwrap_or_default();
+        #[cfg(not(windows))]
+        {
+            for directory in [
+                "/opt/homebrew/bin",
+                "/opt/homebrew/sbin",
+                "/opt/local/bin",
+                "/usr/local/bin",
+                "/usr/bin",
+                "/bin",
+            ] {
+                let path = PathBuf::from(directory);
+                if path.is_dir() && !search_path.contains(&path) {
+                    search_path.push(path);
+                }
+            }
+            if let Some(home) = std::env::var_os("HOME") {
+                let home = PathBuf::from(home);
+                for directory in [
+                    ".local/bin",
+                    ".npm-global/bin",
+                    ".volta/bin",
+                    ".bun/bin",
+                    "Library/pnpm",
+                ] {
+                    let path = home.join(directory);
+                    if path.is_dir() && !search_path.contains(&path) {
+                        search_path.push(path);
+                    }
+                }
+            }
+        }
+        // Servidores MCP são extensões de terceiros. Não herdam o ambiente completo da IDE,
+        // que pode conter tokens de CI, credenciais de proxy e sockets de autenticação.
+        process.env_clear();
+        for key in [
+            "HOME",
+            "USERPROFILE",
+            "TMPDIR",
+            "TEMP",
+            "TMP",
+            "SYSTEMROOT",
+            "COMSPEC",
+            "PATHEXT",
+            "LANG",
+            "LC_ALL",
+        ] {
+            if let Some(value) = std::env::var_os(key) {
+                process.env(key, value);
+            }
+        }
         process
             .args(&server.args)
+            .env(
+                "PATH",
+                std::env::join_paths(search_path).unwrap_or_default(),
+            )
             .envs(&server.env)
             .envs(secrets)
             .stdin(Stdio::piped())

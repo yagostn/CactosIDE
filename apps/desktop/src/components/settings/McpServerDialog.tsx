@@ -8,7 +8,7 @@ import { Button } from '../ui/Button';
 import { Badge, Switch } from '../ui/Controls';
 import { Input, Select, Textarea } from '../ui/Inputs';
 
-type Row = { key: string; value: string; secret: boolean; stored: boolean };
+type Row = { key: string; value: string; secret: boolean; stored: boolean; required: boolean; hint?: string };
 
 type Props = {
   open: boolean;
@@ -30,10 +30,10 @@ export function McpServerDialog({ open, initial, catalog, sshConnections, projec
 
 function initialRows(initial: McpServer | null, catalog: CatalogEntry | null): Row[] {
   if (initial) {
-    const plain = Object.entries(initial.transport === 'http' ? initial.headers : initial.env).map(([key, value]) => ({ key, value, secret: false, stored: false }));
-    return [...plain, ...initial.secretKeys.map((key) => ({ key, value: '', secret: true, stored: true }))];
+    const plain = Object.entries(initial.transport === 'http' ? initial.headers : initial.env).map(([key, value]) => ({ key, value, secret: false, stored: false, required: true }));
+    return [...plain, ...initial.secretKeys.map((key) => ({ key, value: '', secret: true, stored: true, required: true }))];
   }
-  return (catalog?.requires ?? []).map((item) => ({ key: item.key, value: '', secret: true, stored: false }));
+  return (catalog?.requires ?? []).map((item) => ({ key: item.key, value: '', secret: true, stored: false, required: !item.optional, hint: item.hint }));
 }
 
 function Form({ initial, catalog, sshConnections, projectPath, onCancel, onSave }: Omit<Props, 'open'>) {
@@ -69,9 +69,9 @@ function Form({ initial, catalog, sshConnections, projectPath, onCancel, onSave 
     for (const row of filled) {
       const key = row.key.trim();
       if (row.secret) {
-        secretKeys.push(key);
-        if (row.value) secrets[key] = row.value;
-        else if (!row.stored) { setError(`Informe o valor de ${key} ou desmarque “Secreto”.`); return; }
+        if (row.value) { secretKeys.push(key); secrets[key] = row.value; }
+        else if (row.stored) secretKeys.push(key);
+        else if (row.required) { setError(`Informe o valor de ${key} ou desmarque “Secreto”.`); return; }
       } else plain[key] = row.value;
     }
     const server: McpServer = {
@@ -114,12 +114,12 @@ function Form({ initial, catalog, sshConnections, projectPath, onCancel, onSave 
         {rows.map((row, index) => (
           <div key={index} className="mcp-row">
             <Input aria-label={`${keyLabel} ${index + 1}`} value={row.key} onChange={(event) => setRow(index, { key: event.target.value })} placeholder={transport === 'http' ? 'Authorization' : 'API_KEY'} spellCheck={false} />
-            <Input aria-label={`Valor de ${row.key || keyLabel.toLowerCase()} ${index + 1}`} type={row.secret ? 'password' : 'text'} value={row.value} onChange={(event) => setRow(index, { value: event.target.value })} placeholder={row.stored ? '•••• guardado no cofre (vazio = manter)' : 'valor'} autoComplete="off" spellCheck={false} />
+            <Input aria-label={`Valor de ${row.key || keyLabel.toLowerCase()} ${index + 1}`} type={row.secret ? 'password' : 'text'} value={row.value} onChange={(event) => setRow(index, { value: event.target.value })} placeholder={row.stored ? '•••• guardado no cofre (vazio = manter)' : row.hint ?? 'valor'} title={row.hint} autoComplete="off" spellCheck={false} />
             <label className="mcp-secret" title="Secreto: o valor é guardado no cofre do sistema e nunca volta para a tela"><input type="checkbox" checked={row.secret} onChange={(event) => setRow(index, { secret: event.target.checked, stored: event.target.checked ? row.stored : false })} /><Lock size={12} aria-hidden /> Secreto</label>
             <button type="button" className="ag-expand" aria-label={`Remover ${row.key || 'linha'} ${index + 1}`} onClick={() => setRows((current) => current.filter((_, i) => i !== index))}><Trash2 size={13} aria-hidden /></button>
           </div>
         ))}
-        <Button type="button" onClick={() => setRows((current) => [...current, { key: '', value: '', secret: true, stored: false }])}><Plus size={12} aria-hidden /> Adicionar {transport === 'http' ? 'cabeçalho' : 'variável'}</Button>
+        <Button type="button" onClick={() => setRows((current) => [...current, { key: '', value: '', secret: true, stored: false, required: true }])}><Plus size={12} aria-hidden /> Adicionar {transport === 'http' ? 'cabeçalho' : 'variável'}</Button>
       </fieldset>
 
       <div className="mcp-grid">

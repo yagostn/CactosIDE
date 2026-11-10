@@ -182,23 +182,19 @@ describe('FirstRunFlow (6 etapas depois do login)', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('sem permissão');
   });
 
-  it('conexões: GitHub real (sem sessão explica o login), gh só lê a conta após o clique e integrações são opcionais', async () => {
+  it('conexões: GitHub CLI só lê a conta após o clique e o Task Hub não oferece conectores externos', async () => {
     mocks.readGitSetup.mockResolvedValue({ gitInstalled: true, gitVersion: 'git version 2.50.0', userName: null, userEmail: null, ghInstalled: true, ghAuthenticated: true });
     mocks.readGithubLogin.mockResolvedValue('qa-user');
     startAt(4);
     render(<FirstRunFlow onFinished={vi.fn()} />);
     expect(screen.getByRole('heading', { name: 'Conecte suas ferramentas' })).toBeInTheDocument();
     expect(await screen.findByText('git version 2.50.0')).toBeInTheDocument();
-    expect(screen.getByText(/Entre na conta Cactos para autorizar o GitHub/)).toBeInTheDocument();
     expect(mocks.readGithubLogin).not.toHaveBeenCalled();
     fireEvent.click(await screen.findByRole('button', { name: /Usar a sessão do GitHub CLI/ }));
     expect(await screen.findByText('qa-user')).toBeInTheDocument();
     expect(stored().onboarding.choices.githubIntent).toBe('existing');
-    const list = screen.getByRole('list', { name: 'Integrações do Task Hub' });
-    expect(within(list).getAllByText('Requer login')).toHaveLength(4);
-    expect(within(list).queryByRole('button', { name: /^Conectar$/ })).not.toBeInTheDocument(); // sem botões fictícios
-    fireEvent.click(within(within(list).getByText('Trello').closest('li')!).getByRole('radio', { name: 'Configurar depois' }));
-    expect(stored().onboarding.choices.integrations).toMatchObject({ trello: 'wanted' });
+    expect(screen.queryByText(/Trello|Notion|Linear|Jira Cloud/)).not.toBeInTheDocument();
+    expect(stored().onboarding.choices.integrations).toEqual({});
     expect(screen.getByRole('button', { name: 'Pular por enquanto' })).toBeInTheDocument();
   });
 
@@ -225,13 +221,14 @@ describe('FirstRunFlow (6 etapas depois do login)', () => {
 
   it('resumo: seções reais, editar volta à etapa e concluir é idempotente', async () => {
     const onFinished = vi.fn();
-    startAt(5, { consentAcceptedAt: '2026-10-26T10:00:00.000Z', integrations: { trello: 'wanted' } });
+    startAt(5, { consentAcceptedAt: '2026-10-26T10:00:00.000Z' });
     render(<FirstRunFlow onFinished={onFinished} />);
     expect(screen.getByRole('heading', { name: 'Seu ambiente está pronto.' })).toBeInTheDocument();
     for (const section of ['Aparência', 'Terminal', 'Agentes', 'Conexões']) expect(screen.getByRole('region', { name: section })).toBeInTheDocument();
     expect(await screen.findByText('Shell detectado: zsh')).toBeInTheDocument();
     expect(screen.getAllByText('Claude Code, Gemini CLI').length).toBeGreaterThan(0);
-    expect(screen.getByText('Trello')).toBeInTheDocument();
+    expect(screen.getByText('Gerenciador local da IDE')).toBeInTheDocument();
+    expect(screen.queryByText(/Trello|Notion|Linear|Jira Cloud/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Verificando…$/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Editar Agentes' }));
     expect(await screen.findByRole('heading', { name: 'Conecte seus agentes de IA' })).toBeInTheDocument();

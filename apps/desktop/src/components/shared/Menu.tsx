@@ -126,6 +126,7 @@ export function MenuItem({
   title,
   role = 'menuitem',
   checked,
+  destructive = false,
 }: {
   icon?: ReactNode;
   children: ReactNode;
@@ -135,6 +136,7 @@ export function MenuItem({
   title?: string;
   role?: 'menuitem' | 'menuitemcheckbox' | 'menuitemradio';
   checked?: boolean;
+  destructive?: boolean;
 }) {
   return (
     <button
@@ -143,7 +145,7 @@ export function MenuItem({
       aria-checked={role === 'menuitem' ? undefined : Boolean(checked)}
       disabled={disabled}
       title={title}
-      className="cx-menu-item"
+      className={`cx-menu-item${destructive ? ' cx-menu-item--danger' : ''}`}
       onClick={onSelect}
     >
       {icon && <span className="cx-menu-item-icon">{icon}</span>}

@@ -16,7 +16,7 @@ export const themeModeOf = (preferences: Pick<Preferences, 'followSystem' | 'the
 
 export function applyThemeMode(mode: ThemeMode, update: Update): void {
   update('followSystem', mode === 'system');
-  if (mode !== 'system') update('theme', (mode === 'light' ? 'Daylight' : 'Obsidian') satisfies ThemeName);
+  if (mode !== 'system') update('theme', (mode === 'light' ? 'Daylight' : 'Dark') satisfies ThemeName);
 }
 
 /** Fontes que o editor e o terminal realmente aplicam (as demais caem no fallback Geist Mono). */

@@ -70,6 +70,8 @@ body.cx-resizing iframe { pointer-events: none; }
 .cx-menu-item { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 28px; padding: 4px 8px; font-size: 12px; color: var(--text-primary); text-align: left; background: transparent; border: 0; border-radius: var(--radius-sm); cursor: pointer; }
 .cx-menu-item:hover:not(:disabled), .cx-menu-item:focus-visible { background: var(--surface-selected); outline: none; }
 .cx-menu-item:disabled { color: var(--text-faint); cursor: not-allowed; }
+.cx-menu-item--danger, .cx-menu-item--danger .cx-menu-item-icon { color: var(--danger); }
+.cx-menu-item--danger:hover:not(:disabled), .cx-menu-item--danger:focus-visible { background: color-mix(in srgb, var(--danger) 14%, transparent); }
 .cx-menu-item-icon { display: inline-grid; color: var(--text-muted); }
 .cx-menu-item-label { flex: 1 1 auto; min-width: 0; }
 .cx-menu-item-trailing { display: inline-flex; align-items: center; gap: 4px; color: var(--text-faint); font-size: 12px; }

@@ -4,6 +4,7 @@ import { isTerminalThemeId, type TerminalThemeId } from '../../lib/terminal-them
 import { PREFERENCES_STORAGE_KEY, readStoredPreferences } from '../../lib/preferences-storage';
 
 export type ThemeName =
+  | 'Dark'
   | 'Obsidian'
   | 'Midnight'
   | 'Aurora'
@@ -51,7 +52,7 @@ export type Preferences = {
 
 export const STORAGE_KEY = PREFERENCES_STORAGE_KEY;
 export const DEFAULTS: Preferences = {
-  theme: 'Obsidian',
+  theme: 'Dark',
   accent: 'Emerald',
   density: 'compact',
   followSystem: false,
@@ -88,6 +89,14 @@ export const THEMES: Array<{
   card: string;
   foreground: string;
 }> = [
+  {
+    name: 'Dark',
+    background: '#000000',
+    sidebar: '#030303',
+    surface: '#070707',
+    card: '#0b0b0b',
+    foreground: '#f5f5f5',
+  },
   {
     name: 'Obsidian',
     background: 'oklch(13% .004 265)',
@@ -174,6 +183,7 @@ export function loadPreferences(): Preferences {
     const saved = readStoredPreferences();
     if (!saved) return DEFAULTS;
     const parsed = JSON.parse(saved) as Partial<Preferences>;
+    const storedTheme = (parsed as { theme?: string }).theme === 'Preto Total' ? 'Dark' : parsed.theme;
     // Mantém arquivos de preferências antigos compatíveis, mas fixa a identidade Cactos em verde.
     const lineHeight = typeof parsed.editorLineHeight === 'number' && Number.isFinite(parsed.editorLineHeight)
       ? Math.min(2, Math.max(1, parsed.editorLineHeight))
@@ -181,6 +191,7 @@ export function loadPreferences(): Preferences {
     return {
       ...DEFAULTS,
       ...parsed,
+      theme: storedTheme ?? DEFAULTS.theme,
       accent: 'Emerald',
       editorTheme: normalizeEditorTheme(parsed.editorTheme),
       editorLineHeight: lineHeight,
@@ -196,19 +207,20 @@ export function applySavedAppearance(): void {
   const root = document.documentElement;
   const theme = preferences.followSystem
     ? window.matchMedia('(prefers-color-scheme: light)').matches
-      ? THEMES[6]
-      : THEMES[0]
-    : (THEMES.find((item) => item.name === preferences.theme) ?? THEMES[0]);
+      ? THEMES.find((item) => item.name === 'Daylight')!
+      : THEMES.find((item) => item.name === 'Dark')!
+    : (THEMES.find((item) => item.name === preferences.theme) ?? THEMES.find((item) => item.name === 'Dark')!);
   root.style.setProperty('--background', theme.background);
   root.style.setProperty('--sidebar', theme.sidebar);
   root.style.setProperty('--surface', theme.surface);
   root.style.setProperty('--card', theme.card);
   root.style.setProperty('--foreground', theme.foreground);
-  const light = preferences.theme === 'Daylight' || preferences.theme === 'Paper';
+  const light = theme.name === 'Daylight' || theme.name === 'Paper';
+  const pureBlack = theme.name === 'Dark';
   root.style.setProperty('--muted-foreground', light ? TEXT_TONES.light.muted : TEXT_TONES.dark.muted);
   root.style.setProperty('--faint', light ? TEXT_TONES.light.faint : TEXT_TONES.dark.faint);
-  root.style.setProperty('--hover', light ? 'oklch(90% .006 265)' : 'oklch(27% .009 255)');
-  root.style.setProperty('--border', light ? 'oklch(86% .006 265)' : 'oklch(30% .01 260)');
+  root.style.setProperty('--hover', light ? 'oklch(90% .006 265)' : pureBlack ? '#141414' : 'oklch(27% .009 255)');
+  root.style.setProperty('--border', light ? 'oklch(86% .006 265)' : pureBlack ? '#242424' : 'oklch(30% .01 260)');
   const accent = ACCENTS.find((item) => item.name === 'Emerald')!.color;
   root.style.setProperty('--primary', accent);
   root.style.setProperty('--primary-foreground', '#fff');

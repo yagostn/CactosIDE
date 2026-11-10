@@ -1,12 +1,6 @@
 import { GitHubSetupStep } from './GitHubSetupStep';
-import { IntegrationsStep } from './IntegrationsStep';
 
-/** "Conexões": GitHub (conta autorizada + Git local) e integrações opcionais. Tudo pode ser configurado depois. */
+/** Configuração do GitHub usado pelo fluxo de código e repositórios. */
 export function ConnectionsStep() {
-  return (
-    <div className="fr-stack-col">
-      <GitHubSetupStep />
-      <IntegrationsStep />
-    </div>
-  );
+  return <GitHubSetupStep />;
 }

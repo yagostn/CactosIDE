@@ -9,7 +9,7 @@ const UPDATER_PREFERENCES_KEY = 'cactos-ide.updater.v1';
 const DEFAULT_CHECK_TIMEOUT = 15_000;
 const RETRY_DELAYS = [1_000, 3_000];
 export type UpdaterStatus = { configured: boolean; reason: string };
-export type UpdateChannel = 'production' | 'beta';
+export type UpdateChannel = 'production' | 'beta' | 'alpha';
 export type UpdatePreferences = {
   autoCheck: boolean;
   autoDownload: boolean;
@@ -115,7 +115,9 @@ export function updateUpdatePreferences(patch: Partial<UpdatePreferences>): Upda
 }
 
 export function getUpdateChannel(version: string | null | undefined): UpdateChannel {
-  return version && version.includes('-') ? 'beta' : 'production';
+  if (version?.includes('-alpha.')) return 'alpha';
+  if (version?.includes('-beta.')) return 'beta';
+  return 'production';
 }
 
 /** Compara versões semver e impede downgrade acidental. */
@@ -273,7 +275,8 @@ async function runUpdateCheck(
   }
   if (
     (channel === 'production' && update.version.includes('-')) ||
-    (channel === 'beta' && !/^(?:\d+\.){2}\d+-(?:alpha|beta)\.\d+$/.test(update.version))
+    (channel === 'beta' && !/^(?:\d+\.){2}\d+-beta\.\d+$/.test(update.version)) ||
+    (channel === 'alpha' && !/^(?:\d+\.){2}\d+-alpha\.\d+$/.test(update.version))
   ) {
     await update.close().catch(() => undefined);
     pendingUpdate = null;

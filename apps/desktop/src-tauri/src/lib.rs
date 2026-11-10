@@ -7755,6 +7755,125 @@ pub struct AttachmentInfo {
     pub exists: bool,
 }
 
+#[derive(Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportedTaskAttachment {
+    pub id: String,
+    pub name: String,
+    pub path: String,
+    pub size: u64,
+    pub mime: String,
+    pub is_image: bool,
+}
+
+fn task_attachment_segment(value: &str, label: &str) -> Result<(), AppError> {
+    if value.is_empty()
+        || value.len() > 128
+        || !value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+    {
+        return Err(AppError::Permission(format!(
+            "{label} inválido para armazenar o anexo."
+        )));
+    }
+    Ok(())
+}
+
+fn task_attachment_root(
+    app: &AppHandle,
+    project_id: &str,
+    task_id: &str,
+) -> Result<PathBuf, AppError> {
+    task_attachment_segment(project_id, "Projeto")?;
+    task_attachment_segment(task_id, "Tarefa")?;
+    Ok(app
+        .path()
+        .app_data_dir()
+        .map_err(|error| AppError::Terminal(format!("diretório de dados indisponível: {error}")))?
+        .join("taskhub")
+        .join("attachments")
+        .join(project_id)
+        .join(task_id))
+}
+
+/// Copia um arquivo escolhido para o armazenamento privado do Task Hub.
+#[tauri::command]
+async fn import_task_attachment(
+    app: AppHandle,
+    project_id: String,
+    task_id: String,
+    source_path: String,
+) -> Result<ImportedTaskAttachment, AppError> {
+    if source_path.contains('\0') {
+        return Err(AppError::Permission("Caminho de anexo inválido.".into()));
+    }
+    let source = PathBuf::from(&source_path);
+    if !source.is_absolute() {
+        return Err(AppError::Permission(
+            "O arquivo selecionado precisa ter um caminho absoluto.".into(),
+        ));
+    }
+    let metadata = fs::metadata(&source)?;
+    if !metadata.is_file() {
+        return Err(AppError::Permission(
+            "Selecione um arquivo válido para anexar.".into(),
+        ));
+    }
+    let name = source
+        .file_name()
+        .and_then(|value| value.to_str())
+        .filter(|value| !value.trim().is_empty())
+        .ok_or_else(|| {
+            AppError::Permission("O arquivo selecionado não tem um nome válido.".into())
+        })?
+        .to_string();
+    let attachment_id = Uuid::new_v4().to_string();
+    let attachment_dir = task_attachment_root(&app, &project_id, &task_id)?.join(&attachment_id);
+    fs::create_dir_all(&attachment_dir)?;
+    let destination = attachment_dir.join(&name);
+    fs::copy(&source, &destination)?;
+    let path = destination.to_string_lossy().into_owned();
+    let info = attachment_info_for(&path)?;
+    Ok(ImportedTaskAttachment {
+        id: attachment_id,
+        name,
+        path,
+        size: info.size,
+        mime: info.mime,
+        is_image: info.is_image,
+    })
+}
+
+/// Remove apenas arquivos contidos na pasta privada da tarefa informada.
+#[tauri::command]
+async fn delete_task_attachment(
+    app: AppHandle,
+    project_id: String,
+    task_id: String,
+    path: String,
+) -> Result<(), AppError> {
+    let root = task_attachment_root(&app, &project_id, &task_id)?;
+    let target = PathBuf::from(&path);
+    let canonical_root = fs::canonicalize(&root).map_err(|_| {
+        AppError::Permission("A pasta de anexos desta tarefa não existe mais.".into())
+    })?;
+    let canonical_target = fs::canonicalize(&target)
+        .map_err(|_| AppError::Permission("O anexo não existe mais.".into()))?;
+    if !canonical_target.starts_with(&canonical_root) || !canonical_target.is_file() {
+        return Err(AppError::Permission(
+            "Só é possível remover anexos armazenados nesta tarefa.".into(),
+        ));
+    }
+    fs::remove_file(&canonical_target)?;
+    if let Some(parent) = canonical_target.parent() {
+        if parent.parent() == Some(canonical_root.as_path()) {
+            let _ = fs::remove_dir(parent);
+        }
+    }
+    Ok(())
+}
+
 fn mime_from_extension(path: &Path) -> &'static str {
     match path
         .extension()
@@ -14924,6 +15043,7 @@ pub fn run() {
             tenancy::tenancy_active,
             tenancy::tenancy_set_active,
             tenancy::tenancy_create_local,
+            tenancy::tenancy_delete_local,
             tenancy::tenancy_sync,
             tenancy::tenancy_forget,
             tenancy::tenancy_orphans,
@@ -15026,6 +15146,8 @@ pub fn run() {
             attachment_info,
             attachment_preview,
             reveal_attachment,
+            import_task_attachment,
+            delete_task_attachment,
             write_text_export,
             delete_workspace,
             duplicate_workspace,

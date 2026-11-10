@@ -1,6 +1,6 @@
 import {
   Bell, Bot, Cloud, Code2, GitBranch, Info, Keyboard, MessageSquare, Palette,
-  Mic, Plug, RefreshCw, Settings2, ShieldCheck, SquareTerminal, Users, FolderGit2, ListTodo,
+  Mic, Plug, RefreshCw, Settings2, ShieldCheck, SquareTerminal, Users, FolderGit2,
   type LucideIcon,
 } from 'lucide-react';
 import { CanvasIcon } from '../shared/CanvasIcon';
@@ -8,7 +8,7 @@ import { CanvasIcon } from '../shared/CanvasIcon';
 export type SettingsScope = 'global' | 'host' | 'project';
 export type SettingsCategoryId =
   | 'general' | 'appearance' | 'editor' | 'terminal' | 'shortcuts' | 'projects' | 'agents' | 'accounts' | 'mcp' | 'media'
-  | 'canvas' | 'chat' | 'remote' | 'git' | 'integrations' | 'notifications' | 'privacy' | 'updates' | 'about';
+  | 'canvas' | 'chat' | 'remote' | 'git' | 'notifications' | 'privacy' | 'updates' | 'about';
 
 export type SettingsCategory = {
   id: SettingsCategoryId;
@@ -35,7 +35,6 @@ export const SETTINGS_CATEGORIES: SettingsCategory[] = [
   { id: 'chat', label: 'Chat', title: 'Chat', description: 'Como conversas com agentes são abertas e mantidas.', group: 'Capacidades de IA', icon: MessageSquare, scope: 'project' },
   { id: 'remote', label: 'Remote SSH e hosts', title: 'Remote SSH e hosts', description: 'Conexões SSH usadas por projetos, terminais e clonagem.', group: 'Fluxos de trabalho', icon: Cloud, scope: 'global' },
   { id: 'git', label: 'Git e GitHub', title: 'Git e GitHub', description: 'Autenticação do GitHub CLI e avatares de repositórios.', group: 'Fluxos de trabalho', icon: GitBranch, scope: 'host' },
-  { id: 'integrations', label: 'Task Hub e integrações', title: 'Task Hub e integrações', description: 'Provedores de tarefas conectados ao Task Hub.', group: 'Fluxos de trabalho', icon: ListTodo, scope: 'global' },
   { id: 'notifications', label: 'Notificações', title: 'Notificações', description: 'Avisos do aplicativo.', group: 'Sistema', icon: Bell, scope: 'global' },
   { id: 'privacy', label: 'Privacidade e segurança', title: 'Privacidade e segurança', description: 'Telemetria, dados locais e requisições externas opcionais.', group: 'Sistema', icon: ShieldCheck, scope: 'global' },
   { id: 'updates', label: 'Atualizações', title: 'Atualizações', description: 'Canal, verificação e instalação de novas versões.', group: 'Sistema', icon: RefreshCw, scope: 'global' },
@@ -56,7 +55,7 @@ export const SETTINGS_ENTRIES: SettingsEntry[] = [
   { id: 'media-mic', category: 'media', title: 'Microfone e dispositivo de entrada', keywords: 'voz microfone áudio gravar dispositivo entrada permissão push-to-talk' },
   { id: 'media-stt', category: 'media', title: 'Transcrição de voz', keywords: 'transcrição voz whisper idioma ditado falar texto' },
   { id: 'media-attach', category: 'media', title: 'Anexos de imagem e capturas de tela', keywords: 'imagem anexo foto colar arrastar screenshot captura tela região png jpeg formatos tamanho' },
-  { id: 'theme', category: 'appearance', title: 'Tema', keywords: 'cores escuro claro obsidian daylight' },
+  { id: 'theme', category: 'appearance', title: 'Tema', keywords: 'cores dark escuro claro preto total obsidian daylight' },
   { id: 'language', category: 'appearance', title: 'Idioma', keywords: 'idioma língua português inglês' },
   { id: 'density', category: 'appearance', title: 'Densidade', keywords: 'compacta confortável espaçamento' },
   { id: 'motion', category: 'appearance', title: 'Animações', keywords: 'movimento reduzir motion' },
@@ -86,7 +85,6 @@ export const SETTINGS_ENTRIES: SettingsEntry[] = [
   { id: 'ssh', category: 'remote', title: 'Conexões SSH', keywords: 'ssh host vps remoto chave' },
   { id: 'github-auth', category: 'git', title: 'GitHub CLI', keywords: 'gh autenticação github login' },
   { id: 'github-avatars', category: 'git', title: 'Avatares de repositórios GitHub', keywords: 'avatar owner organização foto privacidade' },
-  { id: 'task-hub', category: 'integrations', title: 'Provedores do Task Hub', keywords: 'trello jira linear notion github issues' },
   { id: 'notifications-info', category: 'notifications', title: 'Notificações do aplicativo', keywords: 'avisos alertas' },
   { id: 'telemetry', category: 'privacy', title: 'Telemetria mínima e opcional', keywords: 'dados uso privacidade' },
   { id: 'vscode-import', category: 'privacy', title: 'Importar configurações do VS Code', keywords: 'vscode importar settings' },

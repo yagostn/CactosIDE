@@ -34,6 +34,10 @@ export async function createLocalWorkspace(name: string): Promise<Tenant> {
   if (!isTauriRuntime) throw new Error('Espaços locais só estão disponíveis no app desktop.');
   return invoke<Tenant>('tenancy_create_local', { name });
 }
+export async function deleteLocalWorkspace(tenantId: string): Promise<void> {
+  if (!isTauriRuntime) throw new Error('Espaços locais só podem ser excluídos no app desktop.');
+  await invoke('tenancy_delete_local', { tenantId });
+}
 export async function syncTenants(workspaces: RemoteWorkspace[]): Promise<Tenant[]> {
   return isTauriRuntime ? invoke<Tenant[]>('tenancy_sync', { workspaces }) : [PERSONAL_TENANT];
 }

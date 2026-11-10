@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useRef, useState, type FormEvent } from 'react';
-import { Building2, Check, ChevronDown, Plus, User } from 'lucide-react';
+import { Building2, Check, ChevronDown, Plus, Trash2, User } from 'lucide-react';
 import { CactosAuthContext } from '../AuthGate';
 import { Menu, MenuItem, MenuLabel, MenuSeparator } from '../shared/Menu';
 import { Modal } from '../shared/Modal';
@@ -7,6 +7,7 @@ import { Button } from '../ui/Button';
 import {
   activeTenant,
   createLocalWorkspace,
+  deleteLocalWorkspace,
   fetchRemoteWorkspaces,
   listTenants,
   PERSONAL_TENANT,
@@ -17,6 +18,7 @@ import {
   type Tenant,
 } from '../../lib/tenancy';
 import { useTenancyStore } from '../../stores/tenancy-store';
+import { askConfirm } from '../shared/dialogs';
 
 /**
  * Seletor de Workspace da sidebar (ou do header com a sidebar recolhida).
@@ -106,6 +108,30 @@ export function WorkspaceSwitcher({ variant = 'sidebar' }: { variant?: 'sidebar'
     }
   };
 
+  const removeLocal = async () => {
+    const tenant = active;
+    if (!tenant || tenant.id === PERSONAL_TENANT.id || tenant.kind !== 'personal' || busy) return;
+    const confirmed = await askConfirm({
+      title: `Excluir espaço “${tenant.name}”?`,
+      description: 'Os projetos, configurações e histórico deste espaço serão removidos da IDE. As pastas e os arquivos no seu computador não serão apagados.',
+      confirmLabel: 'Excluir espaço',
+      destructive: true,
+    });
+    if (!confirmed) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await deleteLocalWorkspace(tenant.id);
+      const [current, all] = await Promise.all([activeTenant(), listTenants()]);
+      set(current, all);
+      bump();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const shown = active ?? tenants[0];
   const teamSpaces = tenants.filter((tenant) => tenant.kind === 'organization');
   const renderItem = (tenant: Tenant, close: () => void) => (
@@ -161,6 +187,16 @@ export function WorkspaceSwitcher({ variant = 'sidebar' }: { variant?: 'sidebar'
             >
               {home ? 'Criar espaço de trabalho' : 'Criar espaço local'}
             </MenuItem>
+            {shown && shown.id !== PERSONAL_TENANT.id && shown.kind === 'personal' && (
+              <MenuItem
+                icon={<Trash2 size={14} />}
+                destructive
+                title={`Excluir o espaço local ${shown.name}`}
+                onSelect={() => { close(); void removeLocal(); }}
+              >
+                Excluir espaço
+              </MenuItem>
+            )}
             {error && <small className="cx-menu-note">{error}</small>}
           </>
         )}
