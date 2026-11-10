@@ -85,7 +85,7 @@ export function inspectGithubRelease(release, channel, repository) {
   )
     return null;
   for (const target of requiredTargets) {
-    const extension = target.startsWith('windows') ? 'exe' : 'tar.gz';
+    const extension = target.startsWith('windows') ? 'exe' : target.startsWith('linux') ? 'AppImage' : 'tar.gz';
     const asset = assets.get(`Cactos-IDE_${parsed.version}_${target}_updater.${extension}`);
     if (
       !/^sha256:[a-f0-9]{64}$/i.test(asset?.digest ?? '') ||
@@ -133,7 +133,7 @@ export function verifyGithubUpdaterManifest(value, selected, repository) {
   const platforms = result.manifest.platforms;
   if (Object.keys(platforms).length !== requiredTargets.length) return null;
   for (const target of requiredTargets) {
-    const extension = target.startsWith('windows') ? 'exe' : 'tar.gz';
+    const extension = target.startsWith('windows') ? 'exe' : target.startsWith('linux') ? 'AppImage' : 'tar.gz';
     const name = `Cactos-IDE_${selected.version}_${target}_updater.${extension}`;
     const expected = `https://github.com/${repository}/releases/download/v${selected.version}/${encodeURIComponent(name)}`;
     if (platforms[target]?.url !== expected) return null;

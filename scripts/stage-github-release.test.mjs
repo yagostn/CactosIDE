@@ -24,7 +24,7 @@ function fixture({ omit = null, badSignature = false } = {}) {
     mkdirSync(join(base, 'release-metadata'), { recursive: true });
     mkdirSync(join(base, 'bundle'), { recursive: true });
     const installerFile = `${platform}.${kind}`;
-    const updaterFile = `${platform}${platform === 'windows' ? '-setup.exe' : '.tar.gz'}`;
+    const updaterFile = `${platform}${platform === 'windows' ? '-setup.exe' : platform === 'linux' ? '-updater.AppImage' : '.tar.gz'}`;
     writeFileSync(join(base, 'bundle', installerFile), `${platform}/${arch}/installer`);
     writeFileSync(join(base, 'bundle', updaterFile), `${platform}/${arch}/updater`);
     const metadata = (file) => ({
