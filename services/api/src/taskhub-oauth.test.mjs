@@ -16,7 +16,7 @@ test('Jira OAuth solicita apenas leitura de issues e refresh offline via app com
   );
   assert.equal(url.origin, 'https://auth.atlassian.com');
   assert.equal(url.searchParams.get('audience'), 'api.atlassian.com');
-  assert.equal(url.searchParams.get('scope'), 'read:jira-work offline_access');
+  assert.equal(url.searchParams.get('scope'), 'read:me read:jira-work offline_access');
   assert.equal(url.searchParams.get('state'), 'state-test');
   assert.equal(
     url.searchParams.get('redirect_uri'),
@@ -33,7 +33,10 @@ test('Jira só pede write:jira-work quando a pessoa inicia o fluxo de autorizaç
       { writeAccess: true },
     ),
   );
-  assert.equal(url.searchParams.get('scope'), 'read:jira-work write:jira-work offline_access');
+  assert.equal(
+    url.searchParams.get('scope'),
+    'read:me read:jira-work write:jira-work offline_access',
+  );
   assert.equal(url.searchParams.get('prompt'), 'consent');
 });
 

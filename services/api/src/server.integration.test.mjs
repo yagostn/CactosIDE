@@ -382,7 +382,7 @@ test('API mantém autenticação, heartbeat e saúde sem dados privados', async 
   const jiraAuthUrl = new URL(jiraAuth.body.authorizationUrl);
   assert.equal(jiraAuthUrl.origin, 'https://auth.atlassian.com');
   assert.equal(jiraAuthUrl.searchParams.get('audience'), 'api.atlassian.com');
-  assert.equal(jiraAuthUrl.searchParams.get('scope'), 'read:jira-work offline_access');
+  assert.equal(jiraAuthUrl.searchParams.get('scope'), 'read:me read:jira-work offline_access');
   assert.equal(
     jiraAuthUrl.searchParams.get('redirect_uri'),
     'http://127.0.0.1:19001/api/taskhub/oauth/callback/jira',
@@ -399,7 +399,7 @@ test('API mantém autenticação, heartbeat e saúde sem dados privados', async 
   const jiraWriteAuthUrl = new URL(jiraWriteAuth.body.authorizationUrl);
   assert.equal(
     jiraWriteAuthUrl.searchParams.get('scope'),
-    'read:jira-work write:jira-work offline_access',
+    'read:me read:jira-work write:jira-work offline_access',
   );
   const stateDatabase = await testDb(api);
   assert.ok(
@@ -1280,8 +1280,11 @@ test('OAuth do GitHub no Task Hub: PKCE, state, resultado real, recusa, cancelam
     readResponse(
       await fetch(`${api.baseUrl}/api/taskhub/oauth/flows/${id}`, { method, headers: h }),
     );
-  const callback = (query) =>
-    fetch(`${api.baseUrl}/api/taskhub/oauth/callback/github?${query}`, { redirect: 'manual' });
+  const callback = (query, callbackHeaders = headers) =>
+    fetch(`${api.baseUrl}/api/taskhub/oauth/callback/github?${query}`, {
+      redirect: 'manual',
+      headers: callbackHeaders,
+    });
 
   // 1) start exige sessão, devolve PKCE S256 + state + flowId e o fluxo nasce pendente
   assert.equal(
@@ -1302,6 +1305,14 @@ test('OAuth do GitHub no Task Hub: PKCE, state, resultado real, recusa, cancelam
   assert.match(authUrl.searchParams.get('code_challenge'), /^[A-Za-z0-9_-]{43}$/);
   assert.ok(authUrl.searchParams.get('state').length >= 32);
   assert.ok(!authUrl.search.includes('secret'));
+  assert.equal((await flow(first.body.flowId)).body.status, 'pending');
+
+  // O callback não aceita um navegador/sessão diferente do início do fluxo.
+  assert.ok(
+    (await callback(`code=good-code&state=${authUrl.searchParams.get('state')}`, {})).headers
+      .get('location')
+      .includes('taskhub_session_mismatch'),
+  );
   assert.equal((await flow(first.body.flowId)).body.status, 'pending');
 
   // 2) state inválido não conclui nada

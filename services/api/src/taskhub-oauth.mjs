@@ -26,8 +26,8 @@ export function buildJiraAuthorizationUrl(config, state, { writeAccess = false }
     audience: 'api.atlassian.com',
     client_id: config.clientId,
     scope: writeAccess
-      ? 'read:jira-work write:jira-work offline_access'
-      : 'read:jira-work offline_access',
+      ? 'read:me read:jira-work write:jira-work offline_access'
+      : 'read:me read:jira-work offline_access',
     redirect_uri: config.redirectUri,
     state,
     response_type: 'code',

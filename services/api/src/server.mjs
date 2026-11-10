@@ -495,9 +495,9 @@ function taskHubProviderConfig(provider) {
       redirectUri,
       authorizationEndpoint: 'https://auth.atlassian.com/authorize',
       tokenEndpoint: 'https://auth.atlassian.com/oauth/token',
-      scope: 'read:jira-work offline_access',
+      scope: 'read:me read:jira-work offline_access',
       writeAuthorizationAvailable,
-      writeScope: 'read:jira-work write:jira-work offline_access',
+      writeScope: 'read:me read:jira-work write:jira-work offline_access',
       pkce: false,
     };
   }
@@ -637,19 +637,22 @@ async function taskHubAccount(config, accessToken) {
     };
   }
   if (config.provider === 'jira') {
-    const resources = await fetchJson(
-      'https://api.atlassian.com/oauth/token/accessible-resources',
-      {
-        headers: { authorization: `Bearer ${accessToken}`, accept: 'application/json' },
-      },
-    );
+    const headers = { authorization: `Bearer ${accessToken}`, accept: 'application/json' };
+    const [profile, resources] = await Promise.all([
+      fetchJson('https://api.atlassian.com/me', { headers }),
+      fetchJson('https://api.atlassian.com/oauth/token/accessible-resources', { headers }),
+    ]);
+    if (!profile?.account_id) throw new Error('jira_account_identity_missing');
     const sites = Array.isArray(resources) ? resources : [];
     return {
-      id: 'atlassian-account',
-      label: sites.length
-        ? sites.map((site) => String(site.name ?? site.id)).join(', ')
-        : 'Conta Atlassian',
-      metadata: { siteCount: sites.length },
+      id: String(profile.account_id),
+      label: String(
+        profile.name ??
+          profile.nickname ??
+          (sites.length ? sites.map((site) => String(site.name ?? site.id)).join(', ') : profile.account_id),
+      ),
+      name: profile.name ? String(profile.name).slice(0, 120) : null,
+      metadata: { siteCount: sites.length, accountType: String(profile.account_type ?? '') },
     };
   }
   const profile = await fetchJson('https://api.notion.com/v1/users/me', {
@@ -3315,27 +3318,8 @@ async function handle(request, response) {
       const state = String(url.searchParams.get('state') ?? '');
       const code = String(url.searchParams.get('code') ?? '');
       const providerError = String(url.searchParams.get('error') ?? '');
-      if (state && providerError) {
-        // Usuário recusou (access_denied) ou o provedor falhou: encerra o fluxo pendente com o motivo real.
-        const denied = providerError === 'access_denied';
-        await db
-          .prepare(
-            'UPDATE taskhub_oauth_states SET consumed_at = ?, status = ?, error_code = ? WHERE state_hash = ? AND consumed_at IS NULL AND provider IN (?, ?)',
-          )
-          .run(
-            iso(),
-            denied ? 'cancelled' : 'failed',
-            denied ? 'access_denied' : 'provider_error',
-            hashToken(state),
-            provider,
-            `${provider}_write`,
-          );
-        return redirectOAuthError(
-          response,
-          denied ? 'taskhub_access_denied' : 'taskhub_oauth_failed',
-        );
-      }
-      if (!state || !code) return redirectOAuthError(response, 'taskhub_invalid_callback');
+      if (!state || (!code && !providerError))
+        return redirectOAuthError(response, 'taskhub_invalid_callback');
       const stateRow = await db
         .prepare(
           'SELECT * FROM taskhub_oauth_states WHERE state_hash = ? AND consumed_at IS NULL AND expires_at > ?',
@@ -3349,12 +3333,33 @@ async function handle(request, response) {
         stateRow.redirect_uri !== config.redirectUri
       )
         return redirectOAuthError(response, 'taskhub_invalid_state');
+      // O retorno precisa chegar com a mesma sessão Cactos que iniciou o vínculo.
+      // Isso impede login CSRF, em que outra pessoa autoriza a conta externa em um state do atacante.
+      const callbackSession = await getSession(request);
+      if (!callbackSession || callbackSession.user.id !== stateRow.user_id)
+        return redirectOAuthError(response, 'taskhub_session_mismatch');
       const consumed = await db
         .prepare(
           'UPDATE taskhub_oauth_states SET consumed_at = ? WHERE state_hash = ? AND consumed_at IS NULL',
         )
         .run(iso(), stateRow.state_hash);
       if (consumed.changes !== 1) return redirectOAuthError(response, 'taskhub_invalid_state');
+      if (providerError) {
+        const denied = providerError === 'access_denied';
+        await db
+          .prepare(
+            'UPDATE taskhub_oauth_states SET status = ?, error_code = ? WHERE state_hash = ?',
+          )
+          .run(
+            denied ? 'cancelled' : 'failed',
+            denied ? 'access_denied' : 'provider_error',
+            stateRow.state_hash,
+          );
+        return redirectOAuthError(
+          response,
+          denied ? 'taskhub_access_denied' : 'taskhub_oauth_failed',
+        );
+      }
       try {
         const token = await exchangeTaskHubCode(config, code, stateRow);
         const account = await taskHubAccount(config, token.access_token);
@@ -4005,7 +4010,7 @@ async function handle(request, response) {
       return send(response, 202, { accepted: true });
     }
 
-    if (request.method === 'GET' && /^\/api\/releases\/(beta|production)$/.test(path)) {
+    if (request.method === 'GET' && /^\/api\/releases\/(alpha|beta|production)$/.test(path)) {
       const channel = path.split('/').at(-1);
       const release = await publicReleaseSource?.(channel).catch(() => null);
       if (!release)
@@ -4016,7 +4021,7 @@ async function handle(request, response) {
       return send(response, 200, release.catalog);
     }
 
-    if (request.method === 'GET' && /^\/api\/updates\/(beta|production)$/.test(path)) {
+    if (request.method === 'GET' && /^\/api\/updates\/(alpha|beta|production)$/.test(path)) {
       const channel = path.split('/').at(-1);
       const release = await publicReleaseSource?.(channel).catch(() => null);
       if (!release)
@@ -4063,16 +4068,36 @@ async function handle(request, response) {
       if (!auth) return;
       const body = await readBody(request);
       const manifest = loadManifest();
-      const artifact = manifest?.artifacts.find(
+      let artifact = manifest?.artifacts.find(
         (item) =>
           item.platform === body.platform &&
           item.arch === body.arch &&
+          (!body.kind || item.kind?.toLowerCase() === String(body.kind).toLowerCase()) &&
           item.version === (body.version ?? manifest?.version),
       );
+      if (!artifact && publicReleaseSource) {
+        for (const channel of ['production', 'beta', 'alpha']) {
+          const release = await publicReleaseSource(channel).catch(() => null);
+          if (!release || (body.version && release.catalog.version !== body.version)) continue;
+          artifact = release.catalog.artifacts.find(
+            (item) =>
+              item.platform === body.platform &&
+              item.arch === body.arch &&
+              (!body.kind || item.kind?.toLowerCase() === String(body.kind).toLowerCase()),
+          );
+          if (artifact) break;
+        }
+      }
       if (!artifact)
         return send(response, 404, {
           error: 'artifact_not_found',
           message: 'Instalador não encontrado para esta plataforma/arquitetura.',
+        });
+      const version = artifact.version ?? manifest?.version;
+      if (!version)
+        return send(response, 404, {
+          error: 'artifact_not_found',
+          message: 'A versão deste instalador não foi identificada.',
         });
       const token = newToken();
       await db
@@ -4084,7 +4109,7 @@ async function handle(request, response) {
           auth.user.id,
           artifact.platform,
           artifact.arch,
-          artifact.version ?? manifest.version,
+          version,
           artifact.url,
           iso(),
           future(grantMinutes * 60_000),
@@ -4092,12 +4117,12 @@ async function handle(request, response) {
       await recordEvent(auth.user.id, {
         eventType: 'download.authorized',
         platform: artifact.platform,
-        version: artifact.version ?? manifest.version,
+        version,
         source: 'landing',
         metadata: {
           os: artifact.platform,
           arch: artifact.arch,
-          version: artifact.version ?? manifest.version,
+          version,
         },
       });
       return send(response, 200, {
