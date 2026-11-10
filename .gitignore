@@ -7,5 +7,8 @@ target/
 !.env.example
 *.log
 coverage/
+*.sqlite3
+*.sqlite3-shm
+*.sqlite3-wal
 .idea/
 .vscode/
