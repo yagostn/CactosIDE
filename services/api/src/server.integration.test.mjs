@@ -315,9 +315,12 @@ test('API mantém autenticação, heartbeat e saúde sem dados privados', async 
     }),
   );
   assert.equal(githubIdentityOAuth.status, 200);
-  // O início do fluxo web é da própria API (prende o fluxo ao navegador); ela redireciona ao provedor.
+  // O início passa pela origem da landing/proxy, que prende o fluxo ao navegador
+  // antes de redirecionar ao provedor.
+  const githubIdentityStartUrl = new URL(githubIdentityOAuth.body.authorizationUrl);
+  assert.equal(githubIdentityStartUrl.origin, 'http://localhost:5173');
   const githubStart = await fetch(
-    githubIdentityOAuth.body.authorizationUrl.replace('http://127.0.0.1:19001', api.baseUrl),
+    `${api.baseUrl}${githubIdentityStartUrl.pathname}${githubIdentityStartUrl.search}`,
     { redirect: 'manual' },
   );
   assert.equal(githubStart.status, 302);
@@ -1974,6 +1977,16 @@ const cookieHeader = (response) =>
     .filter((cookie) => !/=$/.test(cookie))
     .join('; ');
 
+async function followWebOAuthContinuation(ctx, response, cookie = '') {
+  const location = new URL(response.headers.get('location') ?? '', 'https://x');
+  if (!location.pathname.startsWith('/api/auth/oauth/continue/')) return response;
+  assert.equal(location.origin, 'https://app.exemplo.test');
+  return fetch(`${ctx.api.baseUrl}${location.pathname}${location.search}`, {
+    redirect: 'manual',
+    headers: cookie ? { cookie } : {},
+  });
+}
+
 /** Fluxo WEB completo: início na API (cookie de vínculo) → provedor falso → callback no mesmo navegador. */
 async function webOAuth(
   ctx,
@@ -1991,10 +2004,15 @@ async function webOAuth(
   const callbackUrl = mutate(
     `${ctx.api.baseUrl}/api/auth/oauth/callback/${provider}?${extraQuery || `code=codigo-falso&state=${encodeURIComponent(state)}`}`,
   );
-  const callback = await fetch(callbackUrl, {
+  const providerCallback = await fetch(callbackUrl, {
     redirect: 'manual',
     headers: { cookie: [binding, cookie].filter(Boolean).join('; ') },
   });
+  const callback = await followWebOAuthContinuation(
+    ctx,
+    providerCallback,
+    [binding, cookie].filter(Boolean).join('; '),
+  );
   const location = callback.headers.get('location') ?? '';
   return {
     callback,
@@ -2004,6 +2022,7 @@ async function webOAuth(
     state,
     binding,
     callbackUrl,
+    providerCallback,
   };
 }
 
@@ -2200,10 +2219,11 @@ test('state, binding ao navegador, cancelamento e reutilização no fluxo web', 
     redirect: 'manual',
   });
   const state = new URL(start.headers.get('location')).searchParams.get('state');
-  const foreign = await fetch(
+  const foreignCallback = await fetch(
     `${ctx.api.baseUrl}/api/auth/oauth/callback/github?code=x&state=${encodeURIComponent(state)}`,
     { redirect: 'manual' },
   );
+  const foreign = await followWebOAuthContinuation(ctx, foreignCallback);
   assert.match(foreign.headers.get('location'), /reason=invalid_state/);
   assert.equal(cookieHeader(foreign), '', 'sem sessão');
   // O usuário cancela no provedor.
@@ -2211,10 +2231,11 @@ test('state, binding ao navegador, cancelamento e reutilização no fluxo web', 
     redirect: 'manual',
   });
   const state2 = new URL(start2.headers.get('location')).searchParams.get('state');
-  const denied = await fetch(
+  const deniedCallback = await fetch(
     `${ctx.api.baseUrl}/api/auth/oauth/callback/google?error=access_denied&state=${encodeURIComponent(state2)}`,
     { redirect: 'manual', headers: { cookie: cookieHeader(start2) } },
   );
+  const denied = await followWebOAuthContinuation(ctx, deniedCallback, cookieHeader(start2));
   assert.match(denied.headers.get('location'), /reason=cancelled/);
   // Código expirado: o state estourou o prazo.
   const start3 = await fetch(`${ctx.api.baseUrl}/api/auth/oauth/start?provider=github`, {
@@ -2360,10 +2381,11 @@ test('vincular e desvincular provedores: sessão recente, identidade única e nu
     assert.equal(start.status, 200);
     const providerUrl = new URL((await start.json()).authorizationUrl);
     ctx.providers.state.nonce = providerUrl.searchParams.get('nonce');
-    const response = await fetch(
+    const providerCallback = await fetch(
       `${ctx.api.baseUrl}/api/auth/oauth/callback/${provider}?code=ok&state=${encodeURIComponent(providerUrl.searchParams.get('state'))}`,
       { redirect: 'manual', headers: { cookie: callbackCookie } },
     );
+    const response = await followWebOAuthContinuation(ctx, providerCallback, callbackCookie);
     return new URL(response.headers.get('location'));
   };
   // O e-mail do GitHub é OUTRO: vincular é permitido porque quem pede está autenticado (não é vínculo por e-mail).
@@ -2403,18 +2425,20 @@ test('vincular e desvincular provedores: sessão recente, identidade única e nu
     body: JSON.stringify({ provider: 'github' }),
   });
   const hijackUrl = new URL((await hijack.json()).authorizationUrl);
-  const stolen = await fetch(
+  const stolenCallback = await fetch(
     `${ctx.api.baseUrl}/api/auth/oauth/callback/github?code=ok&state=${encodeURIComponent(hijackUrl.searchParams.get('state'))}`,
     { redirect: 'manual', headers: { cookie: otherCookie } },
   );
+  const stolen = await followWebOAuthContinuation(ctx, stolenCallback, otherCookie);
   assert.match(stolen.headers.get('location'), /reason=identity_in_use/);
   // Callback de vínculo aberto SEM a sessão de quem iniciou (outro navegador) é recusado.
   const third = await linkStart('google');
   const thirdUrl = new URL((await third.json()).authorizationUrl);
-  const noSession = await fetch(
+  const noSessionCallback = await fetch(
     `${ctx.api.baseUrl}/api/auth/oauth/callback/google?code=ok&state=${encodeURIComponent(thirdUrl.searchParams.get('state'))}`,
     { redirect: 'manual' },
   );
+  const noSession = await followWebOAuthContinuation(ctx, noSessionCallback);
   assert.match(noSession.headers.get('location'), /reason=session_mismatch/);
   // Um segundo GitHub na mesma conta é recusado.
   ctx.providers.state.github = { ...ctx.providers.state.github, id: 9999 };

@@ -2907,7 +2907,10 @@ async function handle(request, response) {
         });
       return send(response, 200, {
         provider,
-        authorizationUrl: `${new URL(config.redirectUri).origin}/api/auth/oauth/start?provider=${provider}`,
+        // O fluxo web começa na origem pública da landing. Em produção, /api é
+        // encaminhado ao Heroku pela Vercel e o cookie de vínculo permanece
+        // first-party no navegador.
+        authorizationUrl: `${webBaseUrl}/api/auth/oauth/start?provider=${provider}`,
       });
     }
 
@@ -3041,10 +3044,13 @@ async function handle(request, response) {
       return send(response, 200, { provider, authorizationUrl: attempt.url });
     }
 
-    const callbackMatch = path.match(/^\/api\/auth\/oauth\/callback\/(google|github)$/);
+    const callbackMatch = path.match(
+      /^\/api\/auth\/oauth\/(callback|continue)\/(google|github)$/,
+    );
     if (request.method === 'GET' && callbackMatch) {
       if (oauthRateLimited()) return;
-      const provider = callbackMatch[1];
+      const continuation = callbackMatch[1] === 'continue';
+      const provider = callbackMatch[2];
       const config = oauthProviderConfig(provider);
       if (!config) return redirectOAuthError(response, 'oauth_not_configured');
       const state = String(url.searchParams.get('state') ?? '');
@@ -3065,13 +3071,30 @@ async function handle(request, response) {
           .get(hashToken(state), provider, iso()));
       if (!stateRow || stateRow.redirect_uri !== config.redirectUri)
         return redirectOAuthError(response, 'invalid_state');
+      const isDesktop = Boolean(desktopStateRow);
+      if (isDesktop && continuation) return redirectOAuthError(response, 'invalid_state');
+      if (!isDesktop && !continuation) {
+        // Os provedores continuam chamando o callback já cadastrado no Heroku.
+        // O processamento final volta para a origem da landing, onde o cookie
+        // cactos_oauth_binding foi criado pelo proxy /api. O código OAuth ainda
+        // é trocado usando config.redirectUri, como exigido pelo provedor.
+        const params = new URLSearchParams({ state });
+        if (code) params.set('code', code);
+        if (providerError) params.set('error', providerError);
+        response.statusCode = 302;
+        response.setHeader(
+          'Location',
+          `${webBaseUrl}/api/auth/oauth/continue/${provider}?${params.toString()}`,
+        );
+        response.end();
+        return;
+      }
       const consumed = await db
         .prepare(
           `UPDATE ${desktopStateRow ? 'desktop_oauth_states' : 'oauth_states'} SET consumed_at = ? WHERE state_hash = ? AND consumed_at IS NULL`,
         )
         .run(iso(), stateRow.state_hash);
       if (consumed.changes !== 1) return redirectOAuthError(response, 'invalid_state');
-      const isDesktop = Boolean(desktopStateRow);
       const fail = (reason) => {
         console.warn(`[cactos-api] oauth recusado provider=${provider} motivo=${reason}`);
         return isDesktop

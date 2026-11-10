@@ -7,6 +7,8 @@
 3. Em desenvolvimento, configure `VITE_CACTOS_API_URL` a partir de `apps/web/.env.example` e execute `pnpm --filter @cactos-ide/web dev`. Em produção, a landing usa o proxy `/api` da própria origem definido em `apps/web/vercel.json` para preservar cookies HttpOnly como first-party.
 4. A landing fica em `http://localhost:5173`; o console administrativo fica em `http://localhost:5173/admin`.
 
+No OAuth web, o início e a conclusão passam pela origem da landing. O callback já cadastrado no provedor continua apontando para o Heroku e redireciona uma única vez para a rota de continuação da landing. O `state` só é consumido depois que o cookie de vínculo ou a sessão da pessoa é validado nessa origem.
+
 ## O que é real
 
 - SQLite local com WAL, contas, senha derivada por `scrypt`, sessões em cookie `HttpOnly`, logout, bloqueio de conta e papéis.
