@@ -4,7 +4,7 @@ import { initLandingMotion } from './landing-motion';
 import { renderDocsRoute } from './docs/docs';
 import { branchNodes, cactusSvg, featureIcon, TOUR } from './landing-cactus';
 import { detectDesktopOS, detectArchitecture, isMobileDevice } from '@/lib/detect-os';
-import { fetchMacOSDownloads, type MacOSDownload } from '@/lib/github-macos-downloads';
+import { fetchPublishedDownloads, type PublishedDownload } from '@/lib/github-macos-downloads';
 
 type User = { id: string; name: string; email: string; role: string; emailVerified: boolean };
 type Artifact = {
@@ -15,17 +15,29 @@ type Artifact = {
   size: number | null;
 };
 type PublicRelease = {
-  channel: 'alpha' | 'stable';
+  channel: 'beta' | 'production';
   version: string;
   publishedAt: string;
   notes: string;
   artifacts: Array<Artifact & { url: string; version: string }>;
 };
-let selectedReleaseChannel: 'alpha' | 'stable' = 'stable';
+type DownloadIntent = {
+  platform: 'macos' | 'windows' | 'linux';
+  arch: 'arm64' | 'x64';
+  version: string;
+  kind?: string;
+  /** Somente releases parciais publicadas no repositório oficial, fora do manifesto da API. */
+  directUrl?: string;
+};
+const DOWNLOAD_INTENT_KEY = 'cactos.pending-download';
+let selectedReleaseChannel: 'beta' | 'production' = 'production';
 let publicRelease: PublicRelease | null = null;
 let publicReleaseStatus: 'loading' | 'ready' | 'unavailable' = 'loading';
 let detectedArchitecture: 'arm64' | 'x64' | null = null;
-let macosDownloads: MacOSDownload[] = [];
+let publishedDownloads: PublishedDownload[] = [];
+let pendingDownload = readPendingDownload();
+let authContext: 'default' | 'download' = pendingDownload ? 'download' : 'default';
+let downloadInProgress = false;
 /** Desliga as animações da landing antes de trocar o conteúdo de `root`. */
 let disposeLandingMotion: (() => void) | null = null;
 
@@ -84,6 +96,38 @@ const OAUTH_MESSAGES: Record<string, string> = {
   oauth_not_configured: 'Este provedor de login ainda não está disponível neste ambiente.',
 };
 const PROVIDER_LABELS = { google: 'Google', github: 'GitHub' } as const;
+
+function trustedReleaseUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && url.hostname === 'github.com' && url.pathname.startsWith('/yagostn/cactos-ide-releases/releases/download/');
+  } catch {
+    return false;
+  }
+}
+
+function readPendingDownload(): DownloadIntent | null {
+  try {
+    const value = JSON.parse(window.sessionStorage.getItem(DOWNLOAD_INTENT_KEY) ?? 'null') as Partial<DownloadIntent> | null;
+    if (!value || !['macos', 'windows', 'linux'].includes(value.platform ?? '') || !['arm64', 'x64'].includes(value.arch ?? '') || typeof value.version !== 'string' || !value.version.trim()) return null;
+    if (value.kind !== undefined && (typeof value.kind !== 'string' || !/^[A-Za-z0-9]+$/.test(value.kind))) return null;
+    if (value.directUrl && !trustedReleaseUrl(value.directUrl)) return null;
+    return value as DownloadIntent;
+  } catch {
+    return null;
+  }
+}
+
+function savePendingDownload(intent: DownloadIntent | null) {
+  pendingDownload = intent;
+  authContext = intent ? 'download' : 'default';
+  try {
+    if (intent) window.sessionStorage.setItem(DOWNLOAD_INTENT_KEY, JSON.stringify(intent));
+    else window.sessionStorage.removeItem(DOWNLOAD_INTENT_KEY);
+  } catch {
+    // O fluxo continua na aba atual mesmo quando o navegador bloqueia sessionStorage.
+  }
+}
 
 type AuthMode = 'login' | 'register' | 'recovery';
 const GOOGLE_ICON =
@@ -292,8 +336,12 @@ function artifactsFor(platform: Platform) {
 function macOSArtifactFor(arch: 'arm64' | 'x64') {
   return publicReleaseStatus === 'ready'
     ? publicRelease?.artifacts.find((artifact) => artifact.platform === 'macos' && artifact.arch === arch) ??
-        macosDownloads.find((artifact) => artifact.arch === arch)
-    : macosDownloads.find((artifact) => artifact.arch === arch);
+        publishedDownloads.find((artifact) => artifact.platform === 'macos' && artifact.arch === arch)
+    : publishedDownloads.find((artifact) => artifact.platform === 'macos' && artifact.arch === arch);
+}
+
+function publishedArtifactFor(platform: Platform, arch: 'arm64' | 'x64') {
+  return publishedDownloads.find((artifact) => artifact.platform === platform && artifact.arch === arch);
 }
 
 function variantLabel(platform: Platform, arch: string): string {
@@ -301,6 +349,13 @@ function variantLabel(platform: Platform, arch: string): string {
 }
 
 const DOWNLOAD_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg>';
+
+function downloadAttributes(platform: Platform, artifact: { arch: string; version: string; url: string; kind?: string | null }): string {
+  const inManifest = publicReleaseStatus === 'ready' && Boolean(publicRelease?.artifacts.some((item) => item.platform === platform && item.arch === artifact.arch && item.version === artifact.version && item.url === artifact.url));
+  const direct = inManifest ? '' : ` data-download-direct-url="${escapeHtml(artifact.url)}"`;
+  const kind = artifact.kind ? ` data-download-kind="${escapeHtml(artifact.kind)}"` : '';
+  return `data-download-platform="${platform}" data-download-arch="${escapeHtml(artifact.arch)}" data-download-version="${escapeHtml(artifact.version)}"${kind}${direct}`;
+}
 
 /**
  * Botões de download do hero, conforme o que se sabe da pessoa:
@@ -323,16 +378,16 @@ function heroDownloadHtml(): string {
         const artifact = macOSArtifactFor(arch);
         return artifact ? [artifact] : [];
       })
-    : artifactsFor(platform);
+    : artifactsFor(platform).filter((artifact) => artifact.kind?.toLowerCase() === INSTALLERS[platform].kind.toLowerCase());
   const others = PLATFORM_ORDER.filter((id) => id !== platform);
   const alsoFor = `<a class="lp-quiet-link" href="#downloads">Também para ${PLATFORM_LABELS[others[0]]} e ${PLATFORM_LABELS[others[1]]}</a>`;
   if (ready.length === 1) {
     const [artifact] = ready;
     const variant = platform === 'macos' ? ` com ${variantLabel(platform, artifact.arch)}` : '';
-    return `<div class="lp-hero-actions"><a class="lp-button lp-button-primary" href="${escapeHtml(artifact.url)}" rel="noopener noreferrer" download>${DOWNLOAD_ICON}Baixar para ${PLATFORM_LABELS[platform]}</a>${learn}</div><p class="lp-hero-note">Versão ${escapeHtml(artifact.version)} para ${PLATFORM_LABELS[platform]}${variant}, arquivo .${kind}${artifact.size ? ` de ${formatSize(artifact.size)}` : ''}.</p>${alsoFor}`;
+    return `<div class="lp-hero-actions"><button class="lp-button lp-button-primary" type="button" ${downloadAttributes(platform, artifact)}>${DOWNLOAD_ICON}Baixar para ${PLATFORM_LABELS[platform]}</button>${learn}</div><p class="lp-hero-note">Versão ${escapeHtml(artifact.version)} para ${PLATFORM_LABELS[platform]}${variant}, arquivo .${kind}${artifact.size ? ` de ${formatSize(artifact.size)}` : ''}.</p>${alsoFor}`;
   }
   if (ready.length > 1) {
-    const buttons = ready.map((artifact, index) => `<a class="lp-button ${index === 0 ? 'lp-button-primary' : 'lp-button-ghost'}" href="${escapeHtml(artifact.url)}" rel="noopener noreferrer" download>${index === 0 ? DOWNLOAD_ICON : ''}Mac com ${variantLabel(platform, artifact.arch)}</a>`).join('');
+    const buttons = ready.map((artifact, index) => `<button class="lp-button ${index === 0 ? 'lp-button-primary' : 'lp-button-ghost'}" type="button" ${downloadAttributes(platform, artifact)}>${index === 0 ? DOWNLOAD_ICON : ''}Mac com ${variantLabel(platform, artifact.arch)}</button>`).join('');
     return `<div class="lp-hero-actions">${buttons}</div><p class="lp-hero-note">Não deu para saber o chip do seu Mac. M1 ou mais novo é Apple Silicon. Confira em Sobre este Mac.</p>${alsoFor}`;
   }
   return `<div class="lp-hero-actions"><button class="lp-button lp-button-primary" type="button" data-action="download">${DOWNLOAD_ICON}Baixar para ${PLATFORM_LABELS[platform]}</button>${learn}</div><p class="lp-hero-note">Instalador .${kind} para ${PLATFORM_LABELS[platform]}.</p>${alsoFor}`;
@@ -346,6 +401,7 @@ function refreshHeroDownload(): void {
   slot
     .querySelectorAll<HTMLElement>('[data-action="download"]')
     .forEach((element) => element.addEventListener('click', () => document.querySelector('#release-downloads')?.scrollIntoView({ behavior: 'smooth' })));
+  bindDownloadActions(slot);
 }
 
 const PLATFORM_LABELS: Record<'macos' | 'windows' | 'linux', string> = {
@@ -392,9 +448,9 @@ const FAQ_ITEMS = [
       'A Cactos IDE é gratuita, com uma conta Cactos. Os agentes continuam cobrados pelos próprios provedores, na assinatura que você já usa.',
   },
   {
-    question: 'Qual a diferença entre Stable e Alpha?',
+    question: 'Como recebo as atualizações?',
     answer:
-      'Stable recebe as versões já testadas. Alpha recebe as novidades antes, com mais chance de algo quebrar.',
+      'A página oferece sempre a versão atual. Depois de instalada, a Cactos também avisa quando uma atualização estiver disponível.',
   },
   {
     question: 'A Cactos é open source?',
@@ -423,7 +479,7 @@ function render() {
         <section class="lp-hero">
           <div class="lp-hero-grid" aria-hidden="true"></div>
           <div class="lp-floaters" aria-hidden="true">${FLOATING_AGENTS.map((logo, index) => `<span class="lp-floater lp-floater-${index + 1}"><img src="/logos/${logo}.svg" alt="" width="34" height="34" /></span>`).join('')}</div>
-          <a class="lp-pill" href="#downloads"><span class="lp-pill-dot"></span>Novo: canais Stable e Alpha</a>
+          <a class="lp-pill" href="#downloads"><span class="lp-pill-dot"></span>Baixe a versão atual</a>
           <h1 aria-label="Seus agentes de código, juntos numa IDE.">${words.map((word, index) => `<span class="lp-word" style="--i:${index}" aria-hidden="true">${word}</span>`).join(' ')}</h1>
           <p class="lp-lead">Claude Code, Codex, Gemini e outros agentes lado a lado, com canvas, terminal e chat. Tudo roda no seu computador, com as assinaturas que você já tem.</p>
           <div class="lp-hero-download" data-hero-download>${heroDownloadHtml()}</div>
@@ -644,31 +700,33 @@ function escapeHtml(value: string) {
 }
 
 function renderPublicRelease(): string {
-  const channelButtons = `<div class="release-channels" role="group" aria-label="Canal de distribuição"><button type="button" data-release-channel="stable" aria-pressed="${selectedReleaseChannel === 'stable'}">Stable</button><button type="button" data-release-channel="alpha" aria-pressed="${selectedReleaseChannel === 'alpha'}">Alpha</button></div>`;
   const release = publicReleaseStatus === 'ready' ? publicRelease : null;
-  const channelName = selectedReleaseChannel === 'stable' ? 'Stable' : 'Alpha';
+  const currentVersion = release?.version ?? publishedDownloads[0]?.version ?? null;
   const status =
-    publicReleaseStatus === 'loading'
+    publicReleaseStatus === 'loading' && !currentVersion
       ? '<p class="release-status">Consultando a versão mais recente…</p>'
-      : release
-        ? `<p class="release-status"><strong>Versão ${escapeHtml(release.version)}</strong>, publicada em ${new Date(release.publishedAt).toLocaleDateString('pt-BR')}</p>`
-        : macosDownloads.length
-          ? `<p class="release-status">Não há uma release completa no canal ${channelName}. Downloads macOS publicados (${macosDownloads.map((item) => escapeHtml(item.version)).join(', ')}) aparecem abaixo.</p><button type="button" data-retry-release>Atualizar lista</button>`
-          : `<p class="release-status">Ainda não há instaladores publicados no canal ${channelName}. Os formatos de cada sistema estão abaixo.</p><button type="button" data-retry-release>Atualizar lista</button>`;
+      : currentVersion
+        ? `<p class="release-status"><strong>Versão atual ${escapeHtml(currentVersion)}</strong>${release ? `, publicada em ${new Date(release.publishedAt).toLocaleDateString('pt-BR')}` : ''}</p>`
+        : '<p class="release-status">Ainda não há um instalador publicado. Os formatos de cada sistema aparecem abaixo.</p>';
   const detected = detectedPlatform();
   const order = detected ? [detected, ...PLATFORM_ORDER.filter((id) => id !== detected)] : PLATFORM_ORDER;
   const cards = order
     .map((platform) => {
       const { kind, variants } = INSTALLERS[platform];
-      const files = variants
+  const files = variants
         .map((variant) => {
-          const artifact = platform === 'macos'
-            ? macOSArtifactFor(variant.arch)
-            : release?.artifacts.find((item) => item.platform === platform && item.arch === variant.arch);
-          if (artifact) {
-            const recommended = platform === detected && (variants.length === 1 || artifact.arch === detectedArchitecture);
-            const size = formatSize(artifact.size);
-            return `<a class="release-file${recommended ? ' is-recommended' : ''}" href="${escapeHtml(artifact.url)}" rel="noopener noreferrer" download><span><b>${variant.label}</b><small>Arquivo .${kind}${size ? `, ${size}` : ''}</small></span><span class="release-get">${recommended ? 'Recomendado' : 'Baixar'}</span></a>`;
+          const artifacts = platform === 'macos'
+            ? [macOSArtifactFor(variant.arch)].filter(Boolean)
+            : release?.artifacts.filter((item) => item.platform === platform && item.arch === variant.arch) ?? [publishedArtifactFor(platform, variant.arch)].filter(Boolean);
+          if (artifacts.length) {
+            return artifacts.map((artifact) => {
+              if (!artifact) return '';
+              const artifactKind = artifact.kind || kind;
+              const recommended = platform === detected && artifactKind.toLowerCase() === kind.toLowerCase() && (variants.length === 1 || artifact.arch === detectedArchitecture);
+              const size = formatSize(artifact.size);
+              const formatLabel = artifacts.length > 1 ? ` · ${artifactKind === 'exe' ? 'Setup EXE' : artifactKind.toUpperCase()}` : '';
+              return `<button type="button" class="release-file${recommended ? ' is-recommended' : ''}" ${downloadAttributes(platform, artifact)}><span><b>${variant.label}${formatLabel}</b><small>Arquivo .${artifactKind}${size ? `, ${size}` : ''}</small></span><span class="release-get">${DOWNLOAD_ICON}<span data-download-label>Baixar</span></span></button>`;
+            }).join('');
           }
           return `<div class="release-file is-pending"><span><b>${variant.label}</b><small>Arquivo .${kind}</small></span><span class="release-get">${publicReleaseStatus === 'loading' ? 'Carregando' : platform === 'macos' ? 'Não publicado' : 'Em breve'}</span></div>`;
         })
@@ -677,40 +735,27 @@ function renderPublicRelease(): string {
     })
     .join('');
   const notes = release ? `<details><summary>Notas da versão</summary><p>${escapeHtml(release.notes || 'Sem notas publicadas.')}</p></details>` : '';
-  return `${channelButtons}${status}<div class="release-os-grid">${cards}</div>${notes}<p class="release-arch-hint">No Mac, escolha Apple Silicon para chips M1 ou mais novos e Intel para processadores Intel. O chip aparece em Sobre este Mac.</p><p class="release-arch-hint">Na primeira abertura, o macOS e o Windows pedem uma confirmação, porque os instaladores ainda não têm certificado da Apple nem da Microsoft. <a href="/docs/instalacao#liberar-o-app-na-primeira-abertura">Veja como liberar o app</a>.</p>`;
+  return `${status}<div class="release-os-grid">${cards}</div>${notes}<p class="release-arch-hint">No Mac, escolha Apple Silicon para chips M1 ou mais novos e Intel para processadores Intel. O chip aparece em Sobre este Mac.</p><p class="release-arch-hint">Na primeira abertura, o macOS e o Windows pedem uma confirmação, porque os instaladores ainda não têm certificado da Apple nem da Microsoft. <a href="/docs/instalacao#liberar-o-app-na-primeira-abertura">Veja como liberar o app</a>.</p>`;
 }
 
 function refreshReleasePanel(): void {
   const panel = document.querySelector<HTMLElement>('#release-downloads');
   if (!panel) return;
   panel.innerHTML = renderPublicRelease();
-  panel.querySelectorAll<HTMLButtonElement>('[data-release-channel]').forEach((button) =>
-    button.addEventListener('click', () => {
-      const channel = button.dataset.releaseChannel;
-      if (channel !== 'alpha' && channel !== 'stable') return;
-      selectedReleaseChannel = channel;
-      void loadPublicRelease();
-    }),
-  );
-  panel
-    .querySelector<HTMLButtonElement>('[data-retry-release]')
-    ?.addEventListener('click', () => {
-      void loadPublicRelease();
-      void loadMacOSDownloads();
-    });
+  bindDownloadActions(panel);
   refreshHeroDownload();
 }
 
-async function loadMacOSDownloads(): Promise<void> {
+async function loadPublishedDownloads(): Promise<void> {
   try {
-    macosDownloads = await fetchMacOSDownloads();
+    publishedDownloads = await fetchPublishedDownloads();
   } catch {
-    macosDownloads = [];
+    publishedDownloads = [];
   }
   refreshReleasePanel();
 }
 
-async function loadPublicRelease(options: { fallbackToAlpha?: boolean } = {}): Promise<void> {
+async function loadPublicRelease(options: { fallbackToBeta?: boolean } = {}): Promise<void> {
   const channel = selectedReleaseChannel;
   publicReleaseStatus = 'loading';
   refreshReleasePanel();
@@ -723,8 +768,8 @@ async function loadPublicRelease(options: { fallbackToAlpha?: boolean } = {}): P
     publicReleaseStatus = 'ready';
   } catch {
     if (channel !== selectedReleaseChannel) return;
-    if (channel === 'stable' && options.fallbackToAlpha) {
-      selectedReleaseChannel = 'alpha';
+    if (channel === 'production' && options.fallbackToBeta) {
+      selectedReleaseChannel = 'beta';
       await loadPublicRelease();
       return;
     }
@@ -733,8 +778,86 @@ async function loadPublicRelease(options: { fallbackToAlpha?: boolean } = {}): P
   }
   refreshReleasePanel();
 }
-function showAuth() {
+
+function downloadIntentFrom(element: HTMLElement): DownloadIntent | null {
+  const platform = element.dataset.downloadPlatform;
+  const arch = element.dataset.downloadArch;
+  const version = element.dataset.downloadVersion?.trim() ?? '';
+  const kind = element.dataset.downloadKind?.trim();
+  const directUrl = element.dataset.downloadDirectUrl;
+  if (!['macos', 'windows', 'linux'].includes(platform ?? '') || !['arm64', 'x64'].includes(arch ?? '') || !version) return null;
+  if (directUrl && !trustedReleaseUrl(directUrl)) return null;
+  return { platform, arch, version, ...(kind ? { kind } : {}), ...(directUrl ? { directUrl } : {}) } as DownloadIntent;
+}
+
+async function performDownload(intent: DownloadIntent, trigger?: HTMLButtonElement) {
+  if (downloadInProgress) return;
+  if (!state.user) {
+    savePendingDownload(intent);
+    showAuth(true);
+    return;
+  }
+  downloadInProgress = true;
+  const status = trigger?.querySelector<HTMLElement>('[data-download-label]');
+  const previousStatus = status?.textContent ?? '';
+  if (trigger) {
+    trigger.disabled = true;
+    trigger.setAttribute('aria-busy', 'true');
+  }
+  if (status) status.textContent = 'Preparando…';
+  try {
+    if (intent.directUrl) {
+      if (!trustedReleaseUrl(intent.directUrl)) throw new Error('O endereço deste instalador não é confiável.');
+      savePendingDownload(null);
+      window.location.assign(intent.directUrl);
+      return;
+    }
+    const result = await request<{ downloadUrl: string }>('/api/downloads/grant', {
+      method: 'POST',
+      body: JSON.stringify({ platform: intent.platform, arch: intent.arch, version: intent.version, kind: intent.kind }),
+    });
+    savePendingDownload(null);
+    window.location.assign(apiUrl(result.downloadUrl));
+  } catch (caught) {
+    const error = caught as Error & { code?: string };
+    if (error.code === 'unauthorized') {
+      state.user = null;
+      stopSessionHeartbeat();
+      savePendingDownload(intent);
+      renderRoute();
+      showAuth(true);
+    } else {
+      savePendingDownload(null);
+      setFeedback(error.message, true);
+    }
+  } finally {
+    downloadInProgress = false;
+    if (trigger?.isConnected) {
+      trigger.disabled = false;
+      trigger.removeAttribute('aria-busy');
+    }
+    if (status?.isConnected) status.textContent = previousStatus;
+  }
+}
+
+function bindDownloadActions(scope: ParentNode) {
+  scope.querySelectorAll<HTMLButtonElement>('[data-download-platform]').forEach((button) =>
+    button.addEventListener('click', () => {
+      const intent = downloadIntentFrom(button);
+      if (intent) void performDownload(intent, button);
+    }),
+  );
+}
+
+function resumePendingDownload() {
+  if (state.user && pendingDownload) void performDownload(pendingDownload);
+}
+
+function showAuth(forDownload = false) {
+  authContext = forDownload ? 'download' : 'default';
   const dialog = document.querySelector<HTMLDialogElement>('#auth-dialog');
+  const form = dialog?.querySelector<HTMLFormElement>('#auth-form');
+  if (form && !state.user) applyAuthMode(form, 'login');
   if (dialog && !dialog.open) dialog.showModal();
 }
 function setFeedback(message: string, error = false) {
@@ -1204,10 +1327,15 @@ function bindEvents() {
   refreshReleasePanel();
   // O × não é botão de envio: fecha sem validar nem enviar o formulário. Clicar fora do card também fecha.
   const authDialog = document.querySelector<HTMLDialogElement>('#auth-dialog');
-  authDialog?.querySelector('.dialog-close')?.addEventListener('click', () => authDialog.close());
+  const closeAuth = () => {
+    authDialog?.close();
+    if (!state.user) savePendingDownload(null);
+  };
+  authDialog?.querySelector('.dialog-close')?.addEventListener('click', closeAuth);
   authDialog?.addEventListener('click', (event) => {
-    if (event.target === authDialog) authDialog.close();
+    if (event.target === authDialog) closeAuth();
   });
+  authDialog?.addEventListener('cancel', () => savePendingDownload(null));
   document
     .querySelectorAll<HTMLElement>('[data-action="public-download"]')
     .forEach((element) =>
@@ -1258,18 +1386,6 @@ function bindEvents() {
       .catch((error: Error) => setFeedback(error.message, true));
   });
   if (state.user && state.accountMethods === null) void loadAccountMethods();
-  document.querySelectorAll<HTMLButtonElement>('[data-platform]').forEach((element) =>
-    element.addEventListener('click', () => {
-      void request<{ downloadUrl: string }>('/api/downloads/grant', {
-        method: 'POST',
-        body: JSON.stringify({ platform: element.dataset.platform, arch: element.dataset.arch }),
-      })
-        .then((result) => {
-          window.location.href = apiUrl(result.downloadUrl);
-        })
-        .catch((error: Error) => setFeedback(error.message, true));
-    }),
-  );
   document.querySelectorAll<HTMLButtonElement>('[data-link]').forEach((button) =>
     button.addEventListener('click', () => {
       button.disabled = true;
@@ -1305,7 +1421,16 @@ function bindEvents() {
 
 /** Alterna os painéis do diálogo (entrar, criar conta, recuperar senha) sem recriar a página. */
 function applyAuthMode(form: HTMLFormElement, mode: AuthMode) {
-  const copy = AUTH_COPY[mode];
+  const baseCopy = AUTH_COPY[mode];
+  const copy = authContext === 'download' && mode !== 'recovery'
+    ? {
+        ...baseCopy,
+        title: mode === 'register' ? 'Crie sua conta para baixar' : 'Entre para baixar a Cactos',
+        sub: mode === 'register'
+          ? 'Crie sua conta gratuita. Depois de confirmar o e-mail e entrar, seu download continuará.'
+          : 'O instalador é gratuito. Entre com sua conta Cactos ou crie uma conta para continuar o download.',
+      }
+    : baseCopy;
   form.dataset.mode = mode;
   form.querySelectorAll<HTMLElement>('[data-auth-only]').forEach((element) => {
     const visible = (element.dataset.authOnly ?? '').split(' ').includes(mode);
@@ -1453,7 +1578,9 @@ function bindAuthDialog() {
           state.user = result.user;
           startSessionHeartbeat();
           form.closest('dialog')?.close();
-          return renderRoute();
+          renderRoute();
+          resumePendingDownload();
+          return;
         }
         // Cadastro criado: o e-mail precisa ser confirmado antes do primeiro login.
         applyAuthMode(form, 'login');
@@ -1492,19 +1619,24 @@ async function loadCurrentUser() {
     stopSessionHeartbeat();
   }
   renderRoute();
+  if (state.user) resumePendingDownload();
+  else if (pendingDownload && oauth) showAuth(true);
 }
 async function loadDownloads() {
   await loadPublicRelease();
 }
 
 renderRoute();
-void loadPublicRelease({ fallbackToAlpha: true });
-void loadMacOSDownloads();
+void loadPublicRelease({ fallbackToBeta: true });
+void loadPublishedDownloads();
 void detectArchitecture().then((architecture) => {
   detectedArchitecture = architecture;
   refreshReleasePanel();
 });
 window.setInterval(() => {
-  if (document.visibilityState === 'visible') void loadPublicRelease();
+  if (document.visibilityState === 'visible') {
+    void loadPublicRelease();
+    void loadPublishedDownloads();
+  }
 }, 60_000);
 void loadCurrentUser();

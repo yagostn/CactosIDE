@@ -1848,39 +1848,6 @@ body:has(.lp) #auth-dialog .lp-wordmark {
   color: var(--lp-ink);
   font-weight: 600;
 }
-.lp .release-channels {
-  display: inline-flex;
-  gap: 2px;
-  margin-bottom: 20px;
-  padding: 3px;
-  border: 1px solid var(--lp-line);
-  border-radius: 10px;
-}
-.lp .release-channels button {
-  min-width: 76px;
-  padding: 7px 14px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--lp-muted);
-  font: inherit;
-  font-size: 14px;
-  cursor: pointer;
-}
-.lp .release-channels button[aria-pressed="true"] {
-  background: rgba(255, 255, 255, 0.1);
-  color: var(--lp-ink);
-}
-.lp .public-release-panel [data-retry-release] {
-  margin-top: 16px;
-  padding: 9px 16px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 9px;
-  background: transparent;
-  color: var(--lp-ink);
-  font: inherit;
-  cursor: pointer;
-}
 .lp .release-download-grid {
   display: grid;
   grid-template-columns: 1fr;
@@ -1927,9 +1894,6 @@ body:has(.lp) #auth-dialog .lp-wordmark {
 .lp .release-status {
   margin-bottom: 18px;
 }
-.lp .release-status + [data-retry-release] {
-  margin: -6px 0 18px;
-}
 .lp .release-os-grid {
   display: grid;
   gap: 10px;
@@ -1974,9 +1938,17 @@ body:has(.lp) #auth-dialog .lp-wordmark {
   color: var(--lp-ink);
   transition: background 0.2s ease;
 }
-.lp a.release-file:hover {
+.lp button.release-file {
+  width: 100%;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.lp button.release-file:hover:not(:disabled) {
   background: rgba(31, 199, 134, 0.07);
 }
+.lp button.release-file:disabled { cursor: progress; opacity: 0.72; }
 .lp .release-file > span:first-child {
   display: grid;
   gap: 2px;
@@ -1991,12 +1963,24 @@ body:has(.lp) #auth-dialog .lp-wordmark {
 }
 .lp .release-get {
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   padding: 6px 12px;
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 9px;
   color: var(--lp-ink);
   font-size: 13px;
   font-weight: 500;
+}
+.lp .release-get svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 .lp .release-file.is-recommended .release-get {
   border-color: transparent;
