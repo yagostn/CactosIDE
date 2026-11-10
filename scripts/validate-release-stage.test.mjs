@@ -13,7 +13,7 @@ const tag = `v${version}`;
 const targets = [
   ['darwin-aarch64', 'tar.gz'],
   ['darwin-x86_64', 'tar.gz'],
-  ['windows-x86_64', 'zip'],
+  ['windows-x86_64', 'exe'],
   ['linux-x86_64', 'tar.gz'],
 ];
 

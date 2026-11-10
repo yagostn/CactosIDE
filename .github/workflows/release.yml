@@ -83,10 +83,9 @@ jobs:
             platform: macos
             arch: x64
           - os: windows-2022
-            # Tauri does not emit the NSIS updater archive when targets are
-            # narrowed with --bundles nsis. Build all native Windows targets
-            # and stage the NSIS installer/updater pair below.
-            bundle: all
+            # Tauri v2 CLI aceita apenas msi|nsis. Com createUpdaterArtifacts=true
+            # o NSIS produz o próprio setup .exe + .exe.sig como artefato do updater.
+            bundle: nsis
             platform: windows
             arch: x64
           - os: ubuntu-22.04
@@ -241,10 +240,9 @@ jobs:
         run: |
           $installerPaths = @(Get-ChildItem -Path 'apps/desktop/src-tauri/target/release/bundle/nsis' -Filter '*.exe' -File | ForEach-Object { $_.FullName })
           if ($installerPaths.Count -eq 0) { throw 'Nenhum instalador NSIS foi produzido.' }
-          $updaterPaths = @(Get-ChildItem -Path 'apps/desktop/src-tauri/target/release/bundle/nsis' -Filter '*.nsis.zip' -File | ForEach-Object { $_.FullName })
-          if ($updaterPaths.Count -ne 1) { throw 'O pacote updater NSIS (.nsis.zip) não foi produzido exatamente uma vez.' }
-          $updaterSignatures = @(Get-ChildItem -Path 'apps/desktop/src-tauri/target/release/bundle/nsis' -Filter '*.nsis.zip.sig' -File | ForEach-Object { $_.FullName })
-          if ($updaterSignatures.Count -ne 1) { throw 'A assinatura do pacote updater NSIS (.nsis.zip.sig) não foi produzida exatamente uma vez.' }
+          if ($installerPaths.Count -ne 1) { throw 'O instalador NSIS (.exe) não foi produzido exatamente uma vez.' }
+          $updaterSignatures = @(Get-ChildItem -Path 'apps/desktop/src-tauri/target/release/bundle/nsis' -Filter '*.exe.sig' -File | ForEach-Object { $_.FullName })
+          if ($updaterSignatures.Count -ne 1) { throw 'A assinatura do updater NSIS (.exe.sig) não foi produzida exatamente uma vez.' }
           if ([string]::IsNullOrWhiteSpace($env:WINDOWS_CERTIFICATE_THUMBPRINT)) {
             Write-Host '::notice::Instalador Windows sem assinatura Authenticode; o SmartScreen pedirá confirmação na primeira execução.'
           }

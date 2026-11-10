@@ -37,7 +37,7 @@ const platforms = new Map(
 const expected = [
   ['macos', 'arm64', 'dmg', 'darwin-aarch64', 'tar.gz'],
   ['macos', 'x64', 'dmg', 'darwin-x86_64', 'tar.gz'],
-  ['windows', 'x64', 'exe', 'windows-x86_64', 'zip'],
+  ['windows', 'x64', 'exe', 'windows-x86_64', 'exe'],
   ['linux', 'x64', 'appimage', 'linux-x86_64', 'tar.gz'],
 ];
 if (platforms.size !== 4) throw new Error('Plataforma duplicada ou ausente.');

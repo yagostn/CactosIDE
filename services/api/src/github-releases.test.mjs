@@ -30,7 +30,7 @@ function fixture(version, options = {}) {
         {
           url: asset(
             tag,
-            `Cactos-IDE_${version}_${target}_updater.${target.startsWith('windows') ? 'zip' : 'tar.gz'}`,
+            `Cactos-IDE_${version}_${target}_updater.${target.startsWith('windows') ? 'exe' : 'tar.gz'}`,
           ).browser_download_url,
           signature: 'valid-signature-content',
         },
@@ -46,7 +46,7 @@ function fixture(version, options = {}) {
     ...targets.map((target) =>
       asset(
         tag,
-        `Cactos-IDE_${version}_${target}_updater.${target.startsWith('windows') ? 'zip' : 'tar.gz'}`,
+        `Cactos-IDE_${version}_${target}_updater.${target.startsWith('windows') ? 'exe' : 'tar.gz'}`,
       ),
     ),
     asset(tag, 'latest.json', `sha256:${createHash('sha256').update(raw).digest('hex')}`),

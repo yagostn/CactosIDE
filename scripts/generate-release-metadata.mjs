@@ -29,7 +29,7 @@ if (files.length === 0) throw new Error(`Nenhum instalador encontrado em ${bundl
 const updaterFiles = collectUpdaterArtifacts(bundleDir, platform);
 if (process.env.TAURI_SIGNING_PRIVATE_KEY && updaterFiles.length === 0) {
   throw new Error(
-    'Nenhum bundle do updater Tauri (.app.tar.gz, .nsis.zip ou .AppImage.tar.gz) foi encontrado no build assinado.',
+    'Nenhum bundle do updater Tauri (.app.tar.gz, -setup.exe ou .AppImage.tar.gz) foi encontrado no build assinado.',
   );
 }
 
@@ -184,7 +184,7 @@ function collectUpdaterArtifacts(directory, platform) {
       if (
         !entry.isFile() ||
         !(
-          (platform === 'windows' && /\.nsis\.zip$/i.test(entry.name)) ||
+          (platform === 'windows' && /-setup\.exe$/i.test(entry.name)) ||
           (platform === 'macos' && /\.app\.tar\.gz$/i.test(entry.name)) ||
           (platform === 'linux' && /\.AppImage\.tar\.gz$/i.test(entry.name))
         )
