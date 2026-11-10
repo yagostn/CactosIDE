@@ -393,7 +393,7 @@ CACTOS_BOOTSTRAP_ADMIN_PASSWORD=uma-senha-com-8-ou-mais
 
 | Variável                                                                 | Onde                       | Para quê                                                  |
 | ------------------------------------------------------------------------ | -------------------------- | --------------------------------------------------------- |
-| `VITE_CACTOS_API_URL`                                                    | `apps/desktop`, `apps/web` | Endereço da API. Sem ela o login fica desativado          |
+| `VITE_CACTOS_API_URL`                                                    | `apps/desktop`, `apps/web` | Endereço da API. Obrigatório no desktop e no desenvolvimento web; a landing publicada usa o proxy `/api` da própria origem |
 | `VITE_REQUIRE_CACTOS_AUTH`                                               | `apps/desktop`             | Exige login no modo dev. Bundles compilados sempre exigem |
 | `CACTOS_API_PORT`                                                        | `services/api`             | Porta da API (padrão `8787`)                              |
 | `DATABASE_URL`                                                           | `services/api`             | Usa PostgreSQL no lugar do SQLite (**secreta**)           |

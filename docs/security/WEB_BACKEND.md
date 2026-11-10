@@ -4,7 +4,7 @@
 
 1. Copie `services/api/.env.example` para um arquivo de ambiente fora do Git e preencha o administrador somente por variável de ambiente. Para habilitar e-mail, configure `CACTOS_EMAIL_WEBHOOK_URL` e, se necessário, `CACTOS_EMAIL_WEBHOOK_TOKEN`.
 2. Execute `pnpm --filter @cactos-ide/api start`.
-3. Configure `VITE_CACTOS_API_URL` a partir de `apps/web/.env.example` e execute `pnpm --filter @cactos-ide/web dev`.
+3. Em desenvolvimento, configure `VITE_CACTOS_API_URL` a partir de `apps/web/.env.example` e execute `pnpm --filter @cactos-ide/web dev`. Em produção, a landing usa o proxy `/api` da própria origem definido em `apps/web/vercel.json` para preservar cookies HttpOnly como first-party.
 4. A landing fica em `http://localhost:5173`; o console administrativo fica em `http://localhost:5173/admin`.
 
 ## O que é real

@@ -41,7 +41,12 @@ let downloadInProgress = false;
 /** Desliga as animações da landing antes de trocar o conteúdo de `root`. */
 let disposeLandingMotion: (() => void) | null = null;
 
-const apiBase = (import.meta.env.VITE_CACTOS_API_URL ?? '').replace(/\/$/, '');
+// Em produção, a landing usa o proxy /api da própria origem (Vercel). Assim,
+// cookies HttpOnly continuam sendo first-party mesmo com a API hospedada no Heroku.
+// A variável explícita permanece útil para desenvolvimento e ambientes isolados.
+const apiBase = (
+  import.meta.env.VITE_CACTOS_API_URL ?? (import.meta.env.PROD ? window.location.origin : '')
+).replace(/\/$/, '');
 const configuredWhatsAppUrl = readWhatsAppUrl(import.meta.env.VITE_CACTOS_WHATSAPP_URL ?? '');
 const app = document.querySelector<HTMLDivElement>('#app');
 if (!app) throw new Error('Container da landing não encontrado.');

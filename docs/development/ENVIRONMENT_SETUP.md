@@ -74,7 +74,7 @@ Variáveis reais: `CACTOS_RESEND_API_KEY` (secreta) **e** `CACTOS_EMAIL_FROM` (`
 ### 9.1 Desktop (`apps/desktop/.env.local`) e Landing (`apps/web/.env.local`) — Vite
 | Variável | App | Finalidade | Obrig. | Tipo | Padrão | Exemplo seguro |
 |---|---|---|---|---|---|---|
-| `VITE_CACTOS_API_URL` | desktop, web | Origem da API (autenticação, integrações) | Sim p/ login | Pública | (vazio → login desativado) | `http://127.0.0.1:8787` |
+| `VITE_CACTOS_API_URL` | desktop, web | Origem da API (autenticação, integrações) | Sim no desktop e no desenvolvimento web; a landing publicada usa proxy de mesma origem | Pública | (vazio no dev → login desativado) | `http://127.0.0.1:8787` |
 | `VITE_REQUIRE_CACTOS_AUTH` | desktop | `true` exige login em dev (builds de produção sempre exigem) | Não | Pública | `false` | `false` |
 | `VITE_CACTOS_TERMS_URL`, `VITE_CACTOS_PRIVACY_URL` | desktop | Links legais | Não | Pública | vazio | `https://…/terms` |
 | `VITE_CACTOS_RELEASES_URL` | desktop | Canal de releases | Não | Pública | vazio | `https://…/releases` |
