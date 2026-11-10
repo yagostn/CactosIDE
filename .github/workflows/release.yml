@@ -287,7 +287,7 @@ jobs:
       - name: Gerar checksums e manifesto opcional
         run: node scripts/generate-release-metadata.mjs --bundle-dir apps/desktop/src-tauri/target/release/bundle --output-dir apps/desktop/src-tauri/target/release/release-metadata --platform "${{ matrix.platform }}" --arch "${{ matrix.arch }}"
       - name: Armazenar artefatos para aprovação manual
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: cactos-ide-signed-${{ matrix.platform }}-${{ matrix.arch }}
           path: |
@@ -315,7 +315,7 @@ jobs:
       - name: Conferir versões, checksums, assinaturas e quatro plataformas
         run: node scripts/stage-github-release.mjs release-input release-stage
       - name: Armazenar arquivos prontos para revisão e aprovação manual
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: cactos-ide-release-stage
           path: release-stage/**
