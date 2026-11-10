@@ -10,7 +10,7 @@ Codex, Claude Code e Gemini CLI, com o seu código sempre na sua máquina.
 </p>
 
 <p>
-<a href="https://github.com/yagostn/cactos-ide-releases/releases/tag/v0.2.0-beta.1"><img alt="Versão" src="https://img.shields.io/badge/vers%C3%A3o-0.2.0--beta.1-2fbf7a?style=flat-square" /></a>
+<a href="https://github.com/yagostn/cactos-ide-releases/releases/tag/v0.2.0-beta.2"><img alt="Versão" src="https://img.shields.io/badge/vers%C3%A3o-0.2.0--beta.2-2fbf7a?style=flat-square" /></a>
 <img alt="Status" src="https://img.shields.io/badge/status-beta-orange?style=flat-square" />
 <a href="https://github.com/yagostn/CactosIDE/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/yagostn/CactosIDE/ci.yml?branch=main&style=flat-square&label=CI" /></a>
 <img alt="Plataformas" src="https://img.shields.io/badge/plataformas-macOS%20%7C%20Windows%20%7C%20Linux-555?style=flat-square" />
@@ -258,7 +258,7 @@ A Cactos usa os CLIs oficiais que você já tem instalados e autenticados. Ela n
 ## 📦 Instalação
 
 > [!IMPORTANT]
-> A versão atual é a **v0.2.0-beta.1**. Ela é destinada a testes e pode conter instabilidades. Os pacotes do updater têm assinatura Tauri; os instaladores ainda não possuem Developer ID/notarização da Apple nem Authenticode da Microsoft.
+> A versão atual é a **v0.2.0-beta.2**. Ela é destinada a testes e pode conter instabilidades. Os pacotes do updater têm assinatura Tauri; os instaladores ainda não possuem Developer ID/notarização da Apple nem Authenticode da Microsoft. Quem já tem a `0.2.0-beta.1` atualiza por dentro do app.
 
 As versões são separadas em três canais:
 
@@ -278,12 +278,12 @@ Cada release terá instaladores para:
 
 Downloads atuais:
 
-- [macOS Apple Silicon](https://github.com/yagostn/cactos-ide-releases/releases/download/v0.2.0-beta.1/Cactos-IDE_0.2.0-beta.1_macos-arm64.dmg)
-- [macOS Intel](https://github.com/yagostn/cactos-ide-releases/releases/download/v0.2.0-beta.1/Cactos-IDE_0.2.0-beta.1_macos-x64.dmg)
-- [Windows x64 Setup](https://github.com/yagostn/cactos-ide-releases/releases/download/v0.2.0-beta.1/Cactos-IDE_0.2.0-beta.1_windows-x64.exe)
-- [Linux x64 AppImage](https://github.com/yagostn/cactos-ide-releases/releases/download/v0.2.0-beta.1/Cactos-IDE_0.2.0-beta.1_linux-x64.AppImage)
+- [macOS Apple Silicon](https://github.com/yagostn/cactos-ide-releases/releases/download/v0.2.0-beta.2/Cactos-IDE_0.2.0-beta.2_macos-arm64.dmg)
+- [macOS Intel](https://github.com/yagostn/cactos-ide-releases/releases/download/v0.2.0-beta.2/Cactos-IDE_0.2.0-beta.2_macos-x64.dmg)
+- [Windows x64 Setup](https://github.com/yagostn/cactos-ide-releases/releases/download/v0.2.0-beta.2/Cactos-IDE_0.2.0-beta.2_windows-x64.exe)
+- [Linux x64 AppImage](https://github.com/yagostn/cactos-ide-releases/releases/download/v0.2.0-beta.2/Cactos-IDE_0.2.0-beta.2_linux-x64.AppImage)
 
-Consulte também as [notas da versão](docs/releases/v0.2.0-beta.1.md), os [checksums](https://github.com/yagostn/cactos-ide-releases/releases/download/v0.2.0-beta.1/SHA256SUMS.txt) e a [página oficial de releases](https://github.com/yagostn/cactos-ide-releases/releases). A landing exige uma conta Cactos antes de iniciar o download.
+Consulte também as [notas da versão](docs/releases/v0.2.0-beta.2.md), os [checksums](https://github.com/yagostn/cactos-ide-releases/releases/download/v0.2.0-beta.2/SHA256SUMS.txt) e a [página oficial de releases](https://github.com/yagostn/cactos-ide-releases/releases). A landing exige uma conta Cactos antes de iniciar o download.
 
 ---
 
