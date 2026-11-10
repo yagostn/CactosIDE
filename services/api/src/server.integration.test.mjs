@@ -1107,7 +1107,7 @@ test('endpoint público do updater serve somente manifesto validado', async (t) 
 });
 
 test('canais Beta e Produção falham fechado quando não há release completa', async (t) => {
-  const api = await startApi();
+  const api = await startApi('http://localhost:5173', { CACTOS_PUBLIC_RELEASE_REPO: '' });
   t.after(async () => {
     api.child.kill();
     await Promise.race([
