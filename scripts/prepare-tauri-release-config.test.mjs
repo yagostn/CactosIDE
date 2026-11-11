@@ -52,7 +52,7 @@ test('configura assinatura do updater sem inventar assinatura Authenticode', () 
     requireSignedVersion: true,
     windows: { installMode: 'passive' },
   });
-  assert.deepEqual(result.config.bundle.windows, { wix: { version: '0.2.0-2' } });
+  assert.deepEqual(result.config.bundle.windows, { wix: { version: '0.2.0.2' } });
   assert.equal(JSON.stringify(result.config).includes('private-key-for-test-only'), false);
 });
 
@@ -63,7 +63,7 @@ test('gera configuração Windows com certificado, SHA-256 e timestamp HTTPS', (
   });
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(result.config.bundle.windows, {
-    wix: { version: '0.2.0-2' },
+    wix: { version: '0.2.0.2' },
     certificateThumbprint: 'A'.repeat(40),
     digestAlgorithm: 'sha256',
     timestampUrl: 'https://timestamp.example.test/rfc3161',

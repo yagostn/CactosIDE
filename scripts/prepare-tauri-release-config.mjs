@@ -47,9 +47,9 @@ if (!/\/api\/updates\/(?:alpha|beta|production)$/.test(parsed.pathname))
     'CACTOS_UPDATER_ENDPOINT deve terminar em /api/updates/alpha, /beta ou /production.',
   );
 parsed.pathname = parsed.pathname.replace(/\/api\/updates\/(?:alpha|beta|production)$/, `/api/updates/${channel}`);
-// O WiX só aceita prerelease numérico. 0.2.0-beta.2 vira 0.2.0-2 só no MSI.
+// O WiX exige major.minor.patch.build. 0.2.0-beta.2 vira 0.2.0.2 só no MSI.
 const prereleaseNumber = version.match(/-(?:alpha|beta)\.(\d+)$/)?.[1];
-const wixVersion = prereleaseNumber ? version.replace(/-(?:alpha|beta)\.\d+$/, `-${prereleaseNumber}`) : null;
+const wixVersion = prereleaseNumber ? version.replace(/-(?:alpha|beta)\.\d+$/, `.${prereleaseNumber}`) : null;
 if (prereleaseNumber && Number(prereleaseNumber) > 65535)
   throw new Error('O número da pré-release passa de 65535, limite do instalador MSI.');
 const config = {
