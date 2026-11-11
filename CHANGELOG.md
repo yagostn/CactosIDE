@@ -2,10 +2,15 @@
 
 ## Unreleased
 
+## [0.2.0-beta.2] - 2026-11-10
+
+> Atualização do canal Beta. Quem instalou a `0.2.0-beta.1` recebe esta versão pelo updater do app, em Ajustes → Atualizações, sem desinstalar.
+
 - Pipeline preparado para canais Alpha, Beta e Stable.
-- Builds futuros passam a exigir MSI para Windows e DEB para Linux, além de EXE e AppImage.
+- Builds passam a incluir MSI para Windows e DEB para Linux, além de EXE e AppImage.
 - OAuth do Task Hub vinculado à sessão Cactos que iniciou o fluxo.
 - Processos MCP deixam de herdar variáveis de ambiente não autorizadas da IDE.
+- Espaços, revisão e Task Hub atualizados no desktop desde a Beta 1.
 
 ## [0.2.0-beta.1] - 2026-11-10
 

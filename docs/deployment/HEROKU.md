@@ -24,7 +24,9 @@ Conferir o que está contratado: `heroku ps:type -a cactos-ide-api-staging` e `h
 
 ## Variáveis de configuração (`heroku config -a cactos-ide-api-staging`)
 
-Já definidas: `NODE_ENV`, `CACTOS_TRUST_PROXY`, `CACTOS_ALLOWED_ORIGINS` (`tauri://localhost`, `http://tauri.localhost`), `CACTOS_WEB_BASE_URL`, `CACTOS_PUBLIC_RELEASE_REPO`, `CACTOS_TASKHUB_TOKEN_KEY` e `CACTOS_ADMIN_MFA_ENCRYPTION_KEY` (chaves aleatórias guardadas só no Heroku) e `DATABASE_URL` (do add-on).
+Já definidas: `NODE_ENV`, `CACTOS_TRUST_PROXY`, `CACTOS_ALLOWED_ORIGINS`, `CACTOS_WEB_BASE_URL`, `CACTOS_PUBLIC_RELEASE_REPO`, `CACTOS_TASKHUB_TOKEN_KEY` e `CACTOS_ADMIN_MFA_ENCRYPTION_KEY` (chaves aleatórias guardadas só no Heroku) e `DATABASE_URL` (do add-on).
+
+Na produção atual, `CACTOS_ALLOWED_ORIGINS` deve incluir `https://cactoside.vercel.app` além das origens Tauri, e `CACTOS_WEB_BASE_URL` deve ser `https://cactoside.vercel.app`. A landing encaminha `/api/*` ao Heroku por `apps/web/vercel.json`, mantendo os cookies de sessão como first-party. Os callbacks OAuth permanecem cadastrados no Heroku; para o fluxo web, o callback válido continua uma única vez em `/api/auth/oauth/continue/:provider` pela landing antes de consumir o `state` e criar a sessão.
 
 Ainda **não** definidas (dependem de credenciais suas):
 
