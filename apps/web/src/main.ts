@@ -41,7 +41,12 @@ let downloadInProgress = false;
 /** Desliga as animações da landing antes de trocar o conteúdo de `root`. */
 let disposeLandingMotion: (() => void) | null = null;
 
-const apiBase = (import.meta.env.VITE_CACTOS_API_URL ?? '').replace(/\/$/, '');
+// Em produção, a landing usa o proxy /api da própria origem (Vercel). Assim,
+// cookies HttpOnly continuam sendo first-party mesmo com a API hospedada no Heroku.
+// A variável explícita permanece útil para desenvolvimento e ambientes isolados.
+const apiBase = (
+  import.meta.env.VITE_CACTOS_API_URL ?? (import.meta.env.PROD ? window.location.origin : '')
+).replace(/\/$/, '');
 const configuredWhatsAppUrl = readWhatsAppUrl(import.meta.env.VITE_CACTOS_WHATSAPP_URL ?? '');
 const app = document.querySelector<HTMLDivElement>('#app');
 if (!app) throw new Error('Container da landing não encontrado.');
@@ -735,7 +740,7 @@ function renderPublicRelease(): string {
     })
     .join('');
   const notes = release ? `<details><summary>Notas da versão</summary><p>${escapeHtml(release.notes || 'Sem notas publicadas.')}</p></details>` : '';
-  return `${status}<div class="release-os-grid">${cards}</div>${notes}<p class="release-arch-hint">No Mac, escolha Apple Silicon para chips M1 ou mais novos e Intel para processadores Intel. O chip aparece em Sobre este Mac.</p><p class="release-arch-hint">Na primeira abertura, o macOS e o Windows pedem uma confirmação, porque os instaladores ainda não têm certificado da Apple nem da Microsoft. <a href="/docs/instalacao#liberar-o-app-na-primeira-abertura">Veja como liberar o app</a>.</p>`;
+  return `${status}<div class="release-os-grid">${cards}</div>${notes}<p class="release-arch-hint">No Mac, escolha Apple Silicon para chips M1 ou mais novos e Intel para processadores Intel. O chip aparece em Sobre este Mac.</p><p class="release-arch-hint">Na primeira abertura, o macOS e o Windows pedem uma confirmação, porque os instaladores ainda não têm certificado da Apple nem da Microsoft. <a href="/docs/instalacao#avisos-de-seguranca-na-primeira-abertura">Veja como liberar o app</a>.</p>`;
 }
 
 function refreshReleasePanel(): void {

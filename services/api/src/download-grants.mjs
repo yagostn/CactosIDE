@@ -1,3 +1,50 @@
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+const MAX_ARTIFACT_REDIRECTS = 3;
+
+function isGithubReleaseDownload(url) {
+  return (
+    url.protocol === 'https:' &&
+    url.hostname === 'github.com' &&
+    /^\/[^/]+\/[^/]+\/releases\/download\/[^/]+\/[^/]+$/.test(url.pathname)
+  );
+}
+
+function isGithubReleaseAssetHost(hostname) {
+  return (
+    hostname === 'release-assets.githubusercontent.com' ||
+    hostname === 'objects.githubusercontent.com' ||
+    hostname === 'objects-origin.githubusercontent.com' ||
+    /^github-production-release-asset-[a-z0-9]+\.s3(?:\.[a-z0-9-]+)?\.amazonaws\.com$/.test(hostname)
+  );
+}
+
+function canFollowArtifactRedirect(url) {
+  return url.protocol === 'https:' && (isGithubReleaseDownload(url) || isGithubReleaseAssetHost(url.hostname));
+}
+
+/**
+ * Baixa o instalador configurado. O GitHub responde 302 para o CDN de releases;
+ * só esse salto é seguido, e apenas para hosts públicos do próprio GitHub.
+ */
+export async function fetchConfiguredArtifact(artifactUrl, fetcher = fetch) {
+  let current = new URL(artifactUrl);
+  for (let hop = 0; hop <= MAX_ARTIFACT_REDIRECTS; hop += 1) {
+    const response = await fetcher(current, {
+      redirect: 'manual',
+      headers: { 'User-Agent': 'Cactos-IDE-download', Accept: '*/*' },
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!REDIRECT_STATUSES.has(response.status)) return response;
+    const location = response.headers.get('location');
+    await response.body?.cancel?.();
+    if (!location || hop === MAX_ARTIFACT_REDIRECTS) return response;
+    const next = new URL(location, current);
+    if (!canFollowArtifactRedirect(next)) return response;
+    current = next;
+  }
+  throw new Error('artifact_redirect_loop');
+}
+
 export async function claimDownloadGrant(database, tokenHash, claimedAt) {
   const result = await database
     .prepare(

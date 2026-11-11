@@ -47,6 +47,11 @@ if (!/\/api\/updates\/(?:alpha|beta|production)$/.test(parsed.pathname))
     'CACTOS_UPDATER_ENDPOINT deve terminar em /api/updates/alpha, /beta ou /production.',
   );
 parsed.pathname = parsed.pathname.replace(/\/api\/updates\/(?:alpha|beta|production)$/, `/api/updates/${channel}`);
+// O WiX exige major.minor.patch.build. 0.2.0-beta.2 vira 0.2.0.2 só no MSI.
+const prereleaseNumber = version.match(/-(?:alpha|beta)\.(\d+)$/)?.[1];
+const wixVersion = prereleaseNumber ? version.replace(/-(?:alpha|beta)\.\d+$/, `.${prereleaseNumber}`) : null;
+if (prereleaseNumber && Number(prereleaseNumber) > 65535)
+  throw new Error('O número da pré-release passa de 65535, limite do instalador MSI.');
 const config = {
   bundle: { createUpdaterArtifacts: true },
   plugins: {
@@ -61,6 +66,7 @@ const config = {
 config.bundle.macOS = {
   signingIdentity: macosSigning === 'adhoc' ? '-' : appleSigningIdentity,
 };
+if (wixVersion) config.bundle.windows = { wix: { version: wixVersion } };
 if (windowsThumbprint) {
   if (!/^[a-fA-F0-9]{40}$/.test(windowsThumbprint))
     throw new Error(
@@ -79,6 +85,7 @@ if (windowsThumbprint) {
   if (timestamp.protocol !== 'https:')
     throw new Error('WINDOWS_CERTIFICATE_TIMESTAMP_URL precisa usar HTTPS.');
   config.bundle.windows = {
+    ...(config.bundle.windows ?? {}),
     certificateThumbprint: windowsThumbprint,
     digestAlgorithm: 'sha256',
     timestampUrl: timestamp.toString(),
