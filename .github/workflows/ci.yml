@@ -127,7 +127,7 @@ jobs:
       - name: Gerar checksums e metadados do artefato
         run: node scripts/generate-release-metadata.mjs --bundle-dir apps/desktop/src-tauri/target/release/bundle --output-dir apps/desktop/src-tauri/target/release/release-metadata --platform "${{ matrix.platform }}" --arch "${{ matrix.arch }}"
       - name: Publicar artefato de CI
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: cactos-ide-${{ matrix.platform }}-${{ matrix.arch }}
           path: |
