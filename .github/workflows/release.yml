@@ -26,7 +26,7 @@ jobs:
       VITE_CACTOS_API_URL: ${{ vars.CACTOS_API_URL }}
       VITE_REQUIRE_CACTOS_AUTH: 'true'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
         with:
           version: 10.28.0
@@ -96,7 +96,7 @@ jobs:
       VITE_CACTOS_API_URL: ${{ vars.CACTOS_API_URL }}
       VITE_REQUIRE_CACTOS_AUTH: 'true'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
         with:
           version: 10.28.0
@@ -303,7 +303,7 @@ jobs:
       CACTOS_UPDATER_PUBLIC_KEY: ${{ vars.CACTOS_UPDATER_PUBLIC_KEY }}
       CACTOS_VERIFY_SIGNATURES: 'true'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Verificador criptográfico dos pacotes Tauri
         run: sudo apt-get update && sudo apt-get install -y minisign
       - name: Baixar bundles dos quatro targets do mesmo workflow
