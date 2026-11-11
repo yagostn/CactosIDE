@@ -95,7 +95,7 @@ jobs:
         run: node scripts/validate-release-stage.mjs release-stage "$VERSION_TAG"
       - name: Obter token de escopo mínimo para o repositório público
         id: release-token
-        uses: actions/create-github-app-token@v2
+        uses: actions/create-github-app-token@v3
         with:
           app-id: ${{ vars.CACTOS_RELEASES_APP_ID }}
           private-key: ${{ secrets.CACTOS_RELEASES_APP_PRIVATE_KEY }}
