@@ -29,7 +29,7 @@ export function TerminalThemeSettings({ preferences, update }: Props) {
           {TERMINAL_THEME_OPTIONS.map(({ id, label }) => {
             const palette = id === 'custom' ? resolved : resolveTerminalTheme({ theme: id, custom: preferences.terminalCustom });
             return (
-              <button key={id} type="button" role="radio" aria-label={`Paleta ${label}`} aria-checked={preferences.terminalTheme === id} data-active={preferences.terminalTheme === id || undefined} onClick={() => update('terminalTheme', id)}>
+              <button key={id} type="button" role="radio" aria-label={label} aria-checked={preferences.terminalTheme === id} data-active={preferences.terminalTheme === id || undefined} onClick={() => update('terminalTheme', id)}>
                 <span className="cx-term-palette-preview" style={{ background: palette.background ?? '#0a0b0d', color: palette.foreground ?? '#fff' }} aria-hidden>
                   <span>Aa</span><i style={{ background: palette.red ?? '#f2777a' }} /><i style={{ background: palette.green ?? '#7ee2a8' }} /><i style={{ background: palette.blue ?? '#6cb6ff' }} />
                 </span>

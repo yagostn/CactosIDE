@@ -90,7 +90,7 @@ export function SettingsPage({ projectPath, dirtyFileCount, initialCategory = 'g
               <div className="cx-settings-host-label"><span className="cx-settings-host-label-icon"><Server size={14} /></span><span><small>ESCOPO</small><strong>Host de configuração</strong></span></div>
               <label className="cx-settings-host-select-wrap" htmlFor="settings-host">
                 <span className="cx-settings-host-kind" aria-hidden>{hostId === 'local' ? <Monitor size={16} /> : <Server size={16} />}</span>
-                <select id="settings-host" className="cx-settings-host-select" value={hostId} onChange={(event) => setHostId(event.target.value)} aria-label="Selecionar computador ou host SSH">
+                <select id="settings-host" className="cx-settings-host-select" value={hostId} onChange={(event) => setHostId(event.target.value)} aria-label="Host">
                   <option value="local">Computador local</option>
                   {sshConnections.map((connection) => <option key={connection.id} value={connection.id}>SSH · {connection.name}</option>)}
                 </select>

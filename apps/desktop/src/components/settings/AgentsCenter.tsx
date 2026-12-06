@@ -136,6 +136,7 @@ export function AgentsCenter({ hostId, sshConnections, onRunAgentLogin, advanced
                 key={mode}
                 type="button"
                 role="radio"
+                aria-label={PERMISSION_LABEL[mode].title}
                 aria-checked={selected}
                 className="ag-access-option"
                 data-selected={selected || undefined}
@@ -336,7 +337,7 @@ function InstalledRow({ agent, status, host, hostId, local, isDefault, open, aut
                   ? `Segue a permissão global: ${PERMISSION_LABEL[host.globalMode].title}.`
                   : PERMISSION_LABEL[item].description;
                 const Icon = item === 'global' ? Settings2 : item === 'ask' ? ShieldCheck : item === 'auto' ? Zap : LockKeyhole;
-                return <button key={item} type="button" role="radio" aria-checked={selected} disabled={!supported} className="ag-individual-permission" data-selected={selected || undefined} data-danger={item === 'full' || undefined} onClick={() => onMode(item)}>
+                return <button key={item} type="button" role="radio" aria-label={title} aria-checked={selected} disabled={!supported} className="ag-individual-permission" data-selected={selected || undefined} data-danger={item === 'full' || undefined} onClick={() => onMode(item)}>
                   <span className="ag-individual-permission-icon"><Icon size={15} aria-hidden /></span>
                   <span className="ag-individual-permission-copy"><strong>{title}</strong><small>{supported ? description : `${agent.name} não oferece este modo.`}</small></span>
                   <span className="ag-individual-permission-check" aria-hidden>{selected && <Check size={14} />}</span>
