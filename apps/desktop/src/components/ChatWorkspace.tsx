@@ -64,6 +64,7 @@ type ChatWorkspaceProps = {
 };
 
 type FailedChatRequest = { text: string; files: ChatAttachment[]; images: MediaFile[]; tempId: string };
+type PendingWriteApproval = FailedChatRequest & { requestId: string };
 type ChatLine = ChatLineLike;
 
 const CHAT_AGENT_KEY = 'cactos-ide.chat-agent.v1';
@@ -102,6 +103,7 @@ export function ChatWorkspace({ project, initialProvider, initialPrompt, initial
   const [sandbox, setSandbox] = useState<'read-only' | 'workspace-write'>(() => loadPreferences().agentSandbox);
   const [error, setError] = useState('');
   const [failedPrompt, setFailedPrompt] = useState<FailedChatRequest | null>(null);
+  const [pendingWriteApproval, setPendingWriteApproval] = useState<PendingWriteApproval | null>(null);
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [stuck, setStuck] = useState(true);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -312,6 +314,7 @@ export function ChatWorkspace({ project, initialProvider, initialPrompt, initial
     setBusy(true);
     setError('');
     setFailedPrompt(null);
+    setPendingWriteApproval(null);
     setStuck(true);
     // Só passa o argumento de imagens quando há imagens (sessões sem mídia seguem exatamente como antes).
     const imageArgs: [string[]] | [] = images.length ? [images.map((image) => image.path)] : [];
@@ -349,23 +352,54 @@ export function ChatWorkspace({ project, initialProvider, initialPrompt, initial
       const message = runtimeErrorMessage(caught, 'Não foi possível iniciar a sessão do agente.');
       const requestId = /escrita exige aprovação; solicitação ([0-9a-f-]{36}) criada/i.exec(message)?.[1];
       if (requestId) {
-        // O usuário escolheu enviar diretamente no modo de escrita; registra a autorização
-        // no fluxo existente e repete a mesma solicitação sem interromper o chat.
-        try {
-          await resolveApproval(requestId, 'approved');
-          window.setTimeout(() => { void send(text, files, images, requestId, tempId); }, 0);
-        } catch (approvalError) {
-          setError(runtimeErrorMessage(approvalError, 'Não foi possível autorizar a escrita no projeto.'));
-          setFailedPrompt({ text, files, images, tempId });
-          if (files.length) setAttachments(files);
-          if (images.length) mediaAtt.restore(images);
-        }
+        setPendingWriteApproval({ requestId, text, files, images, tempId });
+        setError('O agente solicitou permissão para modificar arquivos. Aprove para continuar.');
       } else {
         setError(message);
         setFailedPrompt({ text, files, images, tempId });
         if (files.length) setAttachments(files);
         if (images.length) mediaAtt.restore(images);
       }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const approvePendingWrite = async () => {
+    const pending = pendingWriteApproval;
+    if (!pending || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await resolveApproval(pending.requestId, 'approved');
+      setPendingWriteApproval(null);
+      await send(pending.text, pending.files, pending.images, pending.requestId, pending.tempId);
+    } catch (caught) {
+      setError(runtimeErrorMessage(caught, 'Não foi possível autorizar a escrita no projeto.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const denyPendingWrite = async () => {
+    const pending = pendingWriteApproval;
+    if (!pending || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await resolveApproval(pending.requestId, 'denied');
+      setPendingWriteApproval(null);
+      setPrompt(pending.text);
+      setAttachments(pending.files);
+      if (pending.images.length) mediaAtt.restore(pending.images);
+      setLinesBySession((current) => {
+        const next = { ...current };
+        if (pending.tempId.startsWith('pending-')) delete next[pending.tempId];
+        return next;
+      });
+      setError('Solicitação recusada. A mensagem voltou ao campo de edição.');
+    } catch (caught) {
+      setError(runtimeErrorMessage(caught, 'Não foi possível recusar a solicitação de escrita.'));
     } finally {
       setBusy(false);
     }
@@ -529,10 +563,15 @@ export function ChatWorkspace({ project, initialProvider, initialPrompt, initial
       </div>
 
       {error && (
-        <div className="chat-error" role="alert">
+        <div className={`chat-error${pendingWriteApproval ? ' chat-error--approval' : ''}`} role="alert">
           <span>{error}</span>
-          {failedPrompt && <button type="button" disabled={busy} onClick={() => void send(failedPrompt.text, failedPrompt.files, failedPrompt.images, null, failedPrompt.tempId)}><RotateCcw size={12} aria-hidden /> Tentar novamente</button>}
-          <button type="button" aria-label="Dispensar erro" onClick={() => { setError(''); setFailedPrompt(null); }}>×</button>
+          {pendingWriteApproval ? <>
+            <button type="button" disabled={busy} onClick={() => void approvePendingWrite()}>Aprovar e enviar</button>
+            <button type="button" disabled={busy} onClick={() => void denyPendingWrite()}>Negar</button>
+          </> : <>
+            {failedPrompt && <button type="button" disabled={busy} onClick={() => void send(failedPrompt.text, failedPrompt.files, failedPrompt.images, null, failedPrompt.tempId)}><RotateCcw size={12} aria-hidden /> Tentar novamente</button>}
+            <button type="button" aria-label="Dispensar erro" onClick={() => { setError(''); setFailedPrompt(null); }}>×</button>
+          </>}
         </div>
       )}
       <MediaPreviewDialog file={previewFile} onClose={() => setPreviewFile(null)} />
