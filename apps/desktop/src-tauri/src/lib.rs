@@ -8122,13 +8122,16 @@ async fn open_system_notification_settings() -> Result<(), AppError> {
     };
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     return Err(AppError::Terminal(
-        "A abertura direta das configurações de notificações não é compatível com este sistema.".into(),
+        "A abertura direta das configurações de notificações não é compatível com este sistema."
+            .into(),
     ));
 
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     {
         let status = command.status().map_err(|error| {
-            AppError::Terminal(format!("não foi possível abrir as configurações do sistema: {error}"))
+            AppError::Terminal(format!(
+                "não foi possível abrir as configurações do sistema: {error}"
+            ))
         })?;
         if !status.success() {
             return Err(AppError::Terminal(
@@ -15543,11 +15546,34 @@ fn install_background_tray(app: &tauri::App) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Abrir Cactos IDE", true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
     let settings = MenuItem::with_id(app, "settings", "Configurações", true, None::<&str>)?;
-    let updates = MenuItem::with_id(app, "updates", "Verificar atualizações…", true, None::<&str>)?;
+    let updates = MenuItem::with_id(
+        app,
+        "updates",
+        "Verificar atualizações…",
+        true,
+        None::<&str>,
+    )?;
     let separator_quit = PredefinedMenuItem::separator(app)?;
-    let quit_completely = MenuItem::with_id(app, "quit-completely", "Sair completamente…", true, None::<&str>)?;
+    let quit_completely = MenuItem::with_id(
+        app,
+        "quit-completely",
+        "Sair completamente…",
+        true,
+        None::<&str>,
+    )?;
     let quit = MenuItem::with_id(app, "quit", "Sair", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &separator, &settings, &updates, &separator_quit, &quit_completely, &quit])?;
+    let menu = Menu::with_items(
+        app,
+        &[
+            &open,
+            &separator,
+            &settings,
+            &updates,
+            &separator_quit,
+            &quit_completely,
+            &quit,
+        ],
+    )?;
     let icon = Image::from_bytes(include_bytes!("../../public/brand/cactos-mark-white.png"))?;
     let app_handle = app.handle().clone();
 
@@ -15562,13 +15588,19 @@ fn install_background_tray(app: &tauri::App) -> tauri::Result<()> {
                     let _ = window.set_focus();
                 }
                 match event.id().as_ref() {
-                    "settings" => { let _ = app.emit("background-menu-action", "settings"); }
-                    "updates" => { let _ = app.emit("background-menu-action", "updates"); }
+                    "settings" => {
+                        let _ = app.emit("background-menu-action", "settings");
+                    }
+                    "updates" => {
+                        let _ = app.emit("background-menu-action", "updates");
+                    }
                     _ => {}
                 }
             }
             "quit" => {
-                if let Some(window) = app.get_webview_window("main") { let _ = window.hide(); }
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.hide();
+                }
             }
             "quit-completely" => app.exit(0),
             _ => {}

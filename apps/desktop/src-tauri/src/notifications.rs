@@ -41,20 +41,24 @@ fn send_native_notification(
             .sound_name("NSUserNotificationDefaultSoundName")
             .schedule_raw(delivery_time)
             .map(|_| ())
-            .map_err(|error| {
-                AppError::Terminal(format!("o macOS recusou a notificação: {error}"))
-            })
+            .map_err(|error| AppError::Terminal(format!("o macOS recusou a notificação: {error}")))
     }
     #[cfg(not(target_os = "macos"))]
     {
         let builder = app.notification().builder();
-        let builder = if let Some(id) = id { builder.id(id) } else { builder };
+        let builder = if let Some(id) = id {
+            builder.id(id)
+        } else {
+            builder
+        };
         builder
             .title(title)
             .body(body)
             .sound("default")
             .show()
-            .map_err(|error| AppError::Terminal(format!("o sistema recusou a notificação: {error}")))
+            .map_err(|error| {
+                AppError::Terminal(format!("o sistema recusou a notificação: {error}"))
+            })
     }
 }
 
