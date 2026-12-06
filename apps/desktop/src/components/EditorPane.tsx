@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Editor, { DiffEditor, loader, type Monaco, type OnMount } from '@monaco-editor/react';
 import * as monaco from 'monaco-editor';
+// O build modular do Monaco não registra o serviço de TypeScript por padrão.
+// O EditorPane configura o serviço ao montar qualquer arquivo, então a
+// contribuição precisa estar no bundle antes do primeiro onMount.
+import 'monaco-editor/language/typescript/monaco.contribution.js';
 import { monacoThemeName, normalizeEditorTheme, registerEditorThemes, type EditorThemeChoice } from '../lib/editor-themes';
 import EditorWorker from 'monaco-editor/editor/editor.worker?worker';
 import JsonWorker from 'monaco-editor/language/json/json.worker?worker';
@@ -196,11 +200,14 @@ export function EditorPane({ project, filePath, openFiles, diffOriginal, revealL
     setEditorReady(true);
     // Monaco roda fora do tsconfig do projeto. Habilitar JSX explicitamente
     // evita que arquivos .tsx apareçam cobertos por diagnósticos falsos.
-    monaco.languages.typescript.typescriptDefaults.setCompilerOptions({
-      ...monaco.languages.typescript.typescriptDefaults.getCompilerOptions(),
-      allowNonTsExtensions: true,
-      jsx: monaco.languages.typescript.JsxEmit.Preserve,
-    });
+    const typescript = monaco.languages?.typescript;
+    if (typescript?.typescriptDefaults) {
+      typescript.typescriptDefaults.setCompilerOptions({
+        ...typescript.typescriptDefaults.getCompilerOptions(),
+        allowNonTsExtensions: true,
+        jsx: typescript.JsxEmit.Preserve,
+      });
+    }
     if (typeof editor.addCommand === 'function' && monaco?.KeyMod && monaco?.KeyCode) {
       editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
         void saveRef.current();

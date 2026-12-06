@@ -7,6 +7,7 @@ import { TooltipProvider } from './shared/Tooltip';
 const mocks = vi.hoisted(() => ({ read: vi.fn(), write: vi.fn(), watch: vi.fn(), unwatch: vi.fn(), checkpoint: vi.fn(), listeners: new Map<string, (event: { payload: unknown }) => void>() }));
 
 vi.mock('monaco-editor', () => ({}));
+vi.mock('monaco-editor/language/typescript/monaco.contribution.js', () => ({}));
 vi.mock('monaco-editor/editor/editor.worker?worker', () => ({ default: class {} }));
 vi.mock('monaco-editor/language/json/json.worker?worker', () => ({ default: class {} }));
 vi.mock('monaco-editor/language/css/css.worker?worker', () => ({ default: class {} }));
