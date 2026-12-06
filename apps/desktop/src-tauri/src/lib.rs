@@ -12155,7 +12155,7 @@ async fn git_create_branch(
         .filter(|value| !value.is_empty())
         .map(validate_git_branch)
         .transpose()?;
-    if let Some(base) = base_ref.as_deref() {
+    if let Some(base) = base_ref.as_ref() {
         let commit_ref = format!("{base}^{{commit}}");
         run_git(
             &project_path,
@@ -12163,7 +12163,7 @@ async fn git_create_branch(
         )
         .map_err(|_| AppError::Git("a branch base informada não existe".into()))?;
     }
-    let output = match base_ref.as_deref() {
+    let output = match base_ref.as_ref() {
         Some(base) => run_git(&project_path, &["switch", "-c", branch, base])?,
         None => run_git(&project_path, &["switch", "-c", branch])?,
     };
