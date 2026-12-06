@@ -130,6 +130,54 @@ pub async fn create_local(db: &SqlitePool, name: &str) -> Result<Tenant, AppErro
     })
 }
 
+/// Renomeia um espaço local sem alterar os projetos e demais dados vinculados a ele.
+pub async fn rename_local(
+    db: &SqlitePool,
+    tenant_id: &str,
+    name: &str,
+) -> Result<Tenant, AppError> {
+    let clean = name.trim();
+    if clean.chars().count() < 2 || clean.chars().count() > 80 {
+        return Err(AppError::Permission(
+            "Nome deve ter de 2 a 80 caracteres.".into(),
+        ));
+    }
+    let tenant = sqlx::query_as::<_, Tenant>(
+        "SELECT id, kind, name, remote_org_id, role FROM tenants WHERE id = ?",
+    )
+    .bind(tenant_id)
+    .fetch_optional(db)
+    .await?
+    .ok_or_else(|| AppError::Permission("Espaço local desconhecido".into()))?;
+    if tenant.id == "personal" || !tenant.id.starts_with("local:") || tenant.kind != "personal" {
+        return Err(AppError::Permission(
+            "Somente espaços locais podem ser editados".into(),
+        ));
+    }
+    let duplicate: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM tenants WHERE kind = 'personal' AND name = ? COLLATE NOCASE AND id != ?",
+    )
+    .bind(clean)
+    .bind(tenant_id)
+    .fetch_one(db)
+    .await?;
+    if duplicate > 0 {
+        return Err(AppError::Permission(
+            "Já existe um espaço local com este nome.".into(),
+        ));
+    }
+    sqlx::query("UPDATE tenants SET name = ?, updated_at = ? WHERE id = ?")
+        .bind(clean)
+        .bind(Utc::now().to_rfc3339())
+        .bind(tenant_id)
+        .execute(db)
+        .await?;
+    Ok(Tenant {
+        name: clean.into(),
+        ..tenant
+    })
+}
+
 /// Exclui um espaço local e seus registros da IDE. Os diretórios dos projetos nunca são tocados.
 pub async fn delete_local(db: &SqlitePool, tenant_id: &str) -> Result<(), AppError> {
     let tenant = sqlx::query_as::<_, (String, String)>("SELECT id, kind FROM tenants WHERE id = ?")
@@ -557,6 +605,15 @@ pub(crate) async fn tenancy_create_local(
     state: tauri::State<'_, crate::AppState>,
 ) -> Result<Tenant, AppError> {
     create_local(&crate::pool(&state)?, &name).await
+}
+
+#[tauri::command]
+pub(crate) async fn tenancy_rename_local(
+    tenant_id: String,
+    name: String,
+    state: tauri::State<'_, crate::AppState>,
+) -> Result<Tenant, AppError> {
+    rename_local(&crate::pool(&state)?, &tenant_id, &name).await
 }
 
 #[tauri::command]

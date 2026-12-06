@@ -34,6 +34,10 @@ export async function createLocalWorkspace(name: string): Promise<Tenant> {
   if (!isTauriRuntime) throw new Error('Espaços locais só estão disponíveis no app desktop.');
   return invoke<Tenant>('tenancy_create_local', { name });
 }
+export async function renameLocalWorkspace(tenantId: string, name: string): Promise<Tenant> {
+  if (!isTauriRuntime) throw new Error('Espaços locais só podem ser editados no app desktop.');
+  return invoke<Tenant>('tenancy_rename_local', { tenantId, name });
+}
 export async function deleteLocalWorkspace(tenantId: string): Promise<void> {
   if (!isTauriRuntime) throw new Error('Espaços locais só podem ser excluídos no app desktop.');
   await invoke('tenancy_delete_local', { tenantId });
@@ -49,7 +53,10 @@ export async function fetchRemoteWorkspaces(signedIn: boolean): Promise<RemoteWo
     credentials: 'include',
     headers: { 'content-type': 'application/json', ...cactosSessionHeaders() },
   });
-  if (response.status === 404) throw new Error('Este servidor ainda não oferece organizações. Espaços locais continuam disponíveis.');
+  if (response.status === 404)
+    throw new Error(
+      'Este servidor ainda não oferece organizações. Espaços locais continuam disponíveis.',
+    );
   if (!response.ok) throw new Error('Não foi possível carregar seus Workspaces.');
   return ((await response.json()) as { workspaces: RemoteWorkspace[] }).workspaces;
 }
@@ -62,7 +69,10 @@ export async function createOrganization(name: string): Promise<{ id: string }> 
     body: JSON.stringify({ name }),
   });
   if (!response.ok) {
-    if (response.status === 404) throw new Error('Este servidor ainda não oferece organizações. Crie um espaço local ou atualize a API.');
+    if (response.status === 404)
+      throw new Error(
+        'Este servidor ainda não oferece organizações. Crie um espaço local ou atualize a API.',
+      );
     const body = (await response.json().catch(() => ({}))) as { message?: string };
     throw new Error(body.message ?? 'Não foi possível criar a organização.');
   }
@@ -105,7 +115,20 @@ export async function syncOrganizationPolicies(workspaces: RemoteWorkspace[]): P
 }
 
 export type NotificationPref = { event: string; enabled: boolean };
-export type NotificationEntry = { id: number; sourceKey: string; tenantId: string; projectPath: string; taskId: string | null; sessionId: string | null; agent: string | null; kind: string; title: string; body: string; createdAt: string; readAt: string | null };
+export type NotificationEntry = {
+  id: number;
+  sourceKey: string;
+  tenantId: string;
+  projectPath: string;
+  taskId: string | null;
+  sessionId: string | null;
+  agent: string | null;
+  kind: string;
+  title: string;
+  body: string;
+  createdAt: string;
+  readAt: string | null;
+};
 export const NOTIFICATION_LABELS: Record<string, string> = {
   agent_completed: 'Agente concluiu uma tarefa',
   terminal_ended: 'Sessão CLI encerrada',
@@ -120,6 +143,7 @@ export const notifications = {
   set: (tenantId: string, event: string, enabled: boolean) =>
     invoke<void>('notification_pref_set', { tenantId, event, enabled }),
   sendTest: () => invoke<void>('notification_send_test'),
-  list: (tenantId: string) => invoke<NotificationEntry[]>('notification_entries_list', { tenantId }),
+  list: (tenantId: string) =>
+    invoke<NotificationEntry[]>('notification_entries_list', { tenantId }),
   markRead: (id: number) => invoke<void>('notification_entry_mark_read', { id }),
 };

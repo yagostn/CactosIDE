@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useRef, useState, type FormEvent } from 'react';
-import { Building2, Check, ChevronDown, Plus, Trash2, User } from 'lucide-react';
+import { Building2, Check, ChevronDown, Pencil, Plus, Trash2, User } from 'lucide-react';
 import { CactosAuthContext } from '../AuthGate';
 import { Menu, MenuItem, MenuLabel, MenuSeparator } from '../shared/Menu';
 import { Modal } from '../shared/Modal';
@@ -11,6 +11,7 @@ import {
   fetchRemoteWorkspaces,
   listTenants,
   PERSONAL_TENANT,
+  renameLocalWorkspace,
   setActiveTenant,
   syncOrganizationPolicies,
   syncTenants,
@@ -26,7 +27,12 @@ import { askConfirm } from '../shared/dialogs';
  * Trocar de Workspace não encerra terminais, processos nem agentes: só muda o que é listado.
  */
 /** Rótulo discreto do tipo de espaço: Pessoal, Local (neste computador) ou Equipe (organização). */
-export const tenantTag = (tenant: Pick<Tenant, 'id' | 'kind'>): string => (tenant.kind === 'organization' ? 'Equipe' : tenant.id === PERSONAL_TENANT.id ? 'Pessoal' : 'Local');
+export const tenantTag = (tenant: Pick<Tenant, 'id' | 'kind'>): string =>
+  tenant.kind === 'organization'
+    ? 'Equipe'
+    : tenant.id === PERSONAL_TENANT.id
+      ? 'Pessoal'
+      : 'Local';
 
 /**
  * `variant="home"` mostra o mesmo seletor na Home (sem sidebar): gatilho maior, menu agrupado em "Seus espaços" e "Equipes" e
@@ -37,6 +43,7 @@ export function WorkspaceSwitcher({ variant = 'sidebar' }: { variant?: 'sidebar'
   const { active, tenants, set, bump } = useTenancyStore();
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState<Tenant | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [spaceName, setSpaceName] = useState('');
@@ -93,27 +100,35 @@ export function WorkspaceSwitcher({ variant = 'sidebar' }: { variant?: 'sidebar'
 
   const create = async (event: FormEvent) => {
     event.preventDefault();
-    if (spaceName.trim().length < 2 || busy || !creating) return;
+    if (spaceName.trim().length < 2 || busy || (!creating && !editing)) return;
     setBusy(true);
     setFormError(null);
     try {
-      const created = await createLocalWorkspace(spaceName.trim());
-      await choose(created.id);
-      setCreating(false);
+      if (editing) {
+        await renameLocalWorkspace(editing.id, spaceName.trim());
+        const [current, all] = await Promise.all([activeTenant(), listTenants()]);
+        set(current, all);
+        bump();
+        setEditing(null);
+      } else {
+        const created = await createLocalWorkspace(spaceName.trim());
+        await choose(created.id);
+        setCreating(false);
+      }
       setSpaceName('');
     } catch (caught) {
-      setFormError(caught instanceof Error ? caught.message : 'Não foi possível criar o espaço.');
+      setFormError(caught instanceof Error ? caught.message : 'Não foi possível salvar o espaço.');
     } finally {
       setBusy(false);
     }
   };
 
-  const removeLocal = async () => {
-    const tenant = active;
-    if (!tenant || tenant.id === PERSONAL_TENANT.id || tenant.kind !== 'personal' || busy) return;
+  const removeLocal = async (tenant: Tenant) => {
+    if (tenant.id === PERSONAL_TENANT.id || tenant.kind !== 'personal' || busy) return;
     const confirmed = await askConfirm({
       title: `Excluir espaço “${tenant.name}”?`,
-      description: 'Os projetos, configurações e histórico deste espaço serão removidos da IDE. As pastas e os arquivos no seu computador não serão apagados.',
+      description:
+        'Os projetos, configurações e histórico deste espaço serão removidos da IDE. As pastas e os arquivos no seu computador não serão apagados.',
       confirmLabel: 'Excluir espaço',
       destructive: true,
     });
@@ -134,19 +149,51 @@ export function WorkspaceSwitcher({ variant = 'sidebar' }: { variant?: 'sidebar'
 
   const shown = active ?? tenants[0];
   const teamSpaces = tenants.filter((tenant) => tenant.kind === 'organization');
-  const renderItem = (tenant: Tenant, close: () => void) => (
-    <MenuItem
-      key={tenant.id}
-      icon={tenant.kind === 'personal' ? <User size={14} /> : <Building2 size={14} />}
-      trailing={tenant.id === shown?.id ? <Check size={13} aria-hidden /> : undefined}
-      onSelect={() => {
-        close();
-        void choose(tenant.id).catch((caught) => setError(caught instanceof Error ? caught.message : 'Não foi possível trocar de espaço.'));
-      }}
-    >
-      {tenant.name}{home && tenantTag(tenant) !== tenant.name && <small className="cx-menu-tag">{tenantTag(tenant)}</small>}
-    </MenuItem>
-  );
+  const renderItem = (tenant: Tenant, close: () => void) => {
+    const local = tenant.kind === 'personal' && tenant.id !== PERSONAL_TENANT.id;
+    const select = () => {
+      close();
+      void choose(tenant.id).catch((caught) =>
+        setError(caught instanceof Error ? caught.message : 'Não foi possível trocar de espaço.'),
+      );
+    };
+    return (
+      <div className="cx-workspace-menu-row" key={tenant.id}>
+        <MenuItem
+          icon={tenant.kind === 'personal' ? <User size={14} /> : <Building2 size={14} />}
+          trailing={tenant.id === shown?.id ? <Check size={13} aria-hidden /> : undefined}
+          onSelect={select}
+          title={tenant.name}
+        >
+          {tenant.name}
+          {home && tenantTag(tenant) !== tenant.name && (
+            <small className="cx-menu-tag">{tenantTag(tenant)}</small>
+          )}
+        </MenuItem>
+        {local && (
+          <span className="cx-workspace-menu-actions">
+            <button
+              type="button"
+              role="menuitem"
+              className="cx-workspace-menu-action"
+              aria-label={`Editar espaço ${tenant.name}`}
+              title={`Editar ${tenant.name}`}
+              onClick={() => { close(); setSpaceName(tenant.name); setFormError(null); setEditing(tenant); }}
+            ><Pencil size={13} aria-hidden /></button>
+            <button
+              type="button"
+              role="menuitem"
+              className="cx-workspace-menu-action cx-workspace-menu-action--danger"
+              aria-label={`Excluir espaço ${tenant.name}`}
+              title={`Excluir ${tenant.name}`}
+              disabled={busy}
+              onClick={() => { close(); void removeLocal(tenant); }}
+            ><Trash2 size={13} aria-hidden /></button>
+          </span>
+        )}
+      </div>
+    );
+  };
   return (
     <>
       <Menu
@@ -156,14 +203,20 @@ export function WorkspaceSwitcher({ variant = 'sidebar' }: { variant?: 'sidebar'
           <button
             ref={ref}
             type="button"
-            className={home ? 'cx-workspace-switcher cx-workspace-switcher--home' : 'cx-workspace-switcher'}
+            className={
+              home ? 'cx-workspace-switcher cx-workspace-switcher--home' : 'cx-workspace-switcher'
+            }
             aria-haspopup="menu"
             aria-expanded={open}
             aria-controls={open ? menuId : undefined}
             title={error ?? `Workspace atual: ${shown?.name ?? 'Pessoal'}`}
             onClick={toggle}
           >
-            {shown?.kind === 'organization' ? <Building2 size={home ? 16 : 13} aria-hidden /> : <User size={home ? 16 : 13} aria-hidden />}
+            {shown?.kind === 'organization' ? (
+              <Building2 size={home ? 16 : 13} aria-hidden />
+            ) : (
+              <User size={home ? 16 : 13} aria-hidden />
+            )}
             <span className="cx-truncate">{shown?.name ?? 'Pessoal'}</span>
             <ChevronDown size={home ? 14 : 12} aria-hidden />
           </button>
@@ -172,7 +225,9 @@ export function WorkspaceSwitcher({ variant = 'sidebar' }: { variant?: 'sidebar'
         {(close) => (
           <>
             {home && <MenuLabel>Seus espaços</MenuLabel>}
-            {(tenants.length ? tenants : [PERSONAL_TENANT]).filter((tenant) => !home || tenant.kind !== 'organization').map((tenant) => renderItem(tenant, close))}
+            {(tenants.length ? tenants : [PERSONAL_TENANT])
+              .filter((tenant) => !home || tenant.kind !== 'organization')
+              .map((tenant) => renderItem(tenant, close))}
             {home && teamSpaces.length > 0 && (
               <>
                 <MenuSeparator />
@@ -183,28 +238,35 @@ export function WorkspaceSwitcher({ variant = 'sidebar' }: { variant?: 'sidebar'
             <MenuSeparator />
             <MenuItem
               icon={home ? <Plus size={14} /> : <User size={14} />}
-              onSelect={() => { close(); setFormError(null); setCreating(true); }}
+              onSelect={() => {
+                close();
+                setFormError(null);
+                setCreating(true);
+              }}
             >
               {home ? 'Criar espaço de trabalho' : 'Criar espaço local'}
             </MenuItem>
-            {shown && shown.id !== PERSONAL_TENANT.id && shown.kind === 'personal' && (
-              <MenuItem
-                icon={<Trash2 size={14} />}
-                destructive
-                title={`Excluir o espaço local ${shown.name}`}
-                onSelect={() => { close(); void removeLocal(); }}
-              >
-                Excluir espaço
-              </MenuItem>
-            )}
             {error && <small className="cx-menu-note">{error}</small>}
           </>
         )}
       </Menu>
-      <Modal open={creating} onOpenChange={(open) => { if (!open) { setCreating(false); setFormError(null); } }} title={home ? 'Criar espaço de trabalho' : 'Criar espaço local'} width={420}>
+      <Modal
+        open={creating || editing !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setCreating(false);
+            setEditing(null);
+            setFormError(null);
+          }
+        }}
+        title={
+          editing ? 'Editar espaço local' : home ? 'Criar espaço de trabalho' : 'Criar espaço local'
+        }
+        width={420}
+      >
         <form onSubmit={(event) => void create(event)}>
           <label htmlFor="space-name" className="cx-label">
-            Nome
+            {editing ? 'Novo nome' : 'Nome'}
           </label>
           <input
             id="space-name"
@@ -214,11 +276,17 @@ export function WorkspaceSwitcher({ variant = 'sidebar' }: { variant?: 'sidebar'
             autoFocus
             onChange={(event) => setSpaceName(event.target.value)}
           />
-          <p className="cx-menu-note">Este espaço fica neste computador e mantém seus projetos separados do Pessoal.</p>
+          <p className="cx-menu-note">
+            {editing
+              ? 'A alteração muda apenas o nome. Projetos e arquivos continuam no mesmo lugar.'
+              : 'Este espaço fica neste computador e mantém seus projetos separados do Pessoal.'}
+          </p>
           {formError && <p role="alert">{formError}</p>}
-          <Button type="submit" disabled={spaceName.trim().length < 2 || busy}>
-            Criar
-          </Button>
+          <div className="cx-modal-footer">
+            <Button variant="primary" type="submit" disabled={spaceName.trim().length < 2 || busy}>
+              {editing ? 'Salvar alterações' : 'Criar'}
+            </Button>
+          </div>
         </form>
       </Modal>
     </>

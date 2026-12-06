@@ -202,6 +202,8 @@ export function loadPreferences(): Preferences {
   }
 }
 
+let systemThemeListenerRegistered = false;
+
 export function applySavedAppearance(): void {
   const preferences = loadPreferences();
   const root = document.documentElement;
@@ -227,8 +229,17 @@ export function applySavedAppearance(): void {
   root.dataset.density = preferences.density;
   root.dataset.motion = preferences.motion ? 'enabled' : 'reduced';
   root.dataset.minimap = preferences.minimap ? 'true' : 'false';
-  root.dataset.theme = preferences.theme.toLowerCase().replaceAll(' ', '-');
+  // Use o tema efetivamente aplicado. Quando followSystem está ativo, a
+  // preferência salva pode ser diferente do tema que o sistema está usando.
+  root.dataset.theme = theme.name.toLowerCase().replaceAll(' ', '-');
   root.lang = preferences.language;
+
+  if (!systemThemeListenerRegistered && typeof window !== 'undefined' && window.matchMedia) {
+    systemThemeListenerRegistered = true;
+    window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => {
+      if (loadPreferences().followSystem) applySavedAppearance();
+    });
+  }
 }
 
 /** Estado reativo das preferências persistidas; aplica aparência e notifica o restante da IDE. */

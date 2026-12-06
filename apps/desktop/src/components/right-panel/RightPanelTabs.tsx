@@ -1,5 +1,5 @@
 import { useRef, type KeyboardEvent } from 'react';
-import { Activity, Bot, ClipboardCheck, FolderTree, GitBranch, type LucideIcon } from 'lucide-react';
+import { Activity, Bot, ClipboardCheck, FolderTree, GitBranch, Gauge, type LucideIcon } from 'lucide-react';
 import { formatShortcut } from '../../lib/platform';
 import { RIGHT_TABS, type RightTab } from '../../stores/right-panel-store';
 import { Tooltip } from '../shared/Tooltip';
@@ -8,6 +8,7 @@ const TABS: Record<RightTab, { label: string; icon: LucideIcon; shortcut?: strin
   files: { label: 'Arquivos', icon: FolderTree, shortcut: ['Mod', 'Shift', 'E'] },
   git: { label: 'Git', icon: GitBranch, shortcut: ['Mod', 'Shift', 'G'] },
   processes: { label: 'Processos', icon: Activity, shortcut: ['Mod', 'Shift', 'Y'] },
+  resources: { label: 'Recursos da máquina', icon: Gauge },
   agents: { label: 'Agentes', icon: Bot },
   review: { label: 'Revisar alterações dos agentes', icon: ClipboardCheck },
 };

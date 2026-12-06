@@ -46,6 +46,12 @@ function safeFit(fit: FitAddon) {
   }
 }
 
+/** As abas de terminal seguem o fundo preto do Orca; o painel lateral respeita o tema escolhido. */
+function terminalThemeForVariant(preferences: ReturnType<typeof readTerminalPreferences>, variant: 'tab' | 'panel') {
+  if (variant !== 'tab') return resolveTerminalTheme(preferences);
+  return { ...resolveTerminalTheme({ ...preferences, theme: 'black' }), background: '#000000', cursorAccent: '#000000' };
+}
+
 type TerminalOutput = { sessionId: string; data: string };
 type TerminalExit = { sessionId: string; code: number | null };
 
@@ -59,7 +65,7 @@ export function TerminalView({ project, workspaceId = null, sshConnectionId = nu
   const [, setShell] = useState('');
   const [, setRecords] = useState<TerminalRecord[]>([]);
   const [reconnectAttempt, setReconnectAttempt] = useState(0);
-  const [background, setBackground] = useState(() => resolveTerminalTheme(readTerminalPreferences()).background ?? '#0a0b0d');
+  const [background, setBackground] = useState(() => terminalThemeForVariant(readTerminalPreferences(), variant).background ?? '#000000');
   const onSessionIdRef = useRef(onSessionId);
   const onShellRef = useRef(onShell);
   const onAgentDetectedRef = useRef(onAgentDetected);
@@ -107,7 +113,7 @@ export function TerminalView({ project, workspaceId = null, sshConnectionId = nu
       customGlyphs: true,
       minimumContrastRatio: MIN_TERMINAL_CONTRAST,
       scrollback: preferences.scrollback,
-      theme: resolveTerminalTheme(preferences),
+      theme: terminalThemeForVariant(preferences, variant),
     });
     const fit = new FitAddon();
     terminal.loadAddon(fit);
@@ -126,6 +132,9 @@ export function TerminalView({ project, workspaceId = null, sshConnectionId = nu
         if (terminalRef.current !== terminal) return;
         terminal.options.fontFamily = preferences.fontFamily;
         safeFit(fit);
+        // A troca da fonte pode mudar o número de colunas sem redimensionar o contêiner.
+        // Sincroniza a PTY explicitamente para CLIs de tela cheia não manterem um layout antigo.
+        if (sessionRef.current) void resizeTerminal(sessionRef.current, terminal.rows, terminal.cols);
         terminal.refresh(0, terminal.rows - 1);
       });
     }).catch(() => undefined);
@@ -212,7 +221,13 @@ export function TerminalView({ project, workspaceId = null, sshConnectionId = nu
         if (replay) terminal.write(replay, inspectAgentBanner);
         terminal.onData((data) => { void writeTerminal(session.id, data); });
         terminal.onResize(({ rows, cols }) => { void resizeTerminal(session.id, rows, cols); });
+        // O xterm pode abrir enquanto a aba ainda está terminando o layout. Nesse caso o
+        // primeiro fit mantém 24x80 e CLIs de tela cheia desenham só nessa área menor.
+        // Refaz o fit depois que o PTY está pronto e envia as dimensões finais antes de lançar o agente.
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        safeFit(fit);
         await resizeTerminal(session.id, terminal.rows, terminal.cols);
+        terminal.refresh(0, terminal.rows - 1);
         terminal.focus();
         const input = initialInputRef.current;
         if (created && input) {
@@ -240,14 +255,14 @@ export function TerminalView({ project, workspaceId = null, sshConnectionId = nu
     };
     const applyPreferences = () => {
       const next = readTerminalPreferences();
-      const theme = resolveTerminalTheme(next);
+      const theme = terminalThemeForVariant(next, variant);
       terminal.options.theme = theme;
       terminal.options.fontSize = next.fontSize;
       terminal.options.lineHeight = next.lineHeight;
       terminal.options.fontFamily = next.fontFamily;
       terminal.options.cursorBlink = next.cursorBlink;
       terminal.options.scrollback = next.scrollback;
-      setBackground(theme.background ?? '#0a0b0d');
+      setBackground(theme.background ?? (variant === 'tab' ? '#000000' : '#0a0b0d'));
       fitTerminal();
     };
     const observer = new ResizeObserver(fitTerminal);

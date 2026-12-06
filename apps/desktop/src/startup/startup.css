@@ -187,7 +187,7 @@
 .fr-card-name small { font-size: 11.5px; color: var(--fr-text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fr-card-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: auto; }
 .fr-login-overlay { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 20px; background: rgba(0, 0, 0, .78); }
-.fr-login-dialog { width: min(760px, 100%); padding: 20px; border: 1px solid var(--fr-border-soft); border-radius: 16px; background: var(--fr-surface); box-shadow: 0 20px 70px rgba(0, 0, 0, .5); }
+.fr-login-dialog { width: min(760px, 100%); padding: 20px; color: var(--platform-foreground, var(--fr-text)); border: 1px solid var(--platform-border, var(--fr-border-soft)); border-radius: 16px; background: var(--platform-card, var(--fr-surface)); box-shadow: 0 20px 70px rgba(0, 0, 0, .5); }
 .fr-login-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 8px; }
 .fr-login-terminal { height: min(420px, 55vh); margin: 16px 0; border: 1px solid var(--fr-border-soft); border-radius: 10px; overflow: hidden; background: #0b0d0e; padding: 8px; }
 .fr-path { font-family: var(--font-mono, ui-monospace, monospace); font-size: 11px; color: var(--fr-text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

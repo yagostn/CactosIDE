@@ -2,6 +2,14 @@
    Os tokens de tema (--background, --foreground, --border…) continuam
    sendo definidos por applySavedAppearance; aqui ficam os tokens estruturais. */
 :root {
+  /* Cores semânticas estáveis para superfícies de diálogo, inclusive em telas
+     de inicialização que usam uma paleta visual própria no restante da tela. */
+  --platform-background: var(--background);
+  --platform-surface: var(--surface);
+  --platform-card: var(--card);
+  --platform-foreground: var(--foreground);
+  --platform-border: var(--border);
+
   --cactos-green: #10ad78;
   --cactos-green-hover: #14c488;
   --cactos-green-soft: color-mix(in oklab, var(--cactos-green) 16%, transparent);

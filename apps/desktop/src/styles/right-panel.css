@@ -142,6 +142,21 @@
 
 /* ───────── processos ───────── */
 .cx-processes { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; min-width: 0; }
+.cx-resources { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; min-width: 0; }
+.cx-resource-overview { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 14px; border-bottom: 1px solid var(--border-subtle); }
+.cx-resource-stat { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 6px; min-width: 0; color: var(--text-secondary); font-size: 12px; }
+.cx-resource-stat strong { color: var(--text-primary); font-size: 15px; font-weight: 500; white-space: nowrap; }
+.cx-resource-stat strong small { color: var(--text-secondary); font-size: 12px; font-weight: 400; }
+.cx-resource-meter { grid-column: 1 / -1; height: 6px; overflow: hidden; border-radius: 99px; background: var(--surface-hover); }
+.cx-resource-meter i { display: block; height: 100%; border-radius: inherit; background: var(--cactos-green); transition: width 180ms ease; }
+.cx-resource-table-head, .cx-resource-process { display: grid; grid-template-columns: minmax(0, 1fr) 48px 76px; align-items: center; gap: 8px; padding: 7px 12px; }
+.cx-resource-table-head { position: sticky; top: 0; border-bottom: 1px solid var(--border-subtle); color: var(--text-secondary); background: var(--surface); font-size: 11px; }
+.cx-resource-table-head span:not(:first-child), .cx-resource-process > span:not(:first-child) { text-align: right; }
+.cx-resource-processes { flex: 1; min-height: 0; overflow-y: auto; }
+.cx-resource-process { min-height: 30px; color: var(--text-secondary); font-size: 11px; }
+.cx-resource-process:hover { background: var(--surface-hover); }
+.cx-resource-process-name { overflow: hidden; color: var(--text-primary); text-overflow: ellipsis; white-space: nowrap; }
+.cx-resource-process-name small { margin-left: 4px; color: var(--text-faint); }
 .cx-proc-header { flex: 0 0 auto; padding: 8px 0 0; border-bottom: 1px solid var(--border-subtle); }
 .cx-proc-title { display: flex; align-items: center; gap: 6px; padding: 0 10px 6px 14px; font-size: 13px; }
 .cx-proc-header .cx-segmented { margin: 0 10px 4px; }

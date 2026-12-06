@@ -76,6 +76,7 @@ import { TerminalTab } from './components/terminal/TerminalTab';
 import { UpdateDialog } from './components/UpdateDialog';
 import {
   addExistingProject,
+  archiveProject,
   selectDirectory,
   createWorkspace,
   renameWorkspace,
@@ -110,7 +111,7 @@ import {
 import { basename } from './lib/agent-meta';
 import { readTerminalPreferences } from './lib/terminal-theme';
 import { resolveShortcut } from './lib/shortcuts';
-import type { WorktreeItem } from './lib/workspace-options';
+import { type WorktreeItem } from './lib/workspace-options';
 import { useIdeStore } from './stores/ide-store';
 import { useLayoutStore } from './stores/layout-store';
 import { useTenancyStore } from './stores/tenancy-store';
@@ -1434,6 +1435,24 @@ export function App() {
     setView('workspace');
   }
 
+  async function removeProject(project: Project) {
+    const accepted = await askConfirm({
+      title: `Remover “${project.name}” da Cactos IDE?`,
+      description: 'A pasta e os arquivos no disco serão preservados. Os canvases e demais dados do projeto também serão mantidos e reaparecerão ao adicionar a pasta novamente.',
+      confirmLabel: 'Remover projeto',
+      destructive: true,
+    });
+    if (!accepted) return;
+    try {
+      await archiveProject(project.id);
+      setProjects(useIdeStore.getState().projects.filter((item) => item.id !== project.id));
+      if (useIdeStore.getState().activeProject?.id === project.id) closeProject();
+      setNotice(`“${project.name}” foi removido da lista. A pasta continua no disco.`);
+    } catch (error) {
+      setNotice(runtimeErrorMessage(error, 'Não foi possível remover o projeto.'));
+    }
+  }
+
   const showEmptyHome = booted && activeProject === null;
 
   const runHomeAction = async (action: HomeAction) => {
@@ -1576,7 +1595,7 @@ export function App() {
                   ),
                 );
               }}
-              onCloseProject={closeProject}
+              onRemoveProject={removeProject}
               onOpenSettings={openSettings}
               onRestart={restartApp}
             />
@@ -1910,6 +1929,15 @@ function ChatTab({
     [project?.id, project?.path, tab.cwd],
   );
   const patch = useWorkspaceTabs((state) => state.patch);
+  const onChatMeta = useCallback((agentId: string, firstPrompt: string) => {
+    const title = firstPrompt.replace(/\s+/g, ' ').trim();
+    patch(tab.id, {
+      agentId: tab.agentId ?? agentId,
+      ...(tab.title.startsWith('Chat ·') && title
+        ? { title: title.length > 52 ? `${title.slice(0, 51).trimEnd()}…` : title }
+        : {}),
+    });
+  }, [patch, tab.id, tab.agentId, tab.title]);
   return (
     <ChatWorkspace
       project={effectiveProject}
@@ -1917,6 +1945,7 @@ function ChatTab({
       initialProvider={intent?.provider}
       initialPrompt={intent?.prompt || undefined}
       initialSessionId={tab.sessionId}
+      onChatMeta={onChatMeta}
       onSessionChange={(sessionId) => {
         if (sessionId !== (tab.sessionId ?? null)) patch(tab.id, { sessionId });
       }}

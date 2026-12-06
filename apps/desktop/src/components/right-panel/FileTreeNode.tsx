@@ -88,7 +88,8 @@ export function FileTreeNode({ row, selected, badge, ignored, renaming, onSelect
     return <InlineName initial={entry.name} depth={entry.depth} kind="rename" onCommit={(name) => onCommitRename(entry.path, name)} onCancel={onCancelRename} validate={(name) => validate(name, entry.path.split('/').slice(0, -1).join('/'), entry.name)} />;
 
   const Icon = entry.directory ? folderIcon(entry.expanded) : fileIcon(entry.name).Icon;
-  const tone = entry.directory ? 'folder' : fileIcon(entry.name).tone;
+  // Na árvore, só as pastas recebem destaque verde; os ícones de arquivo seguem o tom neutro.
+  const tone = entry.directory ? 'folder' : 'muted';
   return (
     <div
       role="treeitem"

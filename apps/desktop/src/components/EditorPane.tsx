@@ -31,7 +31,10 @@ monacoEnvironment.MonacoEnvironment = {
     return new EditorWorker();
   },
 };
-loader.config({ monaco });
+loader.config({
+  monaco,
+  'vs/nls': { availableLanguages: { '*': 'pt-br' } },
+});
 
 type EditorPaneProps = {
   project: Project | null;
@@ -126,11 +129,13 @@ export function EditorPane({ project, filePath, openFiles, diffOriginal, revealL
       }).finally(() => { if (!disposed) setLoading(false); });
       return () => { disposed = true; };
     }
-    void readProjectFile(project.path, filePath).then((file) => {
+    void readProjectFile(project.path, filePath).then(async (file) => {
       if (disposed) return;
-      setContent(file.content);
+      const formatted = await formatSourceForEditor(file.content, filePath, preferences.tabSize);
+      if (disposed) return;
+      setContent(formatted);
       setSavedContent(file.content);
-      contentRef.current = file.content;
+      contentRef.current = formatted;
       savedContentRef.current = file.content;
       setExternalContent(null);
     }).catch((caught: unknown) => { if (!disposed) setError(caught instanceof Error ? caught.message : 'Não foi possível abrir o arquivo.'); }).finally(() => { if (!disposed) setLoading(false); });
@@ -180,6 +185,13 @@ export function EditorPane({ project, filePath, openFiles, diffOriginal, revealL
     editorRef.current = editor;
     monacoRef.current = monaco;
     setEditorReady(true);
+    // Monaco roda fora do tsconfig do projeto. Habilitar JSX explicitamente
+    // evita que arquivos .tsx apareçam cobertos por diagnósticos falsos.
+    monaco.languages.typescript.typescriptDefaults.setCompilerOptions({
+      ...monaco.languages.typescript.typescriptDefaults.getCompilerOptions(),
+      allowNonTsExtensions: true,
+      jsx: monaco.languages.typescript.JsxEmit.Preserve,
+    });
     if (typeof editor.addCommand === 'function' && monaco?.KeyMod && monaco?.KeyCode) {
       editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
         void saveRef.current();
@@ -411,12 +423,19 @@ export function EditorPane({ project, filePath, openFiles, diffOriginal, revealL
             fontFamily: preferences.fontFamily,
             lineHeight: preferences.lineHeight,
             tabSize: preferences.tabSize,
+            insertSpaces: true,
+            detectIndentation: false,
+            autoIndent: 'full',
+            formatOnPaste: true,
+            formatOnType: true,
             fontLigatures: preferences.ligatures,
             lineNumbers: 'on',
             padding: { top: 10 },
             wordWrap: preferences.wordWrap ? 'on' : 'off',
             automaticLayout: true,
             scrollBeyondLastLine: false,
+            guides: { indentation: true, bracketPairs: true, highlightActiveIndentation: true },
+            bracketPairColorization: { enabled: true },
           }}
           onMount={onEditorMount}
         />
@@ -588,4 +607,28 @@ function languageFromPath(filePath: string | null): string {
   };
   if (baseName === 'dockerfile' || baseName.startsWith('dockerfile.')) return 'dockerfile';
   return languages[extension ?? ''] ?? 'plaintext';
+}
+
+/** Formata o buffer automaticamente ao abrir código. Se um formato não for suportado ou o arquivo tiver sintaxe incompleta, mantém o conteúdo original. */
+async function formatSourceForEditor(source: string, path: string, tabSize: number): Promise<string> {
+  const language = languageFromPath(path);
+  const configurations: Record<string, { parser: string; plugins: Array<() => Promise<import('prettier').Plugin>> }> = {
+    typescript: { parser: 'typescript', plugins: [async () => (await import('prettier/plugins/typescript')) as unknown as import('prettier').Plugin] },
+    javascript: { parser: 'babel', plugins: [async () => (await import('prettier/plugins/babel')) as unknown as import('prettier').Plugin, async () => (await import('prettier/plugins/estree')) as unknown as import('prettier').Plugin] },
+    json: { parser: 'jsonc', plugins: [async () => (await import('prettier/plugins/babel')) as unknown as import('prettier').Plugin, async () => (await import('prettier/plugins/estree')) as unknown as import('prettier').Plugin] },
+    html: { parser: 'html', plugins: [async () => (await import('prettier/plugins/html')) as unknown as import('prettier').Plugin] },
+    css: { parser: 'css', plugins: [async () => (await import('prettier/plugins/postcss')) as unknown as import('prettier').Plugin] },
+    scss: { parser: 'scss', plugins: [async () => (await import('prettier/plugins/postcss')) as unknown as import('prettier').Plugin] },
+    less: { parser: 'less', plugins: [async () => (await import('prettier/plugins/postcss')) as unknown as import('prettier').Plugin] },
+    markdown: { parser: 'markdown', plugins: [async () => (await import('prettier/plugins/markdown')) as unknown as import('prettier').Plugin] },
+    yaml: { parser: 'yaml', plugins: [async () => (await import('prettier/plugins/yaml')) as unknown as import('prettier').Plugin] },
+  };
+  const config = configurations[language];
+  if (!config || !source.trim()) return source;
+  try {
+    const [{ format }, ...plugins] = await Promise.all([import('prettier/standalone'), ...config.plugins.map((load) => load())]);
+    return await format(source, { parser: config.parser, plugins, tabWidth: tabSize, useTabs: false, semi: true, singleQuote: true, trailingComma: 'all' });
+  } catch {
+    return source;
+  }
 }

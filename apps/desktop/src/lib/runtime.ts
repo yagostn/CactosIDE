@@ -75,6 +75,9 @@ export type {
   WorkflowRun,
   WorkspaceConnection,
 } from '@cactos-ide/shared-types';
+
+export type MachineProcessUsage = { pid: number; name: string; cpuPercent: number; memoryBytes: number };
+export type MachineResourceSnapshot = { cpuPercent: number; memoryUsedBytes: number; memoryTotalBytes: number; processes: MachineProcessUsage[] };
 import {
   agentAdapterInfoSchema,
   agentEventSchema,
@@ -314,6 +317,12 @@ export async function inspectVscodeSettings(): Promise<VscodeImportPreview> {
 export async function listProjects(): Promise<Project[]> {
   if (!isTauriRuntime) return [];
   return invoke<Project[]>('list_projects');
+}
+
+/** Oculta o projeto da lista da IDE, mantendo os arquivos e seus canvases no banco para restauração posterior. */
+export async function archiveProject(projectId: string): Promise<void> {
+  if (!isTauriRuntime) throw new Error('Remover projetos exige a janela Tauri.');
+  await invoke<void>('archive_project', { projectId });
 }
 
 export async function createProject(name: string, path: string): Promise<Project> {
@@ -597,6 +606,11 @@ export async function listProcesses(projectPath: string): Promise<ProcessRecord[
   return processRecordSchema
     .array()
     .parse(await invoke<unknown[]>('list_processes', { projectPath }));
+}
+
+export async function machineResourceSnapshot(): Promise<MachineResourceSnapshot> {
+  if (!isTauriRuntime) return { cpuPercent: 0, memoryUsedBytes: 0, memoryTotalBytes: 0, processes: [] };
+  return invoke<MachineResourceSnapshot>('machine_resource_snapshot');
 }
 
 export async function checkProcessHealth(projectPath: string, port: number): Promise<boolean> {

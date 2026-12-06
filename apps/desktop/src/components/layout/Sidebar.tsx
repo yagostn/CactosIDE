@@ -39,7 +39,7 @@ type SidebarProps = {
   onOpenAgents: () => void;
   onOpenAgentSession: (project: Project, cwd: string, sessionId: string) => void;
   onOpenCliAgentTab: (tabId: string) => void;
-  onCloseProject?: (project: Project) => void;
+  onRemoveProject?: (project: Project) => void;
   onRenameCanvas?: (workspace: Workspace, name: string) => Promise<void>;
   onDuplicateCanvas?: (workspace: Workspace, project: Project) => void;
   onDeleteCanvas?: (workspace: Workspace, project: Project) => void;
@@ -60,7 +60,7 @@ export function Sidebar(props: SidebarProps) {
   const {
     activeKind, tasksActive, projects, activeProject, workspacesByProject, activeWorkspace, agentSessions,
     onSearch, onOpenTasks, onOpenKind, onNewInstance, onProjectSelect, onWorkspaceSelect, onCreateWorkspace,
-    onAddProject, onCreateWorktree, onOpenWorktreeTerminal, onOpenWorktreeAsProject, onOpenAgents, onOpenAgentSession, onOpenCliAgentTab, onCloseProject, onRenameCanvas, onDuplicateCanvas, onDeleteCanvas, onOpenSettings,
+    onAddProject, onCreateWorktree, onOpenWorktreeTerminal, onOpenWorktreeAsProject, onOpenAgents, onOpenAgentSession, onOpenCliAgentTab, onRemoveProject, onRenameCanvas, onDuplicateCanvas, onDeleteCanvas, onOpenSettings,
     onRestart, gitRefreshToken = 0,
   } = props;
   const [options, setOptions] = useState<WorkspaceOptions>(loadWorkspaceOptions);
@@ -161,7 +161,7 @@ export function Sidebar(props: SidebarProps) {
             onOpenAgents={onOpenAgents}
             onOpenAgentSession={onOpenAgentSession}
             onOpenCliAgentTab={onOpenCliAgentTab}
-            onCloseProject={onCloseProject}
+            onRemoveProject={onRemoveProject}
             onRenameCanvas={onRenameCanvas}
             onDuplicateCanvas={onDuplicateCanvas}
             onDeleteCanvas={onDeleteCanvas}

@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from 'react';
-import { Bot, Check, ChevronDown, Copy, FolderPlus, MessageSquare, MoreHorizontal, SquareTerminal, TriangleAlert } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Bot, Check, ChevronDown, Copy, FolderPlus, MessageSquare, MoreHorizontal, SquareTerminal, Trash2, TriangleAlert } from 'lucide-react';
 import type { AgentSessionRecord } from '@cactos-ide/shared-types';
 import { agentDisplayName, agentLogo } from '../../lib/agent-meta';
 import {
@@ -12,6 +12,10 @@ import { basename } from '../../lib/agent-meta';
 import { Menu, MenuItem } from '../shared/Menu';
 import type { AgentRow } from '../../lib/sidebar-activity';
 import type { WorktreeActivity } from '../../lib/sidebar-activity';
+import { readJson, writeJson } from '../../lib/safe-storage';
+
+const REMOVED_AGENT_ROWS_KEY = 'cactos-ide.sidebar-removed-agent-rows.v1';
+const isStringList = (value: unknown): value is string[] => Array.isArray(value) && value.every((item) => typeof item === 'string');
 
 type ProjectCardProps = {
   item: WorktreeItem;
@@ -58,6 +62,9 @@ export function ProjectCard({
   const folder = basename(item.path);
   const live = sessions.filter((session) => agentStatusKind(session.status) !== 'none');
   const [agentsOpen, setAgentsOpen] = useState(true);
+  const [removedAgents, setRemovedAgents] = useState<string[]>(() => readJson(REMOVED_AGENT_ROWS_KEY, [], isStringList));
+  const shownAgents = agents.filter((row) => !removedAgents.includes(row.id));
+  useEffect(() => writeJson(REMOVED_AGENT_ROWS_KEY, removedAgents), [removedAgents]);
   const dot = activity === 'attention' ? 'attention' : activity === 'running' ? 'active' : 'complete';
   const dotLabel = activity === 'attention' ? 'Aguardando intervenção ou permissão' : activity === 'running' ? 'Agente ou terminal em execução' : 'Tudo finalizado';
 
@@ -126,16 +133,17 @@ export function ProjectCard({
           </>
         )}
       </Menu>
-      {layout === 'detailed' && show('agent') && agents.length > 0 && (
+      {layout === 'detailed' && show('agent') && shownAgents.length > 0 && (
         <div className="cx-agents" role="group" aria-label="Agentes">
-          {agents.length > 1 && (
+          {shownAgents.length > 1 && (
             <button type="button" className="cx-agents-head" aria-expanded={agentsOpen} onClick={() => setAgentsOpen((value) => !value)}>
-              <span>{agents.length} {agents.some((row) => row.source === 'terminal') ? 'sessões' : 'agentes'}</span>
+              <span>{shownAgents.length} {shownAgents.some((row) => row.source === 'terminal') ? 'sessões' : 'agentes'}</span>
               <ChevronDown size={13} aria-hidden data-open={agentsOpen} />
             </button>
           )}
-          {(agents.length === 1 || agentsOpen) && agents.map((row) => (
-            <button key={`${row.source === 'chat' ? 'chat' : 'terminal'}:${row.id}`} type="button" className="cx-agent-row" data-state={row.state} aria-label={rowLabel(row)} title={rowLabel(row)} onClick={() => row.source === 'chat' ? onOpenAgentSession(row.id) : onOpenCliAgentTab(row.id)}>
+          {(shownAgents.length === 1 || agentsOpen) && shownAgents.map((row) => (
+            <div key={`${row.source === 'chat' ? 'chat' : 'terminal'}:${row.id}`} className="cx-agent-row-wrap">
+            <button type="button" className="cx-agent-row" data-state={row.state} aria-label={rowLabel(row)} title={rowLabel(row)} onClick={() => row.source === 'chat' ? onOpenAgentSession(row.id) : onOpenCliAgentTab(row.id)}>
               <span className="cx-agent-state" aria-label={row.source === 'terminal' ? 'Terminal aberto' : STATE_LABEL[row.state]} role="img">
                 {row.state === 'open' ? <span className="cx-agent-pulse" aria-hidden /> : row.state === 'done' ? <Check size={12} aria-hidden /> : row.state === 'error' ? <TriangleAlert size={12} aria-hidden /> : <span className="cx-agent-pulse" aria-hidden />}
               </span>
@@ -144,6 +152,10 @@ export function ProjectCard({
               <span className="cx-truncate cx-agent-title">{row.title}</span>
               {row.elapsed && <span className="cx-agent-elapsed">{row.elapsed}</span>}
             </button>
+            {row.source === 'chat' && <Menu label={`Ações de ${row.title}`} align="end" width={190} trigger={({ open, toggle, ref, menuId }) => <button ref={ref} type="button" className="cx-agent-more" aria-label={`Ações de ${row.title}`} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined} onClick={toggle}><MoreHorizontal size={14} aria-hidden /></button>}>
+              {(close) => <MenuItem icon={<Trash2 size={14} />} onSelect={() => { close(); setRemovedAgents((items) => [...new Set([...items, row.id])]); }}>Excluir da lista</MenuItem>}
+            </Menu>}
+            </div>
           ))}
         </div>
       )}

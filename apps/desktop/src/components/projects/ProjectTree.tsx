@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { X, ChevronDown, ChevronRight, Copy, FolderOpen, GitBranchPlus, GripVertical, MoreHorizontal, Plus } from 'lucide-react';
+import { Copy, FolderOpen, GitBranchPlus, MoreHorizontal, Plus, Trash2 } from 'lucide-react';
 import type { AgentSessionRecord, Project, SshConnection, Workspace } from '@cactos-ide/shared-types';
 import { agentStatusKind, filterWorktrees, groupWorktrees, sortWorktrees, type WorkspaceOptions, type WorktreeItem } from '../../lib/workspace-options';
 import { projectHostId, samePath } from '../../lib/agent-meta';
@@ -7,7 +7,7 @@ import { readJson, writeJson } from '../../lib/safe-storage';
 import { EmptyState } from '../shared/EmptyState';
 import { IconButton } from '../shared/IconButton';
 import { CanvasIcon } from '../shared/CanvasIcon';
-import { Menu, MenuItem } from '../shared/Menu';
+import { Menu, MenuItem, MenuSeparator } from '../shared/Menu';
 import { CanvasList } from '../canvas/CanvasSidebarItems';
 import { applyManualOrder, readProjectOrder, writeProjectOrder } from '../../lib/project-order';
 import { agentRows, terminalRows, worktreeActivity } from '../../lib/sidebar-activity';
@@ -38,7 +38,7 @@ type ProjectTreeProps = {
   onOpenAgents?: () => void;
   onOpenAgentSession: (project: Project, cwd: string, sessionId: string) => void;
   onOpenCliAgentTab: (tabId: string) => void;
-  onCloseProject?: (project: Project) => void;
+  onRemoveProject?: (project: Project) => void;
   onRenameCanvas?: (workspace: Workspace, name: string) => Promise<void>;
   onDuplicateCanvas?: (workspace: Workspace, project: Project) => void;
   onDeleteCanvas?: (workspace: Workspace, project: Project) => void;
@@ -58,7 +58,7 @@ export function ProjectTree(props: ProjectTreeProps) {
   const {
     projects, activeProject, workspacesByProject, activeWorkspace, gitInfo, agentSessions,
     sshConnections, options, onProjectSelect, onWorkspaceSelect, onCreateWorkspace,
-    onCreateWorktree, onOpenWorktreeTerminal, onOpenWorktreeAsProject, onOpenAgents, onOpenAgentSession, onOpenCliAgentTab, onCloseProject, onRenameCanvas, onDuplicateCanvas, onDeleteCanvas, onCopyPath,
+    onCreateWorktree, onOpenWorktreeTerminal, onOpenWorktreeAsProject, onOpenAgents, onOpenAgentSession, onOpenCliAgentTab, onRemoveProject, onRenameCanvas, onDuplicateCanvas, onDeleteCanvas, onCopyPath,
   } = props;
   const [expanded, setExpanded] = useState<Set<string>>(
     () => new Set(readJson<string[]>(EXPANDED_KEY, [], isStringArray)),
@@ -75,19 +75,23 @@ export function ProjectTree(props: ProjectTreeProps) {
 
   const [savedOrder, setSavedOrder] = useState<string[]>(readProjectOrder);
   const tabs = useWorkspaceTabs((state) => state.tabs);
+  const openChatSessions = useMemo(() => new Set(tabs.filter((tab) => tab.kind === 'chat' && tab.sessionId).map((tab) => tab.sessionId!)), [tabs]);
+  // A árvore mostra o que está aberto/ativo; conversas encerradas continuam no histórico do chat.
+  const visibleAgentSessions = useMemo(() => agentSessions.filter((session) =>
+    openChatSessions.has(session.id) || ['running', 'waiting'].includes(agentStatusKind(session.status))), [agentSessions, openChatSessions]);
   const ordered = useMemo(
     () => (options.projectOrder === 'manual' ? applyManualOrder(projects, savedOrder) : orderProjects(projects, options.projectOrder)),
     [projects, options.projectOrder, savedOrder],
   );
   const canReorder = options.projectOrder === 'manual' && options.groupBy === 'project';
-  const reorder = useRowReorder(ordered.map((project) => project.id), (next) => { setSavedOrder(next); writeProjectOrder(next); });
+  const reorder = useRowReorder(ordered.map((project) => project.id), (next) => { setSavedOrder(next); writeProjectOrder(next); }, { threshold: 6 });
 
   const itemsByProject = useMemo(() => {
     const result = new Map<string, WorktreeItem[]>();
     for (const project of ordered) {
       const info = gitInfo[project.id];
       const hostId = projectHostId(project.path);
-      const sessions = project.id === activeProject?.id ? agentSessions : [];
+      const sessions = project.id === activeProject?.id ? visibleAgentSessions : [];
       const items: WorktreeItem[] = (info?.worktrees ?? [])
         .filter((worktree) => !worktree.bare)
         .map((worktree, index) => {
@@ -109,7 +113,7 @@ export function ProjectTree(props: ProjectTreeProps) {
       result.set(project.id, items);
     }
     return result;
-  }, [ordered, gitInfo, agentSessions, activeProject?.id]);
+  }, [ordered, gitInfo, visibleAgentSessions, activeProject?.id]);
 
   const visibleProjects = ordered.filter((project) => !options.projectIds || options.projectIds.includes(project.id));
   const projectName = (id: string) => projects.find((project) => project.id === id)?.name ?? 'Projeto';
@@ -128,14 +132,14 @@ export function ProjectTree(props: ProjectTreeProps) {
       item={item}
       hostLabel={hostName(item.hostId)}
       projectName={withProjectName ? project.name : undefined}
-      sessions={project.id === activeProject?.id ? agentSessions.filter((session) => samePath(session.cwd, item.path)) : []}
+      sessions={project.id === activeProject?.id ? visibleAgentSessions.filter((session) => samePath(session.cwd, item.path)) : []}
       layout={options.layout}
       properties={options.properties}
       active={project.id === activeProject?.id && item.primary}
-      activity={worktreeActivity(tabs, project.id === activeProject?.id ? agentSessions : [], project.id, project.path, item.path)}
+      activity={worktreeActivity(tabs, project.id === activeProject?.id ? visibleAgentSessions : [], project.id, project.path, item.path)}
       agents={[
         ...terminalRows(tabs, project.id, project.path, item.path),
-        ...(project.id === activeProject?.id ? agentRows(agentSessions.filter((session) => samePath(session.cwd, item.path))) : []),
+        ...(project.id === activeProject?.id ? agentRows(visibleAgentSessions.filter((session) => samePath(session.cwd, item.path))) : []),
       ]}
       onOpen={() => onProjectSelect(project)}
       onOpenTerminal={() => onOpenWorktreeTerminal(project, item.path)}
@@ -207,21 +211,15 @@ export function ProjectTree(props: ProjectTreeProps) {
             data-drop={reorder.drop?.id === project.id ? reorder.drop.placement : undefined}
           >
             <div className="cx-project-row">
-              {canReorder && visibleProjects.length > 1 && (
-                <button type="button" className="cx-reorder-handle" aria-label={`Mover ${project.name} (arraste ou use as setas ↑ ↓)`} title="Arraste para reordenar" {...reorder.handleProps(project.id)}>
-                  <GripVertical size={12} aria-hidden />
-                </button>
-              )}
               <button
                 type="button"
-                className="cx-project-toggle"
+                className={`cx-project-name${canReorder && visibleProjects.length > 1 ? ' cx-project-name-draggable' : ''}`}
+                title={canReorder && visibleProjects.length > 1 ? `${project.path} · Clique para expandir/recolher; arraste para mover` : project.path}
+                aria-label={`${project.name}, ${isOpen ? 'recolher' : 'expandir'}${canReorder && visibleProjects.length > 1 ? '; arraste para mover' : ''}`}
                 aria-expanded={isOpen}
-                aria-label={isOpen ? `Recolher ${project.name}` : `Expandir ${project.name}`}
-                onClick={() => toggle(project.id)}
+                onClick={() => { if (!reorder.consumeClick()) toggle(project.id); }}
+                {...(canReorder && visibleProjects.length > 1 ? reorder.handleProps(project.id) : {})}
               >
-                {isOpen ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
-              </button>
-              <button type="button" className="cx-project-name" title={project.path} onClick={() => onProjectSelect(project)}>
                 {options.properties.includes('avatar') ? (
                   <OwnerAvatar owner={info?.remote?.owner ?? null} fallbackLabel={project.name} />
                 ) : null}
@@ -246,7 +244,10 @@ export function ProjectTree(props: ProjectTreeProps) {
                     <MenuItem icon={<FolderOpen size={14} />} onSelect={() => { close(); onProjectSelect(project); }}>Abrir projeto</MenuItem>
                     <MenuItem icon={<CanvasIcon size={14} />} onSelect={() => { close(); onCreateWorkspace(project); }}>Novo canvas</MenuItem>
                     <MenuItem icon={<Copy size={14} />} onSelect={() => { close(); onCopyPath(project.path); }}>Copiar caminho</MenuItem>
-                    {onCloseProject && <MenuItem icon={<X size={14} />} onSelect={() => { close(); onCloseProject(project); }}>Fechar projeto (voltar à Home)</MenuItem>}
+                    {onRemoveProject && <>
+                      <MenuSeparator />
+                      <MenuItem icon={<Trash2 size={14} />} onSelect={() => { close(); onRemoveProject(project); }}>Remover projeto da IDE</MenuItem>
+                    </>}
                   </>
                 )}
               </Menu>

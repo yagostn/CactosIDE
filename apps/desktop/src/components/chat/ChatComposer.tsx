@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, type FormEvent, type ReactNode } from 'react';
-import { AudioLines, Camera, FileText, ImagePlus, Loader2, Mic, Monitor, Paperclip, Send, Square, SquareDashedMousePointer, X } from 'lucide-react';
+import { Camera, FileText, ImagePlus, Loader2, Mic, Monitor, Paperclip, Send, Square, SquareDashedMousePointer, X } from 'lucide-react';
 import { imagesFromTransfer, type MediaFile } from '../../lib/media';
 import type { CaptureMode } from '../../lib/media-settings';
 import { matchesShortcut, shortcutKeyCode, formatShortcut } from '../../lib/shortcut';
@@ -54,14 +54,15 @@ type Props = {
   onRemoveAttachment: (path: string) => void;
   agentPicker: ReactNode;
   modelPicker: ReactNode;
+  historyButton?: ReactNode;
+  permissionButton?: ReactNode;
+  contextButton?: ReactNode;
   autoFocus?: boolean;
 };
 
 const MAX_HEIGHT = 200;
-const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-
 /** Composer: texto, anexos (arquivo do projeto, imagem, captura de tela, colar, arrastar) e mensagem por voz. */
-export function ChatComposer({ value, onChange, onSubmit, onStop, onAttach, voice, media, running, canSend, disabledReason, enterSends, attachments, onRemoveAttachment, agentPicker, modelPicker, autoFocus }: Props) {
+export function ChatComposer({ value, onChange, onSubmit, onStop, onAttach, voice, media, running, canSend, disabledReason, enterSends, attachments, onRemoveAttachment, agentPicker, modelPicker, historyButton, permissionButton, contextButton, autoFocus }: Props) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
   useLayoutEffect(() => {
@@ -164,19 +165,14 @@ export function ChatComposer({ value, onChange, onSubmit, onStop, onAttach, voic
             </>
           )}
         </Menu>
+        {historyButton}
+        {permissionButton}
         {agentPicker}
         {modelPicker}
         <span className="ds-spacer" />
+        {contextButton}
         {disabledReason && <span className="chat-composer-note" role="status">{disabledReason}</span>}
-        {recording && (
-          <span className="chat-voice-meter" role="status" aria-label={`Gravando ${clock(voice.seconds)}`}>
-            <AudioLines size={13} aria-hidden />
-            <span className="chat-voice-level" aria-hidden><i style={{ width: `${Math.round(voice.level * 100)}%` }} /></span>
-            <span>{clock(voice.seconds)}</span>
-          </span>
-        )}
         {transcribing && <span className="chat-voice-meter" role="status"><Loader2 size={13} className="fr-spin" aria-hidden /> Transcrevendo…</span>}
-        {recording && !voice.pushToTalk && <button type="button" className="chat-voice-cancel" onClick={voice.onCancel} aria-label="Descartar gravação">Descartar</button>}
         <IconButton
           label={recording ? (voice.pushToTalk ? 'Solte para transcrever' : 'Parar e transcrever') : transcribing ? 'Transcrevendo' : `${voice.pushToTalk ? 'Segure para falar' : 'Gravar mensagem de voz'}${voiceShortcut ? ` (${formatShortcut(voiceShortcut)})` : ''}`}
           size="sm"

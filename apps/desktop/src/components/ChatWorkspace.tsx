@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
-import { ArrowDown, ExternalLink, History, Plus, RotateCcw, Search } from 'lucide-react';
+import { ArrowDown, ExternalLink, Gauge, History, Plus, RotateCcw, Search, Shield, ShieldCheck, Check } from 'lucide-react';
 import type { AgentAdapterInfo, AgentEvent, AgentSessionRecord, Project, Workspace } from '@cactos-ide/shared-types';
 import {
   detectAgents,
@@ -35,10 +35,13 @@ import { useVoiceMessage } from './chat/use-voice-message';
 import { readMediaSettings } from '../lib/media-settings';
 import { autoCheckpoint, autoCheckpointNotice } from '../lib/checkpoints';
 import { agentMediaSupport, imageSupport, pickImages, type AgentMediaSupport, type MediaFile } from '../lib/media';
-import { orch, statusTone, STATUS_LABEL, useOrchestrator } from '../lib/orchestrator';
-import { openExecLog, showExecOnCanvas } from '../lib/exec-nav';
-import { Menu } from './shared/Menu';
-import { Badge } from './ui/Controls';
+import { orch } from '../lib/orchestrator';
+import { showExecOnCanvas } from '../lib/exec-nav';
+import { Menu, MenuItem, MenuSeparator } from './shared/Menu';
+import { askConfirm } from './shared/dialogs';
+import { STORAGE_KEY } from './settings/preferences';
+import { useAgentStatuses } from './status-bar/use-agent-statuses';
+import { formatReset } from './status-bar/status-model';
 
 type ChatWorkspaceProps = {
   project: Project | null;
@@ -49,6 +52,7 @@ type ChatWorkspaceProps = {
   initialSessionId?: string | null;
   /** Avisa a aba qual conversa está aberta, para restaurar ao reabrir o app. */
   onSessionChange?: (sessionId: string | null) => void;
+  onChatMeta?: (agentId: string, firstPrompt: string) => void;
   /** "+": abre OUTRA aba de chat em branco (sem isso, limpa a conversa atual). */
   onNewChat?: () => void;
   /** Histórico: se a conversa já está aberta em outra aba, foca essa aba e devolve true. */
@@ -58,8 +62,9 @@ type ChatWorkspaceProps = {
   /** Abre Configurações → Agentes. */
   onOpenAgentSettings?: () => void;
 };
+
+type FailedChatRequest = { text: string; files: ChatAttachment[]; images: MediaFile[]; tempId: string };
 type ChatLine = ChatLineLike;
-type PendingWriteApproval = { id: string; projectPath: string; text: string; files: ChatAttachment[]; images: MediaFile[]; tempId: string; agentId: string; sessionId: string | null; model: string };
 
 const CHAT_AGENT_KEY = 'cactos-ide.chat-agent.v1';
 const SANDBOX_LABEL = { 'read-only': 'somente leitura', 'workspace-write': 'escrita no projeto' } as const;
@@ -81,8 +86,9 @@ function explicitDefaultAgent(): string | null {
   return host.defaultAgent !== 'auto' && ['codex', 'claude', 'gemini'].includes(host.defaultAgent) && isEnabled(host, host.defaultAgent) ? host.defaultAgent : null;
 }
 
-export function ChatWorkspace({ project, workspace, initialProvider, initialPrompt, initialSessionId, onSessionChange, onNewChat, onFocusSession, onOpenSessionInNewTab, onOpenAgentSettings }: ChatWorkspaceProps) {
+export function ChatWorkspace({ project, initialProvider, initialPrompt, initialSessionId, onSessionChange, onChatMeta, onNewChat, onFocusSession, onOpenSessionInNewTab, onOpenAgentSettings }: ChatWorkspaceProps) {
   const [sessions, setSessions] = useState<AgentSessionRecord[]>([]);
+  const { statuses: agentStatuses } = useAgentStatuses(project, sessions);
   const [adapters, setAdapters] = useState<AgentAdapterInfo[]>([]);
   const [adaptersLoaded, setAdaptersLoaded] = useState(false);
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(initialSessionId ?? null);
@@ -93,9 +99,9 @@ export function ChatWorkspace({ project, workspace, initialProvider, initialProm
   const [prompt, setPrompt] = useState(initialPrompt ?? '');
   const [linesBySession, setLinesBySession] = useState<Record<string, ChatLine[]>>({});
   const [busy, setBusy] = useState(false);
+  const [sandbox, setSandbox] = useState<'read-only' | 'workspace-write'>(() => loadPreferences().agentSandbox);
   const [error, setError] = useState('');
-  const [failedPrompt, setFailedPrompt] = useState<string | null>(null);
-  const [pendingWriteApproval, setPendingWriteApproval] = useState<PendingWriteApproval | null>(null);
+  const [failedPrompt, setFailedPrompt] = useState<FailedChatRequest | null>(null);
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [stuck, setStuck] = useState(true);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -103,6 +109,14 @@ export function ChatWorkspace({ project, workspace, initialProvider, initialProm
   const mediaAtt = useMediaAttachments(project?.path ?? null);
   const [mediaSupport, setMediaSupport] = useState<AgentMediaSupport[]>([]);
   const [previewFile, setPreviewFile] = useState<MediaFile | null>(null);
+  useEffect(() => {
+    const syncSandbox = (event: Event) => {
+      const detail = (event as CustomEvent<{ agentSandbox?: unknown }>).detail;
+      if (detail?.agentSandbox === 'read-only' || detail?.agentSandbox === 'workspace-write') setSandbox(detail.agentSandbox);
+    };
+    window.addEventListener('cactos-ide:preferences', syncSandbox);
+    return () => window.removeEventListener('cactos-ide:preferences', syncSandbox);
+  }, []);
   useEffect(() => { void agentMediaSupport().then(setMediaSupport).catch(() => undefined); }, []);
   const submitRef = useRef<(text?: string) => void>(() => undefined);
   const voice = useVoiceMessage({ prompt, setPrompt, setError, projectPath: project?.path ?? null, onAutoSend: (text) => submitRef.current(text) });
@@ -148,7 +162,6 @@ export function ChatWorkspace({ project, workspace, initialProvider, initialProm
     lastProjectKey.current = projectKey;
     setSelectedSessionId(null);
     setLinesBySession({});
-    setPendingWriteApproval(null);
     providerChosen.current = Boolean(initialProvider);
     const remembered = rememberedAgent(project?.id);
     if (remembered && !initialProvider) setProvider(remembered);
@@ -167,6 +180,8 @@ export function ChatWorkspace({ project, workspace, initialProvider, initialProm
       .then((history) => {
         if (cancelled) return;
         const persisted = history.reduce<ChatLine[]>((lines, record) => {
+          // stderr contém logs operacionais da CLI (por exemplo, falhas OAuth do MCP), não mensagens da conversa.
+          if (record.role !== 'user' && record.eventType === 'stderr') return lines;
           if (record.role === 'user') return record.content?.trim() ? [...lines, { id: `history-${record.id}`, role: 'user', text: record.content.trim() }] : lines;
           return appendAgentText(lines, `history-${record.id}`, record.content, record.eventType === 'raw');
         }, []);
@@ -185,6 +200,8 @@ export function ChatWorkspace({ project, workspace, initialProvider, initialProm
     const cleanups: Array<() => void> = [];
     void listen<unknown>('agent-event', (event) => {
       const parsed: AgentEvent = parseAgentEvent(event.payload);
+      // Não exibe saída stderr como se fosse a resposta do agente.
+      if (parsed.eventType === 'stderr') return;
       const raw = parsed.eventType === 'raw';
       if (!raw && !parsed.content?.trim()) return;
       setLinesBySession((current) => ({
@@ -199,18 +216,33 @@ export function ChatWorkspace({ project, workspace, initialProvider, initialProm
     };
   }, [refresh]);
 
-  const { snapshot: orchSnapshot } = useOrchestrator(project && isTauriRuntime ? project.path : null);
-  const linkedTask = selectedSessionId ? (orchSnapshot?.tasks.find((task) => task.sessionId === selectedSessionId) ?? null) : null;
   const selectedSession = useMemo(() => sessions.find((session) => session.id === selectedSessionId) ?? null, [sessions, selectedSessionId]);
+  useEffect(() => {
+    const firstPrompt = selectedSession?.preview?.split(/Contexto de arquivos anexados/)[0].split('\n').map((line) => line.trim()).find(Boolean);
+    if (selectedSession && firstPrompt) onChatMeta?.(selectedSession.agentId, firstPrompt);
+  }, [selectedSession, onChatMeta]);
   const chatLines = selectedSessionId ? (linesBySession[selectedSessionId] ?? []) : [];
-  const activeAgentId = selectedSession?.agentId ?? provider;
   const hostId = project ? projectHostId(project.path) : 'local';
   const enabledAgents = hostSettings(readAgentSettings(), hostId);
   // O chat só lista agentes com protocolo estruturado verificado (Codex, Claude Code, Gemini). Os demais abrem em terminal.
   const chatAdapters = adapters.filter((agent) => agent.installed && agent.capabilities.includes('headless') && !isTextStreamAgent(agent.id) && isEnabled(enabledAgents, agent.id));
   const selectedAdapter = chatAdapters.find((agent) => agent.id === provider);
   const running = busy || selectedSession?.status === 'running';
-  const sandbox = loadPreferences().agentSandbox;
+  const setSandboxPreference = async (next: 'read-only' | 'workspace-write') => {
+    if (next === sandbox) return;
+    if (next === 'workspace-write') {
+      const confirmed = await askConfirm({
+        title: 'Permitir escrita no projeto?',
+        description: 'O agente poderá alterar arquivos. A IDE solicitará aprovação antes de liberar cada operação de escrita.',
+        confirmLabel: 'Permitir escrita',
+      });
+      if (!confirmed) return;
+    }
+    const nextPreferences = { ...loadPreferences(), agentSandbox: next };
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(nextPreferences)); } catch { /* mantém a escolha nesta conversa */ }
+    setSandbox(next);
+    window.dispatchEvent(new CustomEvent('cactos-ide:preferences', { detail: nextPreferences }));
+  };
 
   // Identidade de cada resposta = agente REAL da sessão (metadado persistido), nunca o selecionado agora.
   const responder = (sessionId: string | null): string | null => {
@@ -227,13 +259,11 @@ export function ChatWorkspace({ project, workspace, initialProvider, initialProm
   }, [chatLines.length, busy, stuck]);
 
   const chooseSession = (session: AgentSessionRecord) => {
-    setPendingWriteApproval(null);
     setSelectedSessionId(session.id);
     setProvider(session.agentId);
     setStuck(true);
   };
   const newConversation = () => {
-    setPendingWriteApproval(null);
     if (onNewChat) return onNewChat();
     setSelectedSessionId(null);
     setPrompt('');
@@ -241,7 +271,6 @@ export function ChatWorkspace({ project, workspace, initialProvider, initialProm
     setFailedPrompt(null);
   };
   const chooseAgent = (agentId: string) => {
-    setPendingWriteApproval(null);
     providerChosen.current = true;
     setProvider(agentId);
     setSelectedSessionId(null);
@@ -287,6 +316,7 @@ export function ChatWorkspace({ project, workspace, initialProvider, initialProm
     // Só passa o argumento de imagens quando há imagens (sessões sem mídia seguem exatamente como antes).
     const imageArgs: [string[]] | [] = images.length ? [images.map((image) => image.path)] : [];
     const tempId = retryTempId ?? selectedSessionId ?? `pending-${Date.now()}`;
+    if (!retryTempId) onChatMeta?.(provider, text);
     const sessionSandbox = selectedSession ? selectedSession.sandbox : loadPreferences().agentSandbox;
     if (!retryTempId) setLinesBySession((current) => ({
       ...current,
@@ -318,46 +348,24 @@ export function ChatWorkspace({ project, workspace, initialProvider, initialProm
     } catch (caught) {
       const message = runtimeErrorMessage(caught, 'Não foi possível iniciar a sessão do agente.');
       const requestId = /escrita exige aprovação; solicitação ([0-9a-f-]{36}) criada/i.exec(message)?.[1];
-      const pending = Boolean(requestId);
       if (requestId) {
-        // O backend acabou de criar este ID para este projeto. resolve_approval valida o ID
-        // e o estado; uma listagem adicional não deve bloquear a decisão no chat.
-        setPendingWriteApproval({ id: requestId, projectPath: project.path, text, files, images, tempId, agentId: provider, sessionId: selectedSessionId, model });
-      }
-      if (!pending) {
+        // O usuário escolheu enviar diretamente no modo de escrita; registra a autorização
+        // no fluxo existente e repete a mesma solicitação sem interromper o chat.
+        try {
+          await resolveApproval(requestId, 'approved');
+          window.setTimeout(() => { void send(text, files, images, requestId, tempId); }, 0);
+        } catch (approvalError) {
+          setError(runtimeErrorMessage(approvalError, 'Não foi possível autorizar a escrita no projeto.'));
+          setFailedPrompt({ text, files, images, tempId });
+          if (files.length) setAttachments(files);
+          if (images.length) mediaAtt.restore(images);
+        }
+      } else {
         setError(message);
-        setFailedPrompt(text);
+        setFailedPrompt({ text, files, images, tempId });
+        if (files.length) setAttachments(files);
         if (images.length) mediaAtt.restore(images);
       }
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const decideWriteApproval = async (decision: 'approved' | 'denied') => {
-    const request = pendingWriteApproval;
-    if (!request || busy || !project || request.projectPath !== project.path) return;
-    setBusy(true);
-    try {
-      await resolveApproval(request.id, decision);
-      setPendingWriteApproval(null);
-      if (decision === 'denied') {
-        setError('Acesso de escrita negado. A mensagem não foi enviada ao agente.');
-        setPrompt(request.text);
-        setAttachments(request.files);
-        if (request.images.length) mediaAtt.restore(request.images);
-        return;
-      }
-      if (request.agentId !== provider || request.sessionId !== selectedSessionId || request.model !== model) {
-        setError('A seleção do chat mudou. Reenvie a mensagem para aplicar a aprovação.');
-        setPrompt(request.text);
-        setAttachments(request.files);
-        if (request.images.length) mediaAtt.restore(request.images);
-        return;
-      }
-      await send(request.text, request.files, request.images, request.id, request.tempId);
-    } catch (caught) {
-      setError(runtimeErrorMessage(caught, 'Não foi possível registrar a decisão de aprovação.'));
     } finally {
       setBusy(false);
     }
@@ -367,7 +375,7 @@ export function ChatWorkspace({ project, workspace, initialProvider, initialProm
     const images = mediaAtt.media;
     // Imagem sem texto: a instrução padrão evita enviar uma mensagem vazia ao agente.
     const text = (override ?? prompt).trim() || (images.length ? 'Analise a(s) imagem(ns) anexada(s).' : '');
-    if (!text || busy || pendingWriteApproval || !canSendNow) return;
+    if (!text || busy || !canSendNow) return;
     const files = attachments;
     setPrompt('');
     setAttachments([]);
@@ -400,36 +408,22 @@ export function ChatWorkspace({ project, workspace, initialProvider, initialProm
         : adaptersLoaded && !selectedAdapter
           ? `${agentDisplayName(provider)} não oferece conversa neste host. Escolha outro agente.`
           : mediaReason;
-  const canSend = (Boolean(prompt.trim()) || mediaAtt.media.length > 0) && !busy && !pendingWriteApproval && canSendNow;
+  const canSend = (Boolean(prompt.trim()) || mediaAtt.media.length > 0) && !busy && canSendNow;
 
   const onScroll = () => {
     const node = scrollRef.current;
     if (node) setStuck(node.scrollHeight - node.scrollTop - node.clientHeight < STICK_THRESHOLD);
   };
 
-  return (
-    <main className="cactos-chat-workspace chat-root">
-      <header className="chat-header">
-        <AgentAvatar agentId={activeAgentId} size={22} />
-        <div className="chat-header-title">
-          <strong>{agentDisplayName(activeAgentId)}</strong>
-          <small>{workspace?.name ?? 'Workspace'}{selectedAdapter?.version ? ` · ${selectedAdapter.version}` : ''}{hostId !== 'local' ? ' · SSH' : ''}</small>
-        </div>
-        {selectedSession && <Badge tone={selectedSession.status === 'running' ? 'success' : 'neutral'}>{agentStatusLabel(selectedSession.status)}</Badge>}
-        {linkedTask && (
-          <span className="chat-exec-link" data-testid="chat-exec-link">
-            <Badge tone={statusTone(linkedTask.status)}>Execução: {STATUS_LABEL[linkedTask.status]}</Badge>
-            <button type="button" className="chat-icon-button" title="Mostrar esta execução no Canvas" onClick={() => showExecOnCanvas(linkedTask)}>Canvas</button>
-            <button type="button" className="chat-icon-button" title="Acompanhar logs desta execução" onClick={() => openExecLog(linkedTask)}>Terminal</button>
-          </span>
-        )}
-        <span className="ds-spacer" />
-        <Menu
+  const historyButton = (
+    <Menu
           label="Histórico de conversas"
           align="end"
           width={300}
+          placement="top"
+          anchorSelector=".chat-composer"
           trigger={({ open, toggle, ref, menuId }) => (
-            <button ref={ref} type="button" className="chat-icon-button" aria-label="Histórico de conversas" title="Histórico de conversas" aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined} onClick={toggle}><History size={15} aria-hidden /></button>
+            <button ref={ref} type="button" className="cx-icon-button cx-icon-button--sm" aria-label="Histórico de conversas" title="Histórico de conversas" aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined} onClick={toggle}><History size={15} aria-hidden /></button>
           )}
         >
           {(close) => {
@@ -437,6 +431,8 @@ export function ChatWorkspace({ project, workspace, initialProvider, initialProm
             return (
               <div className="chat-history">
                 <div className="chat-history-head"><strong>Conversas recentes</strong><small>{sessions.length}</small></div>
+                <MenuItem icon={<Plus size={14} />} onSelect={() => { close(); newConversation(); }}>Nova conversa</MenuItem>
+                <MenuSeparator />
                 {sessions.length >= 6 && (
                   <label className="chat-history-search"><Search size={13} aria-hidden /><input type="search" aria-label="Buscar conversas" placeholder="Buscar conversas" value={historyQuery} onChange={(event) => setHistoryQuery(event.target.value)} /></label>
                 )}
@@ -452,9 +448,51 @@ export function ChatWorkspace({ project, workspace, initialProvider, initialProm
               </div>
             );
           }}
-        </Menu>
-        <button type="button" className="chat-icon-button" onClick={newConversation} aria-label="Nova conversa" title="Nova conversa"><Plus size={15} aria-hidden /></button>
-      </header>
+    </Menu>
+  );
+  const usageAgentId = selectedSession?.agentId ?? provider;
+  const usageStatus = agentStatuses.find((status) => status.id === usageAgentId);
+  const usageWindows = usageStatus?.quota?.windows ?? [];
+  const usageLabel = usageWindows.length
+    ? usageWindows.map((window) => `${window.label} ${Math.round(window.usedPercent)}%`).join(' · ')
+    : 'Uso indisponível';
+  const permissionButton = (
+    <Menu
+      label="Permissões do agente"
+      placement="top"
+      width={260}
+      anchorSelector=".chat-composer"
+      trigger={({ open, toggle, ref, menuId }) => (
+        <button ref={ref} type="button" className="chat-composer-icon" aria-label={`Permissão: ${sandbox === 'read-only' ? 'somente leitura' : 'escrita com aprovação'}`} title="Permissões do agente" aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined} onClick={toggle}>
+          {sandbox === 'read-only' ? <Shield size={15} aria-hidden /> : <ShieldCheck size={15} aria-hidden />}
+        </button>
+      )}
+    >
+      {(close) => <div className="chat-permission-menu">
+        <MenuItem icon={<Shield size={14} />} trailing={sandbox === 'read-only' ? <Check size={13} /> : undefined} onSelect={() => { close(); void setSandboxPreference('read-only'); }}>Somente leitura</MenuItem>
+        <MenuItem icon={<ShieldCheck size={14} />} trailing={sandbox === 'workspace-write' ? <Check size={13} /> : undefined} onSelect={() => { close(); void setSandboxPreference('workspace-write'); }}>Escrita com aprovação</MenuItem>
+        <p>As novas conversas pedem sua aprovação antes de modificar arquivos.</p>
+      </div>}
+    </Menu>
+  );
+  const contextButton = (
+    <Menu
+      label="Consumo do agente"
+      placement="top"
+      width={300}
+      anchorSelector=".chat-composer"
+      trigger={({ open, toggle, ref, menuId }) => (
+        <button ref={ref} type="button" className="chat-context-trigger" aria-label={`Consumo de ${agentDisplayName(usageAgentId)}: ${usageLabel}`} title="Consumo informado pelo agente" aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined} onClick={toggle}>
+          <Gauge size={14} aria-hidden /><span>{usageLabel}</span>
+        </button>
+      )}
+    >
+      {() => <div className="chat-context-menu"><strong>Consumo · {agentDisplayName(usageAgentId)}</strong>{usageWindows.length ? <>{usageWindows.map((window) => <div className="chat-usage-window" key={`${window.label}-${window.resetsAt}`}><span>{window.label}</span><b>{Math.round(window.usedPercent)}% usado</b>{window.resetsAt && <small>Zera em {formatReset(window.resetsAt) ?? '—'}</small>}</div>)}<p>Fonte: {usageStatus?.quota?.source ?? 'agente selecionado'}. Os valores são fornecidos pelo agente.</p></> : <p>{usageStatus?.quotaNote ?? 'Este agente não disponibiliza dados de consumo horário ou semanal. A estimativa de texto visível não representa o consumo da conta.'}</p>}</div>}
+    </Menu>
+  );
+
+  return (
+    <main className="cactos-chat-workspace chat-root">
 
       <div className="chat-scroll" ref={scrollRef} onScroll={onScroll}>
         {chatLines.length === 0 ? (
@@ -490,11 +528,11 @@ export function ChatWorkspace({ project, workspace, initialProvider, initialProm
         )}
       </div>
 
-      {(error || pendingWriteApproval) && (
-        <div className={`chat-error${pendingWriteApproval ? ' chat-error--approval' : ''}`} role="alert">
-          <span>{pendingWriteApproval ? 'Este agente precisa de aprovação para escrever no projeto. Autorize apenas se confiar na tarefa.' : error}</span>
-          {pendingWriteApproval ? <><button type="button" disabled={busy} onClick={() => void decideWriteApproval('denied')}>Negar</button><button type="button" disabled={busy} onClick={() => void decideWriteApproval('approved')}>Aprovar e enviar</button></> : failedPrompt && <button type="button" onClick={() => void send(failedPrompt, [])}><RotateCcw size={12} aria-hidden /> Tentar novamente</button>}
-          {!pendingWriteApproval && <button type="button" aria-label="Dispensar erro" onClick={() => { setError(''); setFailedPrompt(null); }}>×</button>}
+      {error && (
+        <div className="chat-error" role="alert">
+          <span>{error}</span>
+          {failedPrompt && <button type="button" disabled={busy} onClick={() => void send(failedPrompt.text, failedPrompt.files, failedPrompt.images, null, failedPrompt.tempId)}><RotateCcw size={12} aria-hidden /> Tentar novamente</button>}
+          <button type="button" aria-label="Dispensar erro" onClick={() => { setError(''); setFailedPrompt(null); }}>×</button>
         </div>
       )}
       <MediaPreviewDialog file={previewFile} onClose={() => setPreviewFile(null)} />
@@ -525,6 +563,9 @@ export function ChatWorkspace({ project, workspace, initialProvider, initialProm
         attachments={attachments}
         onRemoveAttachment={(path) => setAttachments((current) => current.filter((item) => item.path !== path))}
         agentPicker={<AgentPicker adapters={chatAdapters} selected={provider} onSelect={chooseAgent} hostLabel={hostId === 'local' ? 'local' : 'SSH'} sandboxLabel={SANDBOX_LABEL[sandbox]} authById={agentAuth.auth} onOpenAgents={onOpenAgentSettings} />}
+        historyButton={historyButton}
+        permissionButton={permissionButton}
+        contextButton={contextButton}
         modelPicker={<ModelPicker projectId={project?.id} provider={provider} value={model} onChange={(next) => {
           setModel(next);
           try { localStorage.setItem(`cactos-ide.chat-model.v1:${project?.id ?? 'none'}:${provider}`, next); } catch { /* preferência opcional */ }

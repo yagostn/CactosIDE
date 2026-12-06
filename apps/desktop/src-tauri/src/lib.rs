@@ -1068,6 +1068,51 @@ pub struct ProcessRecord {
 
 #[derive(Debug, Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
+pub struct MachineProcessUsage {
+    pub pid: u32,
+    pub name: String,
+    pub cpu_percent: f32,
+    pub memory_bytes: u64,
+}
+
+#[derive(Debug, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct MachineResourceSnapshot {
+    pub cpu_percent: f32,
+    pub memory_used_bytes: u64,
+    pub memory_total_bytes: u64,
+    pub processes: Vec<MachineProcessUsage>,
+}
+
+static MACHINE_RESOURCE_SYSTEM: OnceLock<Mutex<sysinfo::System>> = OnceLock::new();
+
+#[tauri::command]
+fn machine_resource_snapshot() -> Result<MachineResourceSnapshot, AppError> {
+    let system = MACHINE_RESOURCE_SYSTEM.get_or_init(|| Mutex::new(sysinfo::System::new_all()));
+    let mut system = system.lock().map_err(|_| AppError::RuntimeNotInitialized)?;
+    system.refresh_all();
+    let mut processes = system
+        .processes()
+        .iter()
+        .map(|(pid, process)| MachineProcessUsage {
+            pid: pid.as_u32(),
+            name: process.name().to_string_lossy().into_owned(),
+            cpu_percent: process.cpu_usage(),
+            memory_bytes: process.memory(),
+        })
+        .collect::<Vec<_>>();
+    processes.sort_by_key(|process| std::cmp::Reverse(process.memory_bytes));
+    processes.truncate(30);
+    Ok(MachineResourceSnapshot {
+        cpu_percent: system.global_cpu_usage(),
+        memory_used_bytes: system.used_memory(),
+        memory_total_bytes: system.total_memory(),
+        processes,
+    })
+}
+
+#[derive(Debug, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
 pub struct TerminalExit {
     pub session_id: String,
     pub code: Option<u32>,
@@ -7294,7 +7339,7 @@ async fn list_projects(state: State<'_, AppState>) -> Result<Vec<Project>, AppEr
     let database = pool(&state)?;
     let tenant_id = tenancy::active_id(&database).await?;
     let mut projects = sqlx::query_as::<_, Project>(
-        "SELECT id, name, path, created_at, updated_at FROM projects WHERE tenant_id = ? ORDER BY updated_at DESC",
+        "SELECT id, name, path, created_at, updated_at FROM projects WHERE tenant_id = ? AND is_archived = 0 ORDER BY updated_at DESC",
     )
     .bind(tenant_id)
     .fetch_all(&database)
@@ -7306,6 +7351,21 @@ async fn list_projects(state: State<'_, AppState>) -> Result<Vec<Project>, AppEr
         });
     }
     Ok(projects)
+}
+
+#[tauri::command]
+async fn archive_project(project_id: String, state: State<'_, AppState>) -> Result<(), AppError> {
+    let database = pool(&state)?;
+    let tenant_id = tenancy::active_id(&database).await?;
+    let result = sqlx::query("UPDATE projects SET is_archived = 1 WHERE id = ? AND tenant_id = ?")
+        .bind(project_id)
+        .bind(tenant_id)
+        .execute(&database)
+        .await?;
+    if result.rows_affected() == 0 {
+        return Err(AppError::InvalidProjectPath("projeto não encontrado neste espaço".into()));
+    }
+    Ok(())
 }
 
 /// Restringe projetos locais ao fixture quando o binário foi compilado para QA.
@@ -7432,14 +7492,20 @@ async fn add_existing_project(
     }
     let project_path = root.to_string_lossy().into_owned();
     let database = pool(&state)?;
+    let tenant_id = tenancy::active_id(&database).await?;
     // Reabrir uma pasta já cadastrada devolve o projeto existente, sem duplicar.
     if let Some(existing) = sqlx::query_as::<_, Project>(
-        "SELECT id, name, path, created_at, updated_at FROM projects WHERE path = ?",
+        "SELECT id, name, path, created_at, updated_at FROM projects WHERE path = ? AND tenant_id = ?",
     )
     .bind(&project_path)
+    .bind(&tenant_id)
     .fetch_optional(&database)
     .await?
     {
+        sqlx::query("UPDATE projects SET is_archived = 0 WHERE id = ?")
+            .bind(&existing.id)
+            .execute(&database)
+            .await?;
         return Ok(existing);
     }
     let requested_name = name.as_deref().map(str::trim).unwrap_or("");
@@ -14941,6 +15007,7 @@ pub fn run() {
         .setup(|app| {
             notifications::install(app.handle());
             qa::start(app.handle());
+            install_background_tray(app)?;
             let Some(window) = app.get_webview_window("main") else {
                 info!(target: "cactos::boot", "main webview window was not created");
                 return Ok(());
@@ -14953,6 +15020,14 @@ pub fn run() {
                 let _ = window.set_title_bar_style(tauri::TitleBarStyle::Overlay);
                 let _ = window.set_title("");
             }
+
+            let close_window = window.clone();
+            window.on_window_event(move |event| {
+                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    let _ = close_window.hide();
+                }
+            });
 
             let position = window.outer_position();
             let size = window.outer_size();
@@ -15043,6 +15118,7 @@ pub fn run() {
             tenancy::tenancy_active,
             tenancy::tenancy_set_active,
             tenancy::tenancy_create_local,
+            tenancy::tenancy_rename_local,
             tenancy::tenancy_delete_local,
             tenancy::tenancy_sync,
             tenancy::tenancy_forget,
@@ -15084,6 +15160,7 @@ pub fn run() {
             update_safety,
             initialize_runtime,
             list_projects,
+            archive_project,
             touch_project,
             create_project,
             add_existing_project,
@@ -15176,6 +15253,7 @@ pub fn run() {
             stop_process,
             restart_process,
             list_processes,
+            machine_resource_snapshot,
             check_process_health,
             detect_environment,
             set_environment_item_status,
@@ -15316,6 +15394,48 @@ pub fn run() {
         ])
         .run(context)
         .expect("erro ao executar Cactos IDE");
+}
+
+fn install_background_tray(app: &tauri::App) -> tauri::Result<()> {
+    use tauri::{
+        image::Image,
+        menu::{Menu, MenuItem, PredefinedMenuItem},
+        tray::{TrayIconBuilder, TrayIconEvent},
+        Manager,
+    };
+
+    let open = MenuItem::with_id(app, "open", "Abrir Cactos IDE", true, None::<&str>)?;
+    let separator = PredefinedMenuItem::separator(app)?;
+    let quit = MenuItem::with_id(app, "quit", "Sair completamente", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&open, &separator, &quit])?;
+    let icon = Image::from_bytes(include_bytes!("../../public/brand/cactos-mark-white.png"))?;
+    let app_handle = app.handle().clone();
+
+    TrayIconBuilder::new()
+        .icon(icon)
+        .tooltip("Cactos IDE está sendo executada em segundo plano")
+        .menu(&menu)
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "open" => {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
+            }
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(move |_tray, event| {
+            if matches!(event, TrayIconEvent::DoubleClick { .. }) {
+                if let Some(window) = app_handle.get_webview_window("main") {
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
+            }
+        })
+        .build(app)?;
+
+    Ok(())
 }
 
 #[cfg(test)]
