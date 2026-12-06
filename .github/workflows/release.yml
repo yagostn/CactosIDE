@@ -307,7 +307,7 @@ jobs:
       - name: Verificador criptográfico dos pacotes Tauri
         run: sudo apt-get update && sudo apt-get install -y minisign
       - name: Baixar bundles dos quatro targets do mesmo workflow
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: cactos-ide-signed-*
           path: release-input
