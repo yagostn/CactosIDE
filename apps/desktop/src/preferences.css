@@ -1146,8 +1146,7 @@ html[data-motion='reduced'] *::after {
   flex: 0 0 auto;
   font-size: 11px;
 }
-.cx-settings-search input,
-.cx-settings-host select {
+.cx-settings-search input {
   min-width: 0;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);

@@ -9,6 +9,9 @@ export type SearchOptions = {
   wholeWord?: boolean;
   includeHidden?: boolean;
   respectGitignore?: boolean;
+  /** Glob patterns separated by commas/newlines; applied to returned paths. */
+  includeFiles?: string;
+  excludeFiles?: string;
   maxResults?: number;
 };
 export type ContentMatch = { path: string; line: number; column: number; length: number; preview: string };

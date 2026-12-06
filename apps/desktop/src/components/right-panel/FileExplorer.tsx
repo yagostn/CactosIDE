@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { ChevronsDownUp, Copy, ExternalLink, FilePlus2, FolderPlus, FolderTree, MoreHorizontal, Pencil, RefreshCw, Search, Trash2, FolderInput, CopyPlus, Eye, EyeOff, X, CaseSensitive, WholeWord, Regex } from 'lucide-react';
+import { ChevronsDownUp, Copy, ExternalLink, FilePlus2, FolderPlus, FolderTree, MoreHorizontal, Pencil, RefreshCw, Search, Trash2, FolderInput, CopyPlus, Eye, EyeOff, X, CaseSensitive, WholeWord, Regex, SlidersHorizontal } from 'lucide-react';
 import type { Project } from '@cactos-ide/shared-types';
 import { createProjectFile, isTauriRuntime, runtimeErrorMessage } from '../../lib/runtime';
 import { copyPath, createDirectory, deletePath, renamePath, revealInFileManager, type SearchOptions } from '../../lib/workspace-tools';
@@ -43,6 +43,9 @@ export function FileExplorer({ project, active, onOpenFile, onPathChange, guardP
   const [showHidden, setShowHidden] = useState(true);
   const [hideIgnored, setHideIgnored] = useState(false);
   const [includeIgnoredInSearch, setIncludeIgnoredInSearch] = useState(false);
+  const [showSearchDetails, setShowSearchDetails] = useState(false);
+  const [includeFiles, setIncludeFiles] = useState('');
+  const [excludeFiles, setExcludeFiles] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -212,7 +215,7 @@ export function FileExplorer({ project, active, onOpenFile, onPathChange, guardP
 
   const searching = query.trim().length > 0;
   const menuEntry = menu?.path ? selectableRows.find((row) => row.path === menu.path) : null;
-  const searchPayload: SearchOptions = { ...searchOptions, respectGitignore: !includeIgnoredInSearch };
+  const searchPayload: SearchOptions = { ...searchOptions, respectGitignore: !includeIgnoredInSearch, includeFiles, excludeFiles };
 
   return (
     <section className="cx-files" aria-label="Arquivos">
@@ -257,8 +260,13 @@ export function FileExplorer({ project, active, onOpenFile, onPathChange, guardP
               <button type="button" aria-pressed={Boolean(searchOptions.regex)} title="Expressão regular" aria-label="Expressão regular" onClick={() => setSearchOptions((value) => ({ ...value, regex: !value.regex }))}><Regex size={14} aria-hidden /></button>
             </span>
           )}
+          <button type="button" className="cx-search-detail-toggle" aria-label="Alternar detalhes de busca" aria-expanded={showSearchDetails} title="Alternar detalhes de busca" onClick={() => setShowSearchDetails((value) => !value)}><SlidersHorizontal size={14} aria-hidden /></button>
           {query && <button type="button" className="cx-clear" aria-label="Limpar pesquisa" onClick={() => setQuery('')}><X size={12} aria-hidden /></button>}
         </div>
+        {showSearchDetails && <div className="cx-search-details">
+          <label><span>Arquivos a incluir</span><input value={includeFiles} onChange={(event) => setIncludeFiles(event.target.value)} placeholder="arquivos a incluir (ex.: *.ts, src/**)" aria-label="Arquivos a incluir" spellCheck={false} /></label>
+          <label><span>Arquivos a excluir</span><input value={excludeFiles} onChange={(event) => setExcludeFiles(event.target.value)} placeholder="arquivos a excluir (ex.: *.min.js, dist/**)" aria-label="Arquivos a excluir" spellCheck={false} /></label>
+        </div>}
         {error && <p role="alert" className="cx-form-error cx-pad">{error}</p>}
       </header>
 

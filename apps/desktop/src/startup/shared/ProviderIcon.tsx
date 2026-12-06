@@ -16,7 +16,7 @@ export function ProviderIcon(props: Props) {
   if (props.kind === 'agent') {
     const meta = agentMeta(props.id);
     const logo = agentLogo(props.id);
-    if (logo) return <span className="pv-icon" style={frame} aria-hidden><img src={logo} alt="" width={size * 0.64} height={size * 0.64} /></span>;
+    if (logo) return <span className="pv-icon pv-icon--bare" style={frame} aria-hidden><img src={logo} alt="" width={size * 0.78} height={size * 0.78} /></span>;
     return <span className="pv-icon pv-icon--initials" style={{ ...frame, fontSize: size * 0.38 }} aria-hidden>{initialsOf(agentDefinition(props.id)?.name ?? meta?.name ?? props.id)}</span>;
   }
   if (props.id === 'github') return <span className="pv-icon" style={frame} aria-hidden><Github size={size * 0.6} /></span>;

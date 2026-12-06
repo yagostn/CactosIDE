@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Check, ChevronDown, Monitor, Server } from 'lucide-react';
 import type { Project, SshConnection } from '@cactos-ide/shared-types';
 import { listSshConnections } from '../../lib/runtime';
 import { TitlebarSegment } from '../layout/TitlebarSegment';
@@ -37,13 +38,21 @@ export function SettingsPage({ projectPath, dirtyFileCount, initialCategory = 'g
 
   useEffect(() => setCategory(initialCategory), [initialCategory]);
   useEffect(() => {
-    void listSshConnections().then(setSshConnections).catch(() => setSshConnections([]));
+    void listSshConnections().then((connections) => {
+      setSshConnections(connections);
+      setHostId((current) => current !== 'local' && !connections.some((connection) => connection.id === current) ? 'local' : current);
+    }).catch(() => { setSshConnections([]); setHostId('local'); });
   }, []);
   useEffect(() => {
     // Indica "salvo" somente após uma alteração real; a persistência é feita em usePreferences.
     if (preferences === initialPreferences.current) return;
     setSavedAt(Date.now());
   }, [preferences]);
+  useEffect(() => {
+    if (savedAt === null) return;
+    const timer = window.setTimeout(() => setSavedAt(null), 2000);
+    return () => window.clearTimeout(timer);
+  }, [savedAt]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape' && !query) onBack(); };
     window.addEventListener('keydown', onKey);
@@ -74,18 +83,27 @@ export function SettingsPage({ projectPath, dirtyFileCount, initialCategory = 'g
     <div className="cx-settings">
       <SettingsSidebar active={category} query={query} onQuery={setQuery} matching={matching} onSelect={(id) => { setCategory(id); setQuery(''); }} onBack={onBack} />
       <div className="cx-settings-main">
+        {savedAt !== null && <div key={savedAt} className="cx-settings-save-toast" role="status" aria-live="polite"><span><Check size={13} /></span><strong>Configurações salvas</strong></div>}
         <TitlebarSegment region="center" className="cx-settings-topbar">
           {meta.scope === 'host' && !query.trim() ? (
             <div className="cx-settings-host">
-              <label htmlFor="settings-host" className="cx-label">Host</label>
-              <select id="settings-host" className="cx-select cx-select--inline" value={hostId} onChange={(event) => setHostId(event.target.value)}>
-                <option value="local">Computador local</option>
-                {sshConnections.map((connection) => <option key={connection.id} value={connection.id}>SSH · {connection.name}</option>)}
-              </select>
-              <span className="cx-hint">Agentes detectados, autenticação Git e diagnósticos abaixo são deste host.</span>
+              <div className="cx-settings-host-label"><span className="cx-settings-host-label-icon"><Server size={14} /></span><span><small>ESCOPO</small><strong>Host de configuração</strong></span></div>
+              <label className="cx-settings-host-select-wrap" htmlFor="settings-host">
+                <span className="cx-settings-host-kind" aria-hidden>{hostId === 'local' ? <Monitor size={16} /> : <Server size={16} />}</span>
+                <select id="settings-host" className="cx-settings-host-select" value={hostId} onChange={(event) => setHostId(event.target.value)} aria-label="Selecionar computador ou host SSH">
+                  <option value="local">Computador local</option>
+                  {sshConnections.map((connection) => <option key={connection.id} value={connection.id}>SSH · {connection.name}</option>)}
+                </select>
+                <ChevronDown className="cx-settings-host-chevron" size={14} aria-hidden />
+              </label>
+              <span className="cx-settings-host-context" id="settings-host-context">
+                <i aria-hidden />
+                {hostId === 'local'
+                  ? 'As alterações valem para este computador.'
+                  : (() => { const connection = sshConnections.find((item) => item.id === hostId); return connection ? `${connection.username}@${connection.host}:${connection.port} · configurações deste host` : 'Configurações aplicadas ao host SSH selecionado.'; })()}
+              </span>
             </div>
           ) : <span data-tauri-drag-region className="cx-spacer" />}
-          <span className="cx-saved" role="status" aria-live="polite">{savedAt ? 'Alterações salvas neste dispositivo' : ''}</span>
         </TitlebarSegment>
         <div className="cx-settings-scroll" ref={contentRef}>
           <div className="cx-settings-content">
@@ -112,9 +130,9 @@ export function SettingsPage({ projectPath, dirtyFileCount, initialCategory = 'g
             ) : (
               <>
                 <h1 className="cx-settings-title">{meta.title}</h1>
-                <p className="cx-settings-subtitle">{meta.description} <span className="cx-chip cx-chip--muted">{SCOPE_LABEL[meta.scope]}</span></p>
-                <div className="cx-settings-card" data-layout={category === 'agents' || category === 'editor' || category === 'accounts' || category === 'mcp' || category === 'media' || category === 'remote' ? 'sections' : 'rows'}>
-                  {CATEGORY_RENDERERS[category]({ preferences, update, reset: () => setPreferences(DEFAULTS), hostId, sshConnections, projectPath, dirtyFileCount, onOpenTaskHub, onRunAgentLogin, onOpenAgent, onOpenSshTerminal, onSshProjectCreated })}
+                <p className="cx-settings-subtitle">{meta.description} {category !== 'about' && <span className="cx-chip cx-chip--muted">{SCOPE_LABEL[meta.scope]}</span>}</p>
+                <div className="cx-settings-card" data-layout={category === 'general' ? 'general' : category === 'terminal' ? 'terminal' : category === 'about' ? 'about' : category === 'agents' || category === 'editor' || category === 'accounts' || category === 'mcp' || category === 'media' || category === 'remote' ? 'sections' : 'rows'}>
+                  {CATEGORY_RENDERERS[category]({ preferences, update, reset: () => setPreferences(DEFAULTS), hostId, sshConnections, projectPath, dirtyFileCount, onOpenTaskHub, onRunAgentLogin, onOpenAgent, onOpenSshTerminal, onSshProjectCreated, onNavigateCategory: setCategory })}
                 </div>
               </>
             )}

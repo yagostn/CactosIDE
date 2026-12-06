@@ -69,6 +69,15 @@ export function Sidebar(props: SidebarProps) {
 
   useEffect(() => saveWorkspaceOptions(options), [options]);
   useEffect(() => {
+    const reload = () => setOptions(loadWorkspaceOptions());
+    window.addEventListener('cactos-ide:workspace-options', reload);
+    window.addEventListener('cactos-ide:workspace-options-reset', reload);
+    return () => {
+      window.removeEventListener('cactos-ide:workspace-options', reload);
+      window.removeEventListener('cactos-ide:workspace-options-reset', reload);
+    };
+  }, []);
+  useEffect(() => {
     let cancelled = false;
     void listSshConnections()
       .then((connections) => !cancelled && setSshConnections(connections))
@@ -155,7 +164,7 @@ export function Sidebar(props: SidebarProps) {
             onProjectSelect={onProjectSelect}
             onWorkspaceSelect={onWorkspaceSelect}
             onCreateWorkspace={onCreateWorkspace}
-            onCreateWorktree={onCreateWorktree}
+            onBranchChanged={(project) => { void refresh(project); }}
             onOpenWorktreeTerminal={onOpenWorktreeTerminal}
             onOpenWorktreeAsProject={onOpenWorktreeAsProject}
             onOpenAgents={onOpenAgents}

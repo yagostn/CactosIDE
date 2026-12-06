@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Bot, Check, ChevronDown, Copy, FolderPlus, MessageSquare, MoreHorizontal, SquareTerminal, Trash2, TriangleAlert } from 'lucide-react';
+import { Bot, Check, ChevronDown, Copy, FolderPlus, GitBranch, MessageSquare, MoreHorizontal, SquareTerminal, Trash2, TriangleAlert } from 'lucide-react';
 import type { AgentSessionRecord } from '@cactos-ide/shared-types';
 import { agentDisplayName, agentLogo } from '../../lib/agent-meta';
 import {
@@ -13,6 +13,7 @@ import { Menu, MenuItem } from '../shared/Menu';
 import type { AgentRow } from '../../lib/sidebar-activity';
 import type { WorktreeActivity } from '../../lib/sidebar-activity';
 import { readJson, writeJson } from '../../lib/safe-storage';
+import { SwitchBranchDialog } from './SwitchBranchDialog';
 
 const REMOVED_AGENT_ROWS_KEY = 'cactos-ide.sidebar-removed-agent-rows.v1';
 const isStringList = (value: unknown): value is string[] => Array.isArray(value) && value.every((item) => typeof item === 'string');
@@ -35,6 +36,8 @@ type ProjectCardProps = {
   onOpenAgentSession: (sessionId: string) => void;
   onOpenCliAgentTab: (tabId: string) => void;
   onCopyPath: () => void;
+  onBranchChanged: () => void;
+  onOpenExistingWorktree: (path: string, branch: string) => void;
   children?: ReactNode;
 };
 
@@ -55,6 +58,8 @@ export function ProjectCard({
   onOpenAgentSession,
   onOpenCliAgentTab,
   onCopyPath,
+  onBranchChanged,
+  onOpenExistingWorktree,
   children,
 }: ProjectCardProps) {
   const show = (property: VisibleProperty) => properties.includes(property);
@@ -62,6 +67,7 @@ export function ProjectCard({
   const folder = basename(item.path);
   const live = sessions.filter((session) => agentStatusKind(session.status) !== 'none');
   const [agentsOpen, setAgentsOpen] = useState(true);
+  const [switchBranchOpen, setSwitchBranchOpen] = useState(false);
   const [removedAgents, setRemovedAgents] = useState<string[]>(() => readJson(REMOVED_AGENT_ROWS_KEY, [], isStringList));
   const shownAgents = agents.filter((row) => !removedAgents.includes(row.id));
   useEffect(() => writeJson(REMOVED_AGENT_ROWS_KEY, removedAgents), [removedAgents]);
@@ -125,6 +131,9 @@ export function ProjectCard({
             <MenuItem icon={<Copy size={14} />} onSelect={() => { close(); onCopyPath(); }}>
               Copiar caminho
             </MenuItem>
+            <MenuItem icon={<GitBranch size={14} />} onSelect={() => { close(); setSwitchBranchOpen(true); }}>
+              Trocar de branch
+            </MenuItem>
             {onOpenAsProject && (
               <MenuItem icon={<FolderPlus size={14} />} onSelect={() => { close(); onOpenAsProject(); }}>
                 Abrir como projeto
@@ -133,6 +142,7 @@ export function ProjectCard({
           </>
         )}
       </Menu>
+      <SwitchBranchDialog open={switchBranchOpen} onOpenChange={setSwitchBranchOpen} projectPath={item.path} currentBranch={item.branch} onChanged={onBranchChanged} onOpenExistingWorktree={onOpenExistingWorktree} />
       {layout === 'detailed' && show('agent') && shownAgents.length > 0 && (
         <div className="cx-agents" role="group" aria-label="Agentes">
           {shownAgents.length > 1 && (

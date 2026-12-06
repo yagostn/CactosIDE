@@ -21,6 +21,12 @@ export const EDITOR_THEMES: readonly EditorThemeDef[] = [
   { id: 'monokai', name: 'Monokai', kind: 'dark', palette: { background: '#272822', foreground: '#f8f8f2', comment: '#75715e', string: '#e6db74', keyword: '#f92672', number: '#ae81ff', function: '#a6e22e', type: '#66d9ef' } },
   { id: 'solarized-dark', name: 'Solarized Escuro', kind: 'dark', palette: { background: '#002b36', foreground: '#839496', comment: '#586e75', string: '#2aa198', keyword: '#859900', number: '#d33682', function: '#268bd2', type: '#b58900' } },
   { id: 'solarized-light', name: 'Solarized Claro', kind: 'light', palette: { background: '#fdf6e3', foreground: '#657b83', comment: '#93a1a1', string: '#2aa198', keyword: '#859900', number: '#d33682', function: '#268bd2', type: '#b58900' } },
+  { id: 'gruvbox-dark', name: 'Gruvbox Escuro', kind: 'dark', palette: { background: '#282828', foreground: '#ebdbb2', comment: '#928374', string: '#b8bb26', keyword: '#fb4934', number: '#d3869b', function: '#fabd2f', type: '#8ec07c' } },
+  { id: 'gruvbox-light', name: 'Gruvbox Claro', kind: 'light', palette: { background: '#fbf1c7', foreground: '#3c3836', comment: '#928374', string: '#79740e', keyword: '#9d0006', number: '#8f3f71', function: '#b57614', type: '#427b58' } },
+  { id: 'ayu-dark', name: 'Ayu Dark', kind: 'dark', palette: { background: '#0b0e14', foreground: '#bfbdb6', comment: '#5c6773', string: '#aad94c', keyword: '#ff8f40', number: '#d2a6ff', function: '#ffb454', type: '#59c2ff' } },
+  { id: 'palenight', name: 'Palenight', kind: 'dark', palette: { background: '#292d3e', foreground: '#a6accd', comment: '#676e95', string: '#c3e88d', keyword: '#c792ea', number: '#f78c6c', function: '#82aaff', type: '#ffcb6b' } },
+  { id: 'night-owl', name: 'Night Owl', kind: 'dark', palette: { background: '#011627', foreground: '#d6deeb', comment: '#637777', string: '#ecc48d', keyword: '#c792ea', number: '#f78c6c', function: '#82aaff', type: '#ffcb8b' } },
+  { id: 'rose-pine', name: 'Rosé Pine', kind: 'dark', palette: { background: '#191724', foreground: '#e0def4', comment: '#6e6a86', string: '#f6c177', keyword: '#c4a7e7', number: '#ebbcba', function: '#31748f', type: '#9ccfd8' } },
 ];
 
 export type EditorThemeChoice = 'auto' | string;
@@ -28,14 +34,32 @@ export const isEditorThemeId = (value: unknown): value is string => typeof value
 export const normalizeEditorTheme = (value: unknown): EditorThemeChoice => (value === 'auto' || isEditorThemeId(value) ? (value as EditorThemeChoice) : 'auto');
 
 /** Nome do tema no Monaco. VS Code Escuro/Claro usam os temas nativos; os demais são registrados por `registerEditorThemes`. */
-export function monacoThemeName(choice: EditorThemeChoice, ideIsLight: boolean): string {
-  if (choice === 'auto') return ideIsLight ? 'vs' : 'vs-dark';
+const IDE_THEME_MATCH: Record<string, string> = {
+  // O tema "Dark" da interface usa preto puro; para o editor automático,
+  // mantenha a família escura sem deixar a área de código como um bloco preto.
+  dark: 'vs-dark', obsidian: 'github-dark', midnight: 'tokyo-night', aurora: 'ayu-dark', graphite: 'one-dark',
+  dracula: 'dracula', 'one-dark': 'one-dark', 'github-dark': 'github-dark', 'github-light': 'github-light',
+  'tokyo-night': 'tokyo-night', 'catppuccin-mocha': 'catppuccin', nord: 'nord',
+  'solarized-dark': 'solarized-dark', 'monokai-pro': 'monokai', daylight: 'vs', paper: 'solarized-light',
+};
+
+/** Retorna o tema de código que melhor acompanha o tema visual atual da IDE. */
+export function editorThemeForIde(ideIsLight: boolean, ideTheme?: string): string {
+  const matched = ideTheme ? IDE_THEME_MATCH[ideTheme.toLowerCase().replaceAll(' ', '-')] : undefined;
+  return matched ?? (ideIsLight ? 'vs' : 'vs-dark');
+}
+
+export function monacoThemeName(choice: EditorThemeChoice, ideIsLight: boolean, ideTheme?: string): string {
+  if (choice === 'auto') {
+    const matched = editorThemeForIde(ideIsLight, ideTheme);
+    return matched === 'vs' || matched === 'vs-dark' ? matched : `cactos-${matched}`;
+  }
   return choice === 'vs' || choice === 'vs-dark' ? choice : `cactos-${choice}`;
 }
 
 /** Paleta efetiva (para a prévia), com "auto" seguindo a IDE. */
-export function effectivePalette(choice: EditorThemeChoice, ideIsLight: boolean): EditorThemeDef {
-  const id = choice === 'auto' ? (ideIsLight ? 'vs' : 'vs-dark') : choice;
+export function effectivePalette(choice: EditorThemeChoice, ideIsLight: boolean, ideTheme?: string): EditorThemeDef {
+  const id = choice === 'auto' ? editorThemeForIde(ideIsLight, ideTheme) : choice;
   return EDITOR_THEMES.find((theme) => theme.id === id) ?? EDITOR_THEMES[0];
 }
 

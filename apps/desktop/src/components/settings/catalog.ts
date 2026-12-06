@@ -38,7 +38,7 @@ export const SETTINGS_CATEGORIES: SettingsCategory[] = [
   { id: 'notifications', label: 'Notificações', title: 'Notificações', description: 'Avisos do aplicativo.', group: 'Sistema', icon: Bell, scope: 'global' },
   { id: 'privacy', label: 'Privacidade e segurança', title: 'Privacidade e segurança', description: 'Telemetria, dados locais e requisições externas opcionais.', group: 'Sistema', icon: ShieldCheck, scope: 'global' },
   { id: 'updates', label: 'Atualizações', title: 'Atualizações', description: 'Canal, verificação e instalação de novas versões.', group: 'Sistema', icon: RefreshCw, scope: 'global' },
-  { id: 'about', label: 'Sobre e diagnósticos', title: 'Sobre e diagnósticos', description: 'Versão, plataforma e ambiente de desenvolvimento detectado.', group: 'Sistema', icon: Info, scope: 'host' },
+  { id: 'about', label: 'Sobre', title: 'Sobre', description: 'Conheça o Cactos IDE.', group: 'Sistema', icon: Info, scope: 'global' },
 ];
 
 export const SCOPE_LABEL: Record<SettingsScope, string> = { global: 'Global', host: 'Por host', project: 'Por projeto' };
@@ -48,6 +48,10 @@ export type SettingsEntry = { id: string; category: SettingsCategoryId; title: s
 /** Índice de busca: cada item corresponde a uma configuração/bloco real renderizado na categoria. */
 export const SETTINGS_ENTRIES: SettingsEntry[] = [
   { id: 'confirm-close-terminal', category: 'general', title: 'Confirmar antes de fechar terminais em execução', keywords: 'terminal fechar confirmar processo sessão' },
+  { id: 'confirm-delete-workspace', category: 'general', title: 'Confirmar antes de excluir um canvas', keywords: 'workspace canvas apagar excluir confirmação' },
+  { id: 'tab-order', category: 'general', title: 'Ordem das abas', keywords: 'recentes alfabética manual organizar tabs' },
+  { id: 'preview-tabs', category: 'general', title: 'Abas de prévia', keywords: 'preview arquivo reutilizar aba fixar' },
+  { id: 'auto-save', category: 'general', title: 'Salvamento automático', keywords: 'autosave salvar editor arquivo' },
   { id: 'review-onboarding', category: 'general', title: 'Rever introdução e personalização', keywords: 'onboarding boas-vindas assistente primeira execução personalizar' },
   { id: 'reset-preferences', category: 'general', title: 'Restaurar preferências padrão', keywords: 'resetar redefinir padrão' },
   { id: 'mcp-hub', category: 'mcp', title: 'MCP Hub: servidores MCP', keywords: 'mcp servidor model context protocol ferramentas stdio http streamable catálogo' },
@@ -59,7 +63,7 @@ export const SETTINGS_ENTRIES: SettingsEntry[] = [
   { id: 'language', category: 'appearance', title: 'Idioma', keywords: 'idioma língua português inglês' },
   { id: 'density', category: 'appearance', title: 'Densidade', keywords: 'compacta confortável espaçamento' },
   { id: 'motion', category: 'appearance', title: 'Animações', keywords: 'movimento reduzir motion' },
-  { id: 'editor-theme', category: 'editor', title: 'Tema do código', keywords: 'tema cores syntax código dracula one dark github tokyo nord monokai solarized catppuccin' },
+  { id: 'editor-theme', category: 'editor', title: 'Tema do código', keywords: 'tema cores syntax código dracula one dark github tokyo nord monokai solarized catppuccin gruvbox ayu palenight night owl rose pine' },
   { id: 'editor-font', category: 'editor', title: 'Fonte do editor', keywords: 'fonte font monaco' },
   { id: 'editor-size', category: 'editor', title: 'Tamanho da fonte do editor', keywords: 'tamanho font size' },
   { id: 'tab-size', category: 'editor', title: 'Tamanho da tabulação', keywords: 'tab indentação espaços' },
@@ -75,6 +79,9 @@ export const SETTINGS_ENTRIES: SettingsEntry[] = [
   { id: 'terminal-shell', category: 'terminal', title: 'Shell padrão', keywords: 'zsh bash powershell' },
   { id: 'shortcuts-list', category: 'shortcuts', title: 'Lista de atalhos', keywords: 'teclado keybindings comandos' },
   { id: 'sidebar-layout', category: 'projects', title: 'Layout dos cartões da sidebar', keywords: 'worktree cartão compacto detalhado agrupar filtros' },
+  { id: 'project-order', category: 'projects', title: 'Ordenar worktrees', keywords: 'projetos recentes atividade nome' },
+  { id: 'hide-default-branch', category: 'projects', title: 'Ocultar branch principal', keywords: 'worktree branch principal esconder' },
+  { id: 'hide-detached-head', category: 'projects', title: 'Ocultar worktrees sem branch', keywords: 'detached head desanexado' },
   { id: 'agent-sandbox', category: 'agents', title: 'Permissão padrão das novas conversas', keywords: 'somente leitura escrita sandbox acesso segurança' },
   { id: 'agents-detected', category: 'agents', title: 'Agentes detectados', keywords: 'codex claude gemini cli instalado' },
   { id: 'account', category: 'accounts', title: 'Conta Cactos', keywords: 'login perfil avatar usuário' },
@@ -89,7 +96,6 @@ export const SETTINGS_ENTRIES: SettingsEntry[] = [
   { id: 'telemetry', category: 'privacy', title: 'Telemetria mínima e opcional', keywords: 'dados uso privacidade' },
   { id: 'vscode-import', category: 'privacy', title: 'Importar configurações do VS Code', keywords: 'vscode importar settings' },
   { id: 'updater', category: 'updates', title: 'Atualizações do aplicativo', keywords: 'versão canal beta estável instalar' },
-  { id: 'environment', category: 'about', title: 'Ambiente e ferramentas', keywords: 'node git rust linguagens diagnóstico detectar' },
 ];
 
 const normalize = (value: string) => value.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();

@@ -2,19 +2,80 @@
 //!
 //! - Só eventos relevantes viram notificação; eventos internos rotineiros (contexto enviado, memória, worktree…) nunca.
 //! - Preferência por Workspace e por tipo; padrão do código quando não há linha.
-//! - Não notifica enquanto a janela principal está em foco, exceto pedidos de aprovação.
-//! - macOS/Windows/Linux via `tauri-plugin-notification`; no Linux depende de um daemon de notificações da sessão.
+//! - Notificações nativas também são entregues com a janela principal em foco.
+//! - macOS usa agendamento nativo no Notification Center; Windows/Linux usam `tauri-plugin-notification`.
+//!   No Linux depende de um daemon de notificações da sessão.
 
 use crate::{tenancy, AppError};
 use serde::Serialize;
 use sqlx::SqlitePool;
 use std::sync::OnceLock;
+#[cfg(target_os = "macos")]
+use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_notification::NotificationExt;
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 
+/// O backend NSUserNotification do notify-rust só envia de forma confiável quando
+/// agenda pelo Notification Center; `wait_for_response` bloqueia esperando o loop
+/// principal do macOS e o plugin o executa em uma thread de fundo.
+fn send_native_notification(
+    app: &AppHandle,
+    id: Option<i32>,
+    title: &str,
+    body: &str,
+) -> Result<(), AppError> {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = (app, id);
+        let delivery_time = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|error| AppError::Terminal(format!("relógio do sistema inválido: {error}")))?
+            .as_secs_f64()
+            + 1.0;
+        notify_rust::Notification::new()
+            .summary(title)
+            .body(body)
+            // NSUserNotification espera o nome constante do som padrão, não "default".
+            .sound_name("NSUserNotificationDefaultSoundName")
+            .schedule_raw(delivery_time)
+            .map(|_| ())
+            .map_err(|error| {
+                AppError::Terminal(format!("o macOS recusou a notificação: {error}"))
+            })
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let builder = app.notification().builder();
+        let builder = if let Some(id) = id { builder.id(id) } else { builder };
+        builder
+            .title(title)
+            .body(body)
+            .sound("default")
+            .show()
+            .map_err(|error| AppError::Terminal(format!("o sistema recusou a notificação: {error}")))
+    }
+}
+
+/// Traz a janela principal para a frente junto com o aviso nativo.
+fn bring_main_window_forward(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
 pub fn install(app: &AppHandle) {
+    // notify-rust usa Terminal como identidade no modo `tauri dev` por padrão.
+    // Isso faz o macOS aplicar as permissões do Terminal, e não as do Cactos IDE.
+    // Registre o bundle do app antes de qualquer envio (a identidade é global e definida uma vez).
+    #[cfg(target_os = "macos")]
+    if let Err(error) = notify_rust::set_application("dev.workflowide.desktop") {
+        tracing::warn!(%error, "não foi possível associar notificações ao Cactos IDE");
+    }
+
     let _ = APP.set(app.clone());
     let app_for_click = app.clone();
     if let Err(error) = app.notification().on_action(move |action| {
@@ -32,11 +93,7 @@ pub fn install(app: &AppHandle) {
             let Ok(Some(entry)) = entry_by_id(&db, i64::from(id)).await else {
                 return;
             };
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.show();
-                let _ = window.unminimize();
-                let _ = window.set_focus();
-            }
+            bring_main_window_forward(&app);
             let _ = mark_read(&db, entry.id).await;
             let _ = app.emit("notification-open", &entry);
         });
@@ -218,23 +275,10 @@ async fn deliver(app: &AppHandle, db: &SqlitePool, delivery: Delivery<'_>) -> Re
     }
     let id = result.last_insert_rowid();
     let _ = app.emit("notification-created", id);
-    let focused = app
-        .get_webview_window("main")
-        .and_then(|window| window.is_focused().ok())
-        .unwrap_or(false);
-    if focused && kind != "approval_needed" {
-        return Ok(());
-    }
     let Ok(native_id) = i32::try_from(id) else {
         return Ok(());
     };
-    app.notification()
-        .builder()
-        .id(native_id)
-        .title(title)
-        .body(body)
-        .show()
-        .map_err(|error| AppError::Terminal(error.to_string()))?;
+    send_native_notification(app, Some(native_id), &title, &body)?;
     Ok(())
 }
 
@@ -385,17 +429,16 @@ pub struct NotificationPref {
     enabled: bool,
 }
 
-/// Envia uma notificação de teste e devolve o erro REAL do sistema quando não for possível (permissão, daemon ausente…).
+/// Envia um teste pelo mesmo caminho nativo dos eventos reais.
 #[tauri::command]
 pub(crate) async fn notification_send_test(app: AppHandle) -> Result<(), AppError> {
-    app.notification()
-        .builder()
-        .title("Cactos IDE")
-        .body("Notificações nativas funcionando.")
-        .show()
-        .map_err(|error| {
-            AppError::Terminal(format!("o sistema não aceitou a notificação: {error}"))
-        })
+    send_native_notification(
+        &app,
+        None,
+        "Cactos IDE",
+        "Este é um teste das notificações do computador.",
+    )?;
+    Ok(())
 }
 
 #[tauri::command]

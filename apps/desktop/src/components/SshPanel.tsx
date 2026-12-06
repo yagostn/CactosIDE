@@ -4,6 +4,7 @@ import type { Project, SshConnection } from '@cactos-ide/shared-types';
 import { createRemoteProject, deleteSshConnection, listSshConfigHosts, listSshConnections, runtimeErrorMessage, saveSshConnection, testSshConnection, type SshConfigHost } from '../lib/runtime';
 import { Modal } from './shared/Modal';
 import { askConfirm } from './shared/dialogs';
+import { RemoteFolderBrowser } from './projects/RemoteFolderBrowser';
 
 const emptyForm = { name: '', host: '', port: '22', username: '', identityFile: '', forwardAgent: false };
 type HostForm = typeof emptyForm;
@@ -23,6 +24,7 @@ export function SshPanel({ onOpenTerminal, onProjectCreated }: { onOpenTerminal?
   const [message, setMessage] = useState('');
   const [remoteProject, setRemoteProject] = useState({ name: '', path: '' });
   const [projectFor, setProjectFor] = useState<string | null>(null);
+  const [browsingFor, setBrowsingFor] = useState<string | null>(null);
   const [creatingProject, setCreatingProject] = useState<string | null>(null);
 
   const refresh = async () => {
@@ -92,7 +94,7 @@ export function SshPanel({ onOpenTerminal, onProjectCreated }: { onOpenTerminal?
     setCreatingProject(connectionId); setError(''); setMessage('');
     try {
       const project = await createRemoteProject(remoteProject.name.trim(), connectionId, remoteProject.path.trim());
-      setRemoteProject({ name: '', path: '' }); setProjectFor(null);
+      setRemoteProject({ name: '', path: '' }); setProjectFor(null); setBrowsingFor(null);
       onProjectCreated?.(project);
       setMessage(`Projeto remoto “${project.name}” aberto.`);
     } catch (caught) { setError(runtimeErrorMessage(caught, 'Não foi possível abrir o projeto remoto.')); }
@@ -126,15 +128,19 @@ export function SshPanel({ onOpenTerminal, onProjectCreated }: { onOpenTerminal?
             <div className="cx-ssh-host-actions">
               <button type="button" className="cx-button" onClick={() => void test(connection)} disabled={status === 'testing'} aria-label={`Testar ${connection.name}`}><CheckCircle2 size={14} aria-hidden /> Testar</button>
               <button type="button" className="cx-button" onClick={() => onOpenTerminal?.(connection.id)} disabled={!onOpenTerminal} aria-label={`Abrir terminal de ${connection.name}`}><SquareTerminal size={14} aria-hidden /> Terminal</button>
-              <button type="button" className="cx-button" onClick={() => { setProjectFor(projectFor === connection.id ? null : connection.id); setRemoteProject({ name: '', path: '' }); }} aria-expanded={projectFor === connection.id} aria-label={`Abrir projeto em ${connection.name}`}><FolderOpen size={14} aria-hidden /> Projeto</button>
+              <button type="button" className="cx-button" onClick={() => { const next = projectFor === connection.id ? null : connection.id; setProjectFor(next); setBrowsingFor(null); setRemoteProject({ name: '', path: '' }); }} aria-expanded={projectFor === connection.id} aria-label={`Abrir projeto em ${connection.name}`}><FolderOpen size={14} aria-hidden /> Projeto</button>
               <button type="button" className="cx-button" onClick={() => openForm(connection)} aria-label={`Editar ${connection.name}`}>Editar</button>
               <button type="button" className="cx-icon-button cx-icon-button--md" onClick={() => void remove(connection)} aria-label={`Remover ${connection.name}`} title="Remover host"><Trash2 size={15} aria-hidden /></button>
             </div>
-            {projectFor === connection.id && <form className="cx-ssh-project-form" onSubmit={(event) => void createProject(event, connection.id)}>
+            {projectFor === connection.id && !browsingFor && <form className="cx-ssh-project-form" onSubmit={(event) => void createProject(event, connection.id)}>
               <label>Nome do projeto<input className="cx-input" value={remoteProject.name} onChange={(event) => setRemoteProject({ ...remoteProject, name: event.target.value })} required /></label>
               <label>Diretório remoto<input className="cx-input" value={remoteProject.path} onChange={(event) => setRemoteProject({ ...remoteProject, path: event.target.value })} placeholder="/srv/app" required /></label>
+              <button type="button" className="cx-button" onClick={() => setBrowsingFor(connection.id)}><FolderOpen size={14} aria-hidden /> Procurar</button>
               <button type="submit" className="cx-button cx-button--primary" disabled={creatingProject === connection.id}>Abrir projeto</button>
             </form>}
+            {projectFor === connection.id && browsingFor === connection.id && <div className="cx-ssh-project-browser">
+              <RemoteFolderBrowser connectionId={connection.id} initialPath={remoteProject.path} onBack={() => setBrowsingFor(null)} onSelect={(path) => { setRemoteProject((current) => ({ ...current, path, name: current.name || path.split('/').filter(Boolean).at(-1) || '' })); setBrowsingFor(null); }} />
+            </div>}
           </article>;
         })}
       </div>

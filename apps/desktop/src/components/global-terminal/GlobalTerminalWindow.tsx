@@ -32,6 +32,7 @@ export function GlobalTerminalWindow() {
   const [cwd, setCwd] = useState<string | null>(null);
   const [connections, setConnections] = useState<SshConnection[]>([]);
   const [sessionId, setSessionId] = useState<string | null>(null);
+  const [dimensions, setDimensions] = useState({ rows: 0, cols: 0 });
   const [confirm, setConfirm] = useState<null | { title: string; description: string; label: string; run: () => void }>(null);
   const frameRef = useRef<HTMLDivElement>(null);
   const drag = useRef<{ startX: number; startY: number; x: number; y: number } | null>(null);
@@ -73,6 +74,9 @@ export function GlobalTerminalWindow() {
         const next = clampRect({ x: box.left, y: box.top, width: box.width, height: box.height }, viewport());
         setGeometry(next);
         setRect(next);
+        // A janela usa resize nativo do CSS. Avise o xterm depois de cada
+        // alteração para recalcular colunas/linhas e enviar o novo tamanho ao PTY.
+        window.dispatchEvent(new Event('cactos-ide:layout-changed'));
       }
     });
     observer.observe(node);
@@ -126,7 +130,7 @@ export function GlobalTerminalWindow() {
         style={{ left: geometry.x, top: geometry.y, width: geometry.width, height: geometry.height, minWidth: WINDOW_LIMITS.minWidth, minHeight: WINDOW_LIMITS.minHeight }}
       >
         <div className="cx-gt-header" onPointerDown={onDragStart} onPointerMove={onDragMove} onPointerUp={onDragEnd} onPointerCancel={() => { drag.current = null; }}>
-          <span className="cx-gt-title" title="Não vinculado a nenhum projeto">Global · {hostLabel}</span>
+          <span className="cx-gt-title" title="Não vinculado a nenhum projeto">Global · {hostLabel}{dimensions.cols > 0 && <small className="cx-gt-dimensions">{dimensions.cols}×{dimensions.rows}</small>}</span>
           <select
             className="cx-select cx-select--inline cx-select--tiny"
             aria-label="Host do terminal global"
@@ -146,9 +150,9 @@ export function GlobalTerminalWindow() {
         </div>
         <div className="cx-gt-body">
           {host === 'local' ? (
-            globalProject ? <TerminalView key={`local-${generation}`} variant="tab" project={globalProject} workspaceId={GLOBAL_WORKSPACE} reuseRunning={false} onSessionId={(id) => { setSessionId(id); setLive(id !== null); }} /> : <p className="cx-hint cx-pad">Preparando o terminal…</p>
+            globalProject ? <TerminalView key={`local-${generation}`} variant="tab" project={globalProject} workspaceId={GLOBAL_WORKSPACE} reuseRunning={false} onDimensionsChange={(rows, cols) => setDimensions({ rows, cols })} onSessionId={(id) => { setSessionId(id); setLive(id !== null); }} /> : <p className="cx-hint cx-pad">Preparando o terminal…</p>
           ) : (
-            <TerminalView key={`ssh-${host}-${generation}`} variant="tab" project={null} sshConnectionId={host} workspaceId={GLOBAL_WORKSPACE} reuseRunning={false} onSessionId={(id) => { setSessionId(id); setLive(id !== null); }} />
+            <TerminalView key={`ssh-${host}-${generation}`} variant="tab" project={null} sshConnectionId={host} workspaceId={GLOBAL_WORKSPACE} reuseRunning={false} onDimensionsChange={(rows, cols) => setDimensions({ rows, cols })} onSessionId={(id) => { setSessionId(id); setLive(id !== null); }} />
           )}
         </div>
       </div>

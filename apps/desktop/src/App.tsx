@@ -97,6 +97,7 @@ import {
   startProcess,
   runtimeErrorMessage,
   terminateTerminal,
+  type AgentProvider,
 } from './lib/runtime';
 import {
   checkForUpdatesWithRetry,
@@ -129,7 +130,7 @@ import {
 import { PREFERENCES_STORAGE_KEY, readStoredPreferences } from './lib/preferences-storage';
 
 type CanvasPreferences = { snapToGrid: boolean; minimap: boolean };
-type ChatLaunchIntent = { provider: 'codex' | 'claude' | 'gemini'; prompt: string };
+type ChatLaunchIntent = { provider: AgentProvider; prompt: string };
 type ConfirmRequest = {
   title: string;
   description: string;
@@ -501,13 +502,17 @@ export function App() {
       ]
         .filter(Boolean)
         .join('\n\n');
-      const accepted = await askConfirm({
-        title: `Excluir o canvas “${workspace.name}”?`,
-        description: warnings,
-        confirmLabel: 'Excluir canvas',
-        destructive: true,
-      });
-      if (!accepted) return;
+      let confirmDelete = true;
+      try { confirmDelete = (JSON.parse(readStoredPreferences() ?? '{}') as { confirmDeleteWorkspace?: boolean }).confirmDeleteWorkspace !== false; } catch { /* manter confirmação segura */ }
+      if (confirmDelete) {
+        const accepted = await askConfirm({
+          title: `Excluir o canvas “${workspace.name}”?`,
+          description: warnings,
+          confirmLabel: 'Excluir canvas',
+          destructive: true,
+        });
+        if (!accepted) return;
+      }
       try {
         await deleteWorkspace(workspace.id);
         for (const tab of api.tabs)
@@ -594,7 +599,16 @@ export function App() {
 
   /** Aba de agente CLI: PTY próprio no projeto ativo, iniciado só por este clique explícito. */
   const openAgentTab = useCallback(
-    (agent: { id: string; name: string; path: string }, cwd?: string) => {
+    (agent: { id: string; name: string; path: string }, mode: 'terminal' | 'chat' = 'terminal', cwd?: string) => {
+      if (mode === 'chat') {
+        const chatProviders: AgentProvider[] = ['codex', 'claude', 'gemini', 'copilot', 'cursor-agent', 'kiro-cli', 'antigravity', 'grok'];
+        if (!chatProviders.includes(agent.id as AgentProvider)) {
+          setNotice(`${agent.name} pode ser iniciado no Terminal, mas ainda não oferece integração com o Chat.`);
+          return;
+        }
+        openChatTab({ intent: { provider: agent.id as AgentProvider, prompt: '' } });
+        return;
+      }
       const { activeProject: project, activeWorkspace: workspace } = useIdeStore.getState();
       const host = hostSettings(readAgentSettings(), 'local');
       if (!isEnabled(host, agent.id)) {
@@ -615,7 +629,7 @@ export function App() {
       }
       useWorkspaceTabs.getState().open(cwd ? { ...input, cwd } : input);
     },
-    [],
+    [openChatTab],
   );
 
   const handleNewInstance = useCallback(
@@ -708,13 +722,24 @@ export function App() {
     (filePath: string, original: string | null = null, line?: number) => {
       const { activeProject: project, activeWorkspace: workspace } = useIdeStore.getState();
       if (!project) return;
-      useWorkspaceTabs.getState().open({
-        kind: 'file',
-        projectId: project.id,
-        workspaceId: workspace?.id ?? null,
-        title: basename(filePath),
-        path: filePath,
-      });
+      const api = useWorkspaceTabs.getState();
+      let previewEnabled = false;
+      try { previewEnabled = (JSON.parse(readStoredPreferences() ?? '{}') as { previewTabs?: boolean }).previewTabs !== false; } catch { /* padrão ligado */ }
+      const preview = previewEnabled && original === null
+        ? api.tabs.find((tab) => tab.kind === 'file' && tab.preview && !tab.dirty && tab.projectId === project.id && tab.workspaceId === (workspace?.id ?? null))
+        : undefined;
+      const alreadyOpen = api.tabs.find((tab) => tab.kind === 'file' && tab.path === filePath && tab.projectId === project.id);
+      if (preview && preview.path !== filePath) {
+        api.patch(preview.id, { path: filePath, title: basename(filePath), preview: true, dirty: false });
+        api.activate(preview.id);
+      } else {
+        const id = api.open({
+          kind: 'file', projectId: project.id, workspaceId: workspace?.id ?? null,
+          title: basename(filePath), path: filePath,
+          ...(previewEnabled && original === null ? { preview: true } : {}),
+        });
+        if (previewEnabled && original === null && !alreadyOpen) api.patch(id, { preview: true });
+      }
       setDiffOriginal(original);
       if (line && Number.isFinite(line) && line > 0)
         setEditorReveal((current) => ({ ...current, [filePath]: Math.floor(line) }));
@@ -858,6 +883,22 @@ export function App() {
     setView('settings');
   }, []);
 
+  useEffect(() => {
+    if (!isTauriRuntime) return;
+    let disposed = false;
+    let cleanup: (() => void) | undefined;
+    void listen<'settings' | 'updates'>('background-menu-action', (event) => {
+      openSettings(event.payload === 'updates' ? 'updates' : 'general');
+    }).then((unlisten) => {
+      if (disposed) unlisten();
+      else cleanup = unlisten;
+    });
+    return () => {
+      disposed = true;
+      cleanup?.();
+    };
+  }, [openSettings]);
+
   const retrySettingsLoad = useCallback(() => {
     setSettingsLoadAttempt((attempt) => attempt + 1);
   }, []);
@@ -902,7 +943,7 @@ export function App() {
       if (agent) {
         if (agent.id === 'codex' || agent.id === 'claude' || agent.id === 'gemini')
           openChatTab({ cwd: worktree.path, intent: { provider: agent.id, prompt: '' } });
-        else openAgentTab(agent, worktree.path);
+        else openAgentTab(agent, 'terminal', worktree.path);
       }
     },
     [activateProject, openAgentTab, openChatTab, openTerminalTab],
@@ -1152,7 +1193,7 @@ export function App() {
     const onKeyDown = (event: KeyboardEvent) => {
       const action = resolveShortcut(event);
       if (!action) return;
-      if (view === 'settings' && action !== 'open-settings') return;
+      if (view === 'settings' && action !== 'open-settings' && action !== 'reload-app') return;
       const cycle = (step: number) => {
         if (scopedTabs.length < 2 || !currentTab) return;
         const index = scopedTabs.findIndex((tab) => tab.id === currentTab.id);
@@ -1178,6 +1219,10 @@ export function App() {
         case 'open-settings':
           event.preventDefault();
           setView((current) => (current === 'settings' ? 'workspace' : 'settings'));
+          break;
+        case 'reload-app':
+          event.preventDefault();
+          window.location.reload();
           break;
         case 'new-terminal':
           event.preventDefault();
@@ -1315,7 +1360,7 @@ export function App() {
               .tabs.find((item) => item.kind === 'file' && item.path === path);
             if (target) requestCloseTab(target.id);
           }}
-          onDirtyChange={(dirty) => patchTab(tab.id, { dirty })}
+          onDirtyChange={(dirty) => patchTab(tab.id, { dirty, ...(dirty ? { preview: false } : {}) })}
           onExitDiff={() => setDiffOriginal(null)}
         />
       );

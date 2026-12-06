@@ -1,4 +1,4 @@
-import { formatShortcut, isModKey } from './platform';
+import { desktopOs, formatShortcut, isMac, isModKey } from './platform';
 
 export type ShortcutId =
   | 'command-palette'
@@ -6,6 +6,7 @@ export type ShortcutId =
   | 'toggle-sidebar'
   | 'toggle-right-panel'
   | 'open-settings'
+  | 'reload-app'
   | 'new-terminal'
   | 'close-tab'
   | 'next-tab'
@@ -33,6 +34,7 @@ export const SHORTCUTS: Shortcut[] = [
   { id: 'toggle-sidebar', label: 'Recolher/expandir sidebar', group: 'Geral', keys: ['Mod', 'B'] },
   { id: 'toggle-right-panel', label: 'Recolher/expandir painel direito', group: 'Geral', keys: ['Mod', 'Alt', 'B'] },
   { id: 'open-settings', label: 'Abrir configurações', group: 'Geral', keys: ['Mod', ','] },
+  { id: 'reload-app', label: 'Recarregar o Cactos IDE', group: 'Geral', keys: ['Mod', 'Shift', 'R'], keywords: 'reiniciar atualizar janela recarregar' },
   { id: 'new-terminal', label: 'Novo terminal', group: 'Terminal', keys: ['Mod', 'T'] },
   { id: 'close-tab', label: 'Fechar aba ativa', group: 'Abas', keys: ['Mod', 'W'] },
   { id: 'next-tab', label: 'Próxima aba', group: 'Abas', keys: ['Ctrl', 'Tab'] },
@@ -44,13 +46,22 @@ export const SHORTCUTS: Shortcut[] = [
   { id: 'right-processes', label: 'Painel direito: Processos', group: 'Painel direito', keys: ['Mod', 'Shift', 'Y'] },
 ];
 
-export const shortcutLabel = (shortcut: Shortcut): string => formatShortcut(...shortcut.keys);
+export const shortcutLabel = (shortcut: Shortcut): string =>
+  shortcut.id === 'reload-app' ? (isMac ? '⌘ ⇧ R' : 'Win+Shift+R') : formatShortcut(...shortcut.keys);
 
 type KeyEventLike = Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'>;
 
 /** Resolve qual atalho um evento de teclado aciona (ou null). */
 export function resolveShortcut(event: KeyEventLike): ShortcutId | null {
   const key = event.key.toLowerCase();
+  if (
+    key === 'r' &&
+    event.shiftKey &&
+    !event.altKey &&
+    !event.ctrlKey &&
+    event.metaKey &&
+    (isMac || desktopOs === 'windows')
+  ) return 'reload-app';
   if (event.ctrlKey && !event.metaKey && key === 'tab') return event.shiftKey ? 'previous-tab' : 'next-tab';
   if (!isModKey(event)) return null;
   if (event.altKey) return key === 'b' || key === '∫' ? 'toggle-right-panel' : null;

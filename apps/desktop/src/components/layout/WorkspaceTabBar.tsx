@@ -1,4 +1,4 @@
-import { useRef, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import {
   Bot,
   FileCode2,
@@ -22,6 +22,7 @@ import { CanvasIcon } from '../shared/CanvasIcon';
 import { useRowReorder } from '../projects/use-row-reorder';
 import { agentLogo } from '../../lib/agent-meta';
 import { NewTabMenuBody } from './NewTabMenu';
+import { readStoredPreferences } from '../../lib/preferences-storage';
 
 const KIND_ICON: Record<TabKind, LucideIcon | typeof CanvasIcon> = {
   home: House,
@@ -44,7 +45,7 @@ type WorkspaceTabBarProps = {
   onReorder: (fromId: string, toId: string, placement: 'before' | 'after') => void;
   onCreate: (kind: 'canvas' | 'terminal' | 'chat') => void;
   /** Abre o agente CLI escolhido numa nova aba com PTY próprio. */
-  onCreateAgent?: (agent: { id: string; name: string; path: string }) => void;
+  onCreateAgent?: (agent: { id: string; name: string; path: string }, mode: 'terminal' | 'chat') => void;
   onManageAgents?: () => void;
   /** Projeto remoto (SSH): agentes locais não se aplicam. */
   remote?: boolean;
@@ -62,19 +63,35 @@ export function WorkspaceTabBar({
   onManageAgents,
   remote = false,
 }: WorkspaceTabBarProps) {
-  const reorder = useRowReorder(tabs.map((tab) => tab.id), (_next, info) => info && onReorder(info.id, info.targetId, info.placement), { axis: 'x', threshold: 5 });
+  const [preferenceTick, setPreferenceTick] = useState(0);
+  useEffect(() => {
+    const refresh = () => setPreferenceTick((value) => value + 1);
+    window.addEventListener('cactos-ide:preferences', refresh);
+    return () => window.removeEventListener('cactos-ide:preferences', refresh);
+  }, []);
+  const tabOrder = useMemo(() => {
+    try { return (JSON.parse(readStoredPreferences() ?? '{}') as { tabOrder?: string }).tabOrder ?? 'recent'; }
+    catch { return 'recent'; }
+  }, [preferenceTick]);
+  const orderedTabs = useMemo(() => {
+    if (tabOrder === 'manual') return tabs;
+    return [...tabs].sort((a, b) => tabOrder === 'alphabetical'
+      ? a.title.localeCompare(b.title, 'pt-BR')
+      : (b.lastActiveAt ?? 0) - (a.lastActiveAt ?? 0));
+  }, [tabs, tabOrder]);
+  const reorder = useRowReorder(orderedTabs.map((tab) => tab.id), (_next, info) => info && onReorder(info.id, info.targetId, info.placement), { axis: 'x', threshold: 5 });
   const listRef = useRef<HTMLDivElement>(null);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const index = tabs.findIndex((tab) => tab.id === activeTabId);
+    const index = orderedTabs.findIndex((tab) => tab.id === activeTabId);
     if (index === -1) return;
     if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
-      const next = tabs[(index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length];
+      const next = orderedTabs[(index + (event.key === 'ArrowRight' ? 1 : -1) + orderedTabs.length) % orderedTabs.length];
       onSelect(next.id);
       queueMicrotask(() => listRef.current?.querySelector<HTMLElement>(`[data-tab-id="${next.id}"]`)?.focus());
       event.preventDefault();
     } else if (event.key === 'Delete') {
-      onClose(tabs[index].id);
+      onClose(orderedTabs[index].id);
       event.preventDefault();
     }
   };
@@ -88,7 +105,7 @@ export function WorkspaceTabBar({
         className="cx-tabbar-list"
         onKeyDown={onKeyDown}
       >
-        {tabs.map((tab) => {
+        {orderedTabs.map((tab) => {
           const Icon = tab.kind === 'tool' && tab.tool ? TOOL_ICON[tab.tool] : KIND_ICON[tab.kind];
           const active = tab.id === activeTabId;
           return (

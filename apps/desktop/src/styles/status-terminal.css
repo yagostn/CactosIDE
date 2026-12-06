@@ -35,6 +35,7 @@ button.cx-status-item:hover, .cx-status-item[aria-expanded='true'] { color: var(
 .cx-gt-window[hidden] { display: none !important; }
 .cx-gt-header { display: flex; align-items: center; gap: 6px; flex: 0 0 34px; height: 34px; padding: 0 6px 0 12px; color: var(--text-primary); background: var(--surface-titlebar-sidebar); border-bottom: 1px solid var(--border-subtle); cursor: grab; touch-action: none; user-select: none; }
 .cx-gt-title { font-size: 12px; font-weight: 600; white-space: nowrap; }
+.cx-gt-dimensions { margin-left: 8px; color: var(--text-faint); font: 500 10px var(--font-mono, ui-monospace, monospace); }
 .cx-gt-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .cx-gt-body > * { flex: 1 1 auto; min-height: 0; }
 .cx-host-list { display: flex; flex-direction: column; gap: 2px; margin: 8px 0; }

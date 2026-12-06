@@ -1,18 +1,19 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { emit, listen } from '@tauri-apps/api/event';
+import { ArrowRight, ArrowUpRight, Bell, BellRing, Code2, FolderOpen, Globe2, Instagram, Loader2, Palette, ShieldCheck, SlidersHorizontal, Sparkles, TextCursorInput } from 'lucide-react';
 import { notifications, NOTIFICATION_LABELS, activeTenant, type NotificationEntry, type NotificationPref } from '../../lib/tenancy';
 import { useTenancyStore } from '../../stores/tenancy-store';
 import { isTauriRuntime } from '../../lib/runtime';
 import type { Project, SshConnection } from '@cactos-ide/shared-types';
 import { SshPanel } from '../SshPanel';
-import { EmptyState } from '../shared/EmptyState';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { SegmentedControl } from '../ui/Controls';
 import { getAppUpdateInfo } from '../../lib/updater';
-import { getPlatformInfo, listDirectory, githubAuthStatus, runtimeErrorMessage, type GitHubAuthStatus } from '../../lib/runtime';
-import { DEFAULT_WORKSPACE_OPTIONS, saveWorkspaceOptions } from '../../lib/workspace-options';
+import { getPlatformInfo, listDirectory, githubAuthStatus, openSystemNotificationSettings, runtimeErrorMessage, type GitHubAuthStatus } from '../../lib/runtime';
+import { openAppLink } from '../../lib/app-links';
+import { DEFAULT_WORKSPACE_OPTIONS, loadWorkspaceOptions, saveWorkspaceOptions, type WorkspaceOptions } from '../../lib/workspace-options';
 import { desktopOs } from '../../lib/platform';
-import { AppearanceSettings, EnvironmentSettings, SelectRow, SwitchRow, UpdaterSettings, VscodeImportSettings } from './SettingsSections';
+import { AppearanceSettings, SelectRow, SwitchRow, UpdaterSettings, VscodeImportSettings } from './SettingsSections';
 import type { Preferences } from './preferences';
 import { KeyboardShortcuts } from './KeyboardShortcuts';
 import { useStartupStore } from '../../startup/startup-store';
@@ -38,6 +39,7 @@ export type CategoryContext = {
   onOpenAgent?: (agent: { id: string; name: string; path: string }) => void;
   onOpenSshTerminal?: (connectionId: string) => void;
   onSshProjectCreated?: (project: Project) => void;
+  onNavigateCategory?: (category: SettingsCategoryId) => void;
 };
 
 /** Marca o bloco para que a busca do painel possa rolar até ele e destacá-lo. */
@@ -48,31 +50,86 @@ export function Setting({ id, children }: { id: string; children: ReactNode }) {
 const FONTS = ['Geist Mono', 'SF Mono', 'JetBrains Mono', 'Menlo'];
 const hostProjectPath = (ctx: CategoryContext) => (ctx.hostId === 'local' ? ctx.projectPath : `ssh://${ctx.hostId}/`);
 
-function GeneralCategory({ preferences, update, reset, dirtyFileCount }: CategoryContext) {
+function GeneralCategory({ preferences, update, reset, dirtyFileCount, onNavigateCategory }: CategoryContext) {
   const startReview = useStartupStore((state) => state.startReview);
   const reopenPersonalization = useStartupStore((state) => state.reopenPersonalization);
   return (
-    <>
-      <Setting id="review-onboarding">
-        <div className="settings-setting-row">
-          <div><div className="settings-setting-title">Rever introdução e personalização</div><p className="settings-setting-description">Reabre o assistente de agentes e Git/GitHub ou a personalização de aparência, editor e terminal. Suas escolhas atuais são mantidas.</p></div>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <button type="button" className="settings-reset-button" disabled={dirtyFileCount > 0} onClick={startReview}>Rever introdução</button>
-            <button type="button" className="settings-reset-button" disabled={dirtyFileCount > 0} onClick={reopenPersonalization}>Personalizar IDE</button>
-          </div>
-          {dirtyFileCount > 0 && <p className="settings-setting-description">Salve os arquivos abertos antes: os assistentes ocupam a tela inteira.</p>}
+    <div className="cx-general-settings">
+      <section className="cx-general-section" aria-labelledby="general-tabs-title">
+        <div className="cx-general-section-heading"><div className="cx-general-section-icon"><SlidersHorizontal size={17} /></div><div><h2 id="general-tabs-title">Abas</h2><p>Organize os arquivos e controle o comportamento das abas abertas.</p></div></div>
+        <div className="cx-general-panel">
+          <Setting id="tab-order"><SelectRow title="Ordem das abas" description="Escolha como as abas aparecem na barra do workspace." value={preferences.tabOrder} options={['recent', 'manual', 'alphabetical']} labels={['Mais recente', 'Ordem manual', 'Ordem alfabética']} onChange={(value) => update('tabOrder', value as Preferences['tabOrder'])} /></Setting>
+          <Setting id="preview-tabs"><SwitchRow title="Abas de prévia" description="Abrir um arquivo por clique simples reutiliza a aba de prévia. Editar o arquivo fixa a aba automaticamente." checked={preferences.previewTabs} onChange={(value) => update('previewTabs', value)} /></Setting>
         </div>
-      </Setting>
-      <Setting id="confirm-close-terminal">
-        <SwitchRow title="Confirmar antes de fechar terminais em execução" description="Pergunta antes de interromper uma sessão de terminal ativa ao fechar a aba. A Cactos não distingue o processo em primeiro plano: a confirmação vale para qualquer sessão viva." checked={preferences.confirmCloseRunningTerminal} onChange={(value) => update('confirmCloseRunningTerminal', value)} />
-      </Setting>
-      <Setting id="reset-preferences">
-        <div className="settings-setting-row">
-          <div><div className="settings-setting-title">Restaurar preferências padrão</div><p className="settings-setting-description">Redefine somente as preferências visuais e de comportamento deste dispositivo. Projetos, sessões e credenciais não são afetados.</p></div>
-          <button type="button" className="settings-reset-button" onClick={reset}>Restaurar</button>
+      </section>
+
+      <section className="cx-general-section" aria-labelledby="general-workspaces-title">
+        <div className="cx-general-section-heading"><div className="cx-general-section-icon"><FolderOpen size={17} /></div><div><h2 id="general-workspaces-title">Espaços de trabalho</h2><p>Acesse a configuração de projetos e a organização dos worktrees.</p></div></div>
+        <div className="cx-general-panel">
+          <Setting id="workspace-folder"><button type="button" className="cx-general-link-row" onClick={() => onNavigateCategory?.('projects')}><span><strong>Projetos e worktrees</strong><small>Abra as opções de organização e visibilidade dos projetos.</small></span><ArrowRight size={16} /></button></Setting>
         </div>
-      </Setting>
-    </>
+      </section>
+
+      <section className="cx-general-section" aria-labelledby="general-start-title">
+        <div className="cx-general-section-heading">
+          <div className="cx-general-section-icon"><Sparkles size={17} /></div>
+          <div><h2 id="general-start-title">Comece por aqui</h2><p>Retome a configuração da IDE quando quiser. Suas preferências atuais serão preservadas.</p></div>
+        </div>
+        <div className="cx-general-panel">
+          <Setting id="review-onboarding">
+            <div className="settings-setting-row">
+              <div><div className="settings-setting-title">Introdução e personalização</div><p className="settings-setting-description">Revise a configuração inicial de agentes, Git, aparência, editor e terminal.</p></div>
+              <div className="cx-general-actions">
+                <button type="button" className="settings-reset-button" disabled={dirtyFileCount > 0} onClick={startReview}>Rever introdução</button>
+                <button type="button" className="settings-reset-button cx-general-primary-action" disabled={dirtyFileCount > 0} onClick={reopenPersonalization}>Personalizar IDE</button>
+              </div>
+              {dirtyFileCount > 0 && <p className="settings-setting-description cx-general-notice">Salve os arquivos abertos antes de continuar. O assistente ocupa a tela inteira.</p>}
+            </div>
+          </Setting>
+        </div>
+      </section>
+
+      <section className="cx-general-section" aria-labelledby="general-confirm-title">
+        <div className="cx-general-section-heading">
+          <div className="cx-general-section-icon"><ShieldCheck size={17} /></div>
+          <div><h2 id="general-confirm-title">Confirmações</h2><p>Defina quando a Cactos deve confirmar uma ação que pode interromper seu trabalho.</p></div>
+        </div>
+        <div className="cx-general-panel">
+          <Setting id="confirm-close-terminal">
+            <SwitchRow title="Confirmar antes de fechar terminais em execução" description="Pergunta antes de interromper uma sessão ativa ao fechar a aba. A confirmação vale para qualquer processo em execução no terminal." checked={preferences.confirmCloseRunningTerminal} onChange={(value) => update('confirmCloseRunningTerminal', value)} />
+          </Setting>
+          <Setting id="confirm-delete-workspace"><SwitchRow title="Confirmar antes de excluir um canvas" description="Mostra um resumo do que será removido e avisa sobre terminais ativos e arquivos com alterações não salvas." checked={preferences.confirmDeleteWorkspace} onChange={(value) => update('confirmDeleteWorkspace', value)} /></Setting>
+        </div>
+      </section>
+
+      <section className="cx-general-section" aria-labelledby="general-editor-title">
+        <div className="cx-general-section-heading"><div className="cx-general-section-icon"><Code2 size={17} /></div><div><h2 id="general-editor-title">Editor</h2><p>Salvamento e opções detalhadas do editor.</p></div></div>
+        <div className="cx-general-panel">
+          <Setting id="auto-save"><SwitchRow title="Salvamento automático" description="Salva o arquivo após uma pausa de 900 ms. Conflitos com alterações externas continuam protegidos." checked={preferences.autoSave} onChange={(value) => update('autoSave', value)} /></Setting>
+          <Setting id="editor-settings"><button type="button" className="cx-general-link-row" onClick={() => onNavigateCategory?.('editor')}><span><strong>Editor e diffs</strong><small>Fonte, tema, indentação, quebra de linha e comparação de alterações.</small></span><ArrowRight size={16} /></button></Setting>
+        </div>
+      </section>
+
+      <section className="cx-general-section" aria-labelledby="general-updates-title">
+        <div className="cx-general-section-heading"><div className="cx-general-section-icon"><Bell size={17} /></div><div><h2 id="general-updates-title">Atualizações</h2><p>Verifique e configure as atualizações da Cactos IDE.</p></div></div>
+        <div className="cx-general-panel"><Setting id="updates-settings"><button type="button" className="cx-general-link-row" onClick={() => onNavigateCategory?.('updates')}><span><strong>Atualizações do aplicativo</strong><small>Verificação, instalação, canal e atraso de atualização.</small></span><ArrowRight size={16} /></button></Setting></div>
+      </section>
+
+      <section className="cx-general-section" aria-labelledby="general-maintenance-title">
+        <div className="cx-general-section-heading">
+          <div className="cx-general-section-icon"><Code2 size={17} /></div>
+          <div><h2 id="general-maintenance-title">Manutenção</h2><p>Restaure as preferências deste dispositivo sem alterar seus projetos ou credenciais.</p></div>
+        </div>
+        <div className="cx-general-panel">
+          <Setting id="reset-preferences">
+            <div className="settings-setting-row">
+              <div><div className="settings-setting-title">Preferências padrão</div><p className="settings-setting-description">Redefine as opções visuais e de comportamento da Cactos neste dispositivo.</p></div>
+              <button type="button" className="settings-reset-button" onClick={reset}>Restaurar padrões</button>
+            </div>
+          </Setting>
+        </div>
+      </section>
+    </div>
   );
 }
 
@@ -126,32 +183,53 @@ function GlobalCwdRow({ value, onChange }: { value: string; onChange: (value: st
 
 function TerminalCategory({ preferences, update }: CategoryContext) {
   return (
-    <>
-      <Setting id="terminal-theme"><TerminalThemeSettings preferences={preferences} update={update} /></Setting>
-      <Setting id="terminal-font"><SelectRow title="Fonte do terminal" value={preferences.terminalFont} options={FONTS} onChange={(value) => update('terminalFont', value)} /></Setting>
-      <Setting id="terminal-size"><SelectRow title="Tamanho da fonte do terminal" value={String(preferences.terminalFontSize)} options={['10', '11', '12', '13', '14', '16', '18']} onChange={(value) => update('terminalFontSize', Number(value))} /></Setting>
-      <Setting id="terminal-line-height"><SelectRow title="Altura da linha do terminal" value={String(preferences.terminalLineHeight)} options={['1', '1.15', '1.25', '1.4', '1.6']} onChange={(value) => update('terminalLineHeight', Number(value))} /></Setting>
-      <Setting id="terminal-cursor"><SwitchRow title="Cursor piscante" checked={preferences.terminalCursorBlink} onChange={(value) => update('terminalCursorBlink', value)} /></Setting>
-      <Setting id="terminal-scrollback"><SelectRow title="Scrollback do terminal" value={String(preferences.scrollback)} options={['1000', '5000', '10000', '20000', '50000']} onChange={(value) => update('scrollback', Number(value))} /></Setting>
-      <Setting id="terminal-global-cwd"><GlobalCwdRow value={preferences.globalTerminalCwd} onChange={(value) => update('globalTerminalCwd', value)} /></Setting>
-      <Setting id="terminal-shell">
-        <div className="settings-setting-row">
-          <div><div className="settings-setting-title">Shell padrão</div><p className="settings-setting-description">O backend abre o shell configurado no sistema ({desktopOs === 'windows' ? 'ComSpec/PowerShell' : '$SHELL'}). A escolha de outro shell ainda não é suportada.</p></div>
-          <span className="cx-menu-badge">Indisponível</span>
+    <div className="cx-terminal-settings">
+      <section className="cx-terminal-section cx-terminal-theme-section" aria-labelledby="terminal-theme-title">
+        <header className="cx-terminal-section-header"><span className="cx-terminal-section-icon"><Palette size={17} /></span><div><h2 id="terminal-theme-title">Tema do terminal</h2><p>Escolha uma paleta e confira a prévia antes de continuar.</p></div></header>
+        <Setting id="terminal-theme"><TerminalThemeSettings preferences={preferences} update={update} /></Setting>
+      </section>
+      <section className="cx-terminal-section" aria-labelledby="terminal-type-title">
+        <header className="cx-terminal-section-header"><span className="cx-terminal-section-icon"><TextCursorInput size={17} /></span><div><h2 id="terminal-type-title">Tipografia</h2><p>Ajuste a leitura e o espaçamento do texto no terminal.</p></div></header>
+        <div className="cx-terminal-panel">
+          <Setting id="terminal-font"><SelectRow title="Fonte do terminal" value={preferences.terminalFont} options={FONTS} onChange={(value) => update('terminalFont', value)} /></Setting>
+          <Setting id="terminal-size"><SelectRow title="Tamanho da fonte" value={String(preferences.terminalFontSize)} options={['10', '11', '12', '13', '14', '16', '18']} onChange={(value) => update('terminalFontSize', Number(value))} /></Setting>
+          <Setting id="terminal-line-height"><SelectRow title="Altura da linha" value={String(preferences.terminalLineHeight)} options={['1', '1.15', '1.25', '1.4', '1.6']} onChange={(value) => update('terminalLineHeight', Number(value))} /></Setting>
         </div>
-      </Setting>
-    </>
+      </section>
+      <section className="cx-terminal-section" aria-labelledby="terminal-behavior-title">
+        <header className="cx-terminal-section-header"><span className="cx-terminal-section-icon"><SlidersHorizontal size={17} /></span><div><h2 id="terminal-behavior-title">Comportamento</h2><p>Personalize o cursor, o histórico e o diretório inicial.</p></div></header>
+        <div className="cx-terminal-panel">
+          <Setting id="terminal-cursor"><SwitchRow title="Cursor piscante" description="Exibe o cursor em movimento enquanto o terminal está ativo." checked={preferences.terminalCursorBlink} onChange={(value) => update('terminalCursorBlink', value)} /></Setting>
+          <Setting id="terminal-scrollback"><SelectRow title="Histórico do terminal" description="Quantidade de linhas mantidas para rolagem." value={String(preferences.scrollback)} options={['1000', '5000', '10000', '20000', '50000']} onChange={(value) => update('scrollback', Number(value))} /></Setting>
+          <Setting id="terminal-global-cwd"><GlobalCwdRow value={preferences.globalTerminalCwd} onChange={(value) => update('globalTerminalCwd', value)} /></Setting>
+          <Setting id="terminal-shell"><div className="settings-setting-row"><div><div className="settings-setting-title">Shell padrão</div><p className="settings-setting-description">Usa o shell configurado no sistema ({desktopOs === 'windows' ? 'ComSpec/PowerShell' : '$SHELL'}).</p></div><span className="cx-menu-badge">Do sistema</span></div></Setting>
+        </div>
+      </section>
+    </div>
   );
 }
 
 function ProjectsCategory() {
+  const [options, setOptions] = useState<WorkspaceOptions>(loadWorkspaceOptions);
+  const updateOptions = (patch: Partial<WorkspaceOptions>) => setOptions((current) => {
+    const next = { ...current, ...patch };
+    saveWorkspaceOptions(next);
+    window.dispatchEvent(new Event('cactos-ide:workspace-options'));
+    return next;
+  });
   return (
-    <Setting id="sidebar-layout">
-      <div className="settings-setting-row">
-        <div><div className="settings-setting-title">Layout dos cartões da sidebar</div><p className="settings-setting-description">Agrupamento, ordenação, filtros e propriedades visíveis ficam em Projetos ▸ Opções do espaço de trabalho (ícone de controles na sidebar) e são salvos neste dispositivo.</p></div>
-        <button type="button" className="settings-reset-button" onClick={() => { saveWorkspaceOptions(DEFAULT_WORKSPACE_OPTIONS); window.dispatchEvent(new Event('cactos-ide:workspace-options-reset')); }}>Restaurar padrão</button>
-      </div>
-    </Setting>
+    <div className="cx-general-settings">
+      <section className="cx-general-section"><div className="cx-general-section-heading"><div className="cx-general-section-icon"><FolderOpen size={17} /></div><div><h2>Organização dos projetos</h2><p>Controle a lista de projetos e worktrees exibida na barra lateral.</p></div></div>
+        <div className="cx-general-panel">
+          <Setting id="project-order"><SelectRow title="Ordenar worktrees" value={options.sortBy} options={['agent-activity', 'recent', 'name']} labels={['Atividade do agente', 'Mais recentes', 'Nome']} onChange={(value) => updateOptions({ sortBy: value as WorkspaceOptions['sortBy'] })} /></Setting>
+          <Setting id="project-group"><SelectRow title="Agrupar worktrees" value={options.groupBy} options={['project', 'status', 'none']} labels={['Por projeto', 'Por atividade', 'Sem agrupamento']} onChange={(value) => updateOptions({ groupBy: value as WorkspaceOptions['groupBy'] })} /></Setting>
+          <Setting id="hide-default-branch"><SwitchRow title="Ocultar branch principal" description="Remove o worktree principal dos cartões da sidebar." checked={options.hideDefaultBranch} onChange={(value) => updateOptions({ hideDefaultBranch: value })} /></Setting>
+          <Setting id="hide-detached-head"><SwitchRow title="Ocultar worktrees sem branch" description="Esconde worktrees em estado HEAD desanexado." checked={options.hideDetachedHead} onChange={(value) => updateOptions({ hideDetachedHead: value })} /></Setting>
+          <Setting id="sidebar-layout"><div className="settings-setting-row"><div><div className="settings-setting-title">Layout dos cartões</div><p className="settings-setting-description">Escolha a densidade das informações exibidas em cada projeto.</p></div><select aria-label="Layout dos cartões" className="settings-select" value={options.layout} onChange={(event) => updateOptions({ layout: event.target.value as WorkspaceOptions['layout'] })}><option value="detailed">Detalhado</option><option value="compact">Compacto</option></select></div></Setting>
+          <Setting id="reset-project-options"><div className="settings-setting-row"><div><div className="settings-setting-title">Restaurar opções</div><p className="settings-setting-description">Volta à organização padrão da lista de projetos.</p></div><button type="button" className="settings-reset-button" onClick={() => { saveWorkspaceOptions(DEFAULT_WORKSPACE_OPTIONS); setOptions(DEFAULT_WORKSPACE_OPTIONS); window.dispatchEvent(new Event('cactos-ide:workspace-options-reset')); }}>Restaurar padrão</button></div></Setting>
+        </div>
+      </section>
+    </div>
   );
 }
 
@@ -245,19 +323,23 @@ function NotificationsCategory() {
   const [prefs, setPrefs] = useState<NotificationPref[]>([]);
   const [filter, setFilter] = useState('all');
   const [message, setMessage] = useState('');
+  const [prefsLoaded, setPrefsLoaded] = useState(false);
+  const [saving, setSaving] = useState<string | null>(null);
+  const [testing, setTesting] = useState(false);
   useEffect(() => {
     if (!isTauriRuntime) return;
     let cancelled = false;
-    void activeTenant().then((tenant) => { if (!cancelled) setTenantId(tenant.id); }).catch((error: unknown) => { if (!cancelled) setMessage(String(error)); });
+    void activeTenant().then((tenant) => { if (!cancelled) setTenantId(tenant.id); }).catch((error: unknown) => { if (!cancelled) setMessage(runtimeErrorMessage(error, 'Não foi possível identificar o espaço atual.')); });
     return () => { cancelled = true; };
   }, [active?.id, revision]);
   useEffect(() => {
     if (!isTauriRuntime) return;
     let cancelled = false;
+    setPrefsLoaded(false);
     const refresh = () => {
       void Promise.all([notifications.list(tenantId), notifications.prefs(tenantId)])
-        .then(([nextEntries, nextPrefs]) => { if (!cancelled) { setEntries(nextEntries); setPrefs(nextPrefs); } })
-        .catch((error: unknown) => { if (!cancelled) setMessage(String(error)); });
+        .then(([nextEntries, nextPrefs]) => { if (!cancelled) { setEntries(nextEntries); setPrefs(nextPrefs); setPrefsLoaded(true); setMessage(''); } })
+        .catch((error: unknown) => { if (!cancelled) setMessage(runtimeErrorMessage(error, 'Não foi possível carregar as notificações.')); });
     };
     refresh();
     let cleanup: (() => void) | undefined;
@@ -270,22 +352,84 @@ function NotificationsCategory() {
     void notifications.markRead(entry.id).then(async () => {
       setEntries((current) => current.map((item) => item.id === entry.id ? { ...item, readAt: new Date().toISOString() } : item));
       await emit('notification-open', entry);
-    }).catch((error: unknown) => setMessage(String(error)));
+    }).catch((error: unknown) => setMessage(runtimeErrorMessage(error, 'Não foi possível abrir esta notificação.')));
   };
-  const toggle = (pref: NotificationPref) => {
-    void notifications.set(tenantId, pref.event, !pref.enabled)
-      .then(() => setPrefs((current) => current.map((item) => item.event === pref.event ? { ...item, enabled: !pref.enabled } : item)))
-      .catch((error: unknown) => setMessage(String(error)));
+  const refreshPrefs = async () => {
+    try { setPrefs(await notifications.prefs(tenantId)); }
+    catch (error) { setMessage(runtimeErrorMessage(error, 'Não foi possível atualizar as preferências.')); }
   };
+  const toggle = async (pref: NotificationPref, enabled: boolean) => {
+    setSaving(pref.event);
+    setMessage('');
+    setPrefs((current) => current.map((item) => item.event === pref.event ? { ...item, enabled } : item));
+    try {
+      await notifications.set(tenantId, pref.event, enabled);
+      setMessage('Preferência salva neste espaço.');
+    } catch (error) {
+      setMessage(runtimeErrorMessage(error, 'Não foi possível salvar esta preferência.'));
+      await refreshPrefs();
+    } finally { setSaving(null); }
+  };
+  const toggleAll = async (enabled: boolean) => {
+    setSaving('all');
+    setMessage('');
+    setPrefs((current) => current.map((item) => ({ ...item, enabled })));
+    try {
+      await Promise.all(prefs.map((item) => notifications.set(tenantId, item.event, enabled)));
+      setMessage(enabled ? 'Notificações ativadas neste espaço.' : 'Notificações desativadas neste espaço.');
+    } catch (error) {
+      setMessage(runtimeErrorMessage(error, 'Não foi possível atualizar as notificações.'));
+      await refreshPrefs();
+    } finally { setSaving(null); }
+  };
+  const sendTest = async () => {
+    setTesting(true);
+    setMessage('');
+    try {
+      await notifications.sendTest();
+      setMessage('Teste agendado para a Central de Notificações. Se não aparecer, confira o resumo de notificações e o modo Foco do macOS.');
+    } catch (error) {
+      setMessage(runtimeErrorMessage(error, 'O sistema não aceitou a notificação de teste.'));
+    } finally { setTesting(false); }
+  };
+  const allEnabled = prefsLoaded && prefs.length > 0 && prefs.every((pref) => pref.enabled);
   return (
     <>
       <Setting id="notifications-info">
-        <div className="settings-setting-row"><div><div className="settings-setting-title">Notificações nativas</div><p className="settings-setting-description">Eventos reais de agentes e fluxos. Avisos comuns não aparecem enquanto a IDE está em foco; aprovações aparecem sempre.</p></div>
-          <button type="button" className="settings-reset-button" onClick={() => void notifications.sendTest().then(() => setMessage('Teste enviado; confirme a entrega nas notificações do sistema.')).catch((error: unknown) => setMessage(`Falha no teste: ${String(error)}`))}>Enviar teste</button>
+        <div className="cx-notifications-header">
+          <div className="cx-notifications-heading-icon"><BellRing size={18} aria-hidden /></div>
+          <div><div className="settings-setting-title">Notificações do computador</div><p className="settings-setting-description">Receba avisos do Cactos IDE na central de notificações do sistema, mesmo quando o app estiver em segundo plano.</p></div>
+          <button type="button" className="settings-reset-button cx-notification-test" disabled={!isTauriRuntime || testing} onClick={() => void sendTest()}>
+            {testing ? <Loader2 size={14} className="cx-spin" aria-hidden /> : <Bell size={14} aria-hidden />}
+            {testing ? 'Enviando…' : 'Enviar teste'}
+          </button>
         </div>
-        {!isTauriRuntime && <p role="status">Notificações nativas disponíveis apenas no aplicativo desktop.</p>}
-        {message && <p role="status">{message}</p>}
-        {prefs.map((pref) => <label key={pref.event} className="settings-setting-row"><span>{NOTIFICATION_LABELS[pref.event] ?? pref.event}</span><input type="checkbox" checked={pref.enabled} onChange={() => toggle(pref)} /></label>)}
+        {!isTauriRuntime && <p role="status" className="cx-notification-message">Notificações do sistema estão disponíveis no aplicativo desktop.</p>}
+        {isTauriRuntime && <div className="cx-notification-system-help">
+          <span>Se o teste não aparecer, confira se o Cactos IDE está autorizado nas notificações do computador.</span>
+          {(desktopOs === 'macos' || desktopOs === 'windows') && <button type="button" className="settings-reset-button" onClick={() => void openSystemNotificationSettings().catch((error: unknown) => setMessage(runtimeErrorMessage(error, 'Não foi possível abrir as configurações do sistema.')))}>Abrir configurações do sistema</button>}
+        </div>}
+        {message && <p role="status" className="cx-notification-message">{message}</p>}
+        <SwitchRow
+          title="Ativar notificações neste espaço"
+          description="Controla todos os tipos de notificação abaixo."
+          checked={allEnabled}
+          disabled={!isTauriRuntime || !prefsLoaded || saving !== null}
+          onChange={(enabled) => void toggleAll(enabled)}
+        />
+        <div className="cx-notification-options">
+          {prefs.map((pref) => (
+            <SwitchRow
+              key={pref.event}
+              title={NOTIFICATION_LABELS[pref.event] ?? pref.event}
+              checked={pref.enabled}
+              disabled={!isTauriRuntime || !prefsLoaded || saving !== null}
+              onChange={(enabled) => void toggle(pref, enabled)}
+              compact
+            />
+          ))}
+          {isTauriRuntime && !prefsLoaded && <p className="settings-setting-description">Carregando preferências de notificação…</p>}
+        </div>
       </Setting>
       <Setting id="notifications-history">
         <div className="settings-setting-row"><div className="settings-setting-title">Central de notificações · {unread} não lidas</div><select aria-label="Filtrar notificações" value={filter} onChange={(event) => setFilter(event.target.value)}><option value="all">Todos os tipos</option>{Object.entries(NOTIFICATION_LABELS).map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}</select></div>
@@ -306,7 +450,7 @@ function PrivacyCategory({ preferences, update }: CategoryContext) {
   );
 }
 
-function AboutCategory(ctx: CategoryContext) {
+function AboutCategory() {
   const [info, setInfo] = useState<{ version: string | null; os: string; arch: string } | null>(null);
   useEffect(() => {
     let cancelled = false;
@@ -315,10 +459,29 @@ function AboutCategory(ctx: CategoryContext) {
   }, []);
   return (
     <>
-      <div className="settings-setting-row"><div><div className="settings-setting-title">Cactos IDE</div><p className="settings-setting-description">{info ? `Versão ${info.version ?? 'não identificada'} · ${info.os} ${info.arch}` : 'Carregando…'}</p></div></div>
-      <Setting id="environment">
-        {ctx.hostId === 'local' ? <EnvironmentSettings projectPath={ctx.projectPath} /> : <EmptyState title="Diagnóstico remoto indisponível" description="A detecção de ambiente roda apenas no host local." />}
-      </Setting>
+      <section className="cx-about-hero" aria-labelledby="cx-about-title">
+        <div className="cx-about-brand">
+          <img src="/brand/cactos-mark-green.png" alt="" />
+          <div>
+            <div className="cx-about-eyebrow">SUA IDE PARA CRIAR</div>
+            <h2 id="cx-about-title">Cactos IDE</h2>
+            <span className="cx-chip cx-chip--muted">{info ? `Versão ${info.version ?? 'não identificada'}` : 'Carregando versão…'}</span>
+          </div>
+        </div>
+        <p className="cx-about-copy">Um espaço de trabalho para tirar ideias do papel e transformá-las em software. Reúna seus projetos, escreva código, use agentes de IA e acompanhe tudo em um só lugar.</p>
+        <div className="cx-about-pillars">
+          <div><Code2 size={17} aria-hidden /><span><strong>Seu código</strong><small>Projetos e ferramentas no mesmo espaço</small></span></div>
+          <div><Sparkles size={17} aria-hidden /><span><strong>Agentes de IA</strong><small>Assistência integrada ao seu fluxo</small></span></div>
+          <div><ShieldCheck size={17} aria-hidden /><span><strong>Controle local</strong><small>Diagnósticos executados no seu computador</small></span></div>
+        </div>
+        <div className="cx-about-footer">
+          <span>{info ? `${info.os} · ${info.arch}` : 'Detectando plataforma…'}</span>
+          <nav className="cx-about-links" aria-label="Links do Cactos IDE">
+            <button type="button" className="settings-reset-button" onClick={() => void openAppLink('https://cactoside.vercel.app/')}><Globe2 size={14} aria-hidden /> Site <ArrowUpRight size={13} aria-hidden /></button>
+            <button type="button" className="settings-reset-button" onClick={() => void openAppLink('https://www.instagram.com/cactoside.ai/')}><Instagram size={14} aria-hidden /> @cactoside.ai <ArrowUpRight size={13} aria-hidden /></button>
+          </nav>
+        </div>
+      </section>
     </>
   );
 }
@@ -341,5 +504,5 @@ export const CATEGORY_RENDERERS: Record<SettingsCategoryId, (ctx: CategoryContex
   notifications: () => <NotificationsCategory />,
   privacy: (ctx) => <PrivacyCategory {...ctx} />,
   updates: ({ dirtyFileCount }) => <Setting id="updater"><UpdaterSettings dirtyFileCount={dirtyFileCount} /></Setting>,
-  about: (ctx) => <AboutCategory {...ctx} />,
+  about: () => <AboutCategory />,
 };

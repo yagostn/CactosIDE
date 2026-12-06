@@ -77,7 +77,7 @@ export type {
 } from '@cactos-ide/shared-types';
 
 export type MachineProcessUsage = { pid: number; name: string; cpuPercent: number; memoryBytes: number };
-export type MachineResourceSnapshot = { cpuPercent: number; memoryUsedBytes: number; memoryTotalBytes: number; processes: MachineProcessUsage[] };
+export type MachineResourceSnapshot = { cpuPercent: number; memoryUsedBytes: number; memoryTotalBytes: number; appCpuPercent: number; appMemoryBytes: number; processes: MachineProcessUsage[] };
 import {
   agentAdapterInfoSchema,
   agentEventSchema,
@@ -134,6 +134,11 @@ export async function getPlatformInfo(): Promise<PlatformInfo> {
   } catch {
     return browserPlatformInfo();
   }
+}
+
+export async function openSystemNotificationSettings(): Promise<void> {
+  if (!isTauriRuntime) return;
+  await invoke<void>('open_system_notification_settings');
 }
 
 export function runtimeErrorMessage(caught: unknown, fallback: string): string {
@@ -609,7 +614,7 @@ export async function listProcesses(projectPath: string): Promise<ProcessRecord[
 }
 
 export async function machineResourceSnapshot(): Promise<MachineResourceSnapshot> {
-  if (!isTauriRuntime) return { cpuPercent: 0, memoryUsedBytes: 0, memoryTotalBytes: 0, processes: [] };
+  if (!isTauriRuntime) return { cpuPercent: 0, memoryUsedBytes: 0, memoryTotalBytes: 0, appCpuPercent: 0, appMemoryBytes: 0, processes: [] };
   return invoke<MachineResourceSnapshot>('machine_resource_snapshot');
 }
 
@@ -642,6 +647,13 @@ export async function gitCheckout(projectPath: string, branch: string): Promise<
   if (!isTauriRuntime) return '';
   if (isRemoteProject(projectPath)) return remoteGit(projectPath, 'checkout', [branch]);
   return invoke<string>('git_checkout', { projectPath, branch });
+}
+
+export async function gitCreateBranch(projectPath: string, branch: string, baseRef?: string): Promise<string> {
+  if (!isTauriRuntime) return '';
+  if (isRemoteProject(projectPath))
+    return remoteGit(projectPath, 'branch-create', baseRef ? [branch, baseRef] : [branch]);
+  return invoke<string>('git_create_branch', { projectPath, branch, baseRef: baseRef || null });
 }
 
 export async function gitFetch(projectPath: string): Promise<string> {

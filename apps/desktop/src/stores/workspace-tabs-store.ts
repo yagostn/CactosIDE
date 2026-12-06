@@ -32,6 +32,10 @@ export type WorkspaceTab = {
   /** O CLI no terminal exibe uma solicitação de autorização ou confirmação. Volátil. */
   attention?: boolean;
   dirty?: boolean;
+  /** Aba de arquivo reutilizável enquanto for uma prévia não editada. */
+  preview?: boolean;
+  /** Último foco, usado para ordenar abas por atividade recente. */
+  lastActiveAt?: number;
   /** Aba de agente CLI (kind = terminal): id do agente (ex.: claude) e executável detectado. */
   agentId?: string | null;
   agentExecutable?: string | null;
@@ -147,6 +151,7 @@ export const useWorkspaceTabs = create<TabsStore>((set, get) => {
       if (duplicate) {
         if (activate)
           commit({
+            tabs: tabs.map((item) => item.id === duplicate.id ? { ...item, lastActiveAt: Date.now() } : item),
             activeTabId: duplicate.id,
             activeByProject: duplicate.projectId
               ? { ...activeByProject, [duplicate.projectId]: duplicate.id }
@@ -154,7 +159,7 @@ export const useWorkspaceTabs = create<TabsStore>((set, get) => {
           });
         return duplicate.id;
       }
-      const tab: WorkspaceTab = { ...input, id: input.id ?? newId() };
+      const tab: WorkspaceTab = { ...input, id: input.id ?? newId(), lastActiveAt: Date.now() };
       commit({
         tabs: [...tabs, tab],
         ...(activate
@@ -172,6 +177,7 @@ export const useWorkspaceTabs = create<TabsStore>((set, get) => {
       const tab = get().tabs.find((item) => item.id === id);
       if (!tab) return;
       commit({
+        tabs: get().tabs.map((item) => item.id === id ? { ...item, lastActiveAt: Date.now() } : item),
         activeTabId: id,
         activeByProject: tab.projectId
           ? { ...get().activeByProject, [tab.projectId]: id }

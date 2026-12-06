@@ -11,7 +11,7 @@ import { openAgentTabNow } from '../../lib/open-agent-tab';
 import { clearAgentExecutableOverride, configureEnvironmentItem, isTauriRuntime, probeExecutable } from '../../lib/runtime';
 import { ProviderIcon } from '../../startup/shared/ProviderIcon';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
-import { Badge, SegmentedControl, Switch } from '../ui/Controls';
+import { Badge, Switch } from '../ui/Controls';
 import { askConfirm } from '../shared/dialogs';
 import { CustomAgentDialog } from './CustomAgentDialog';
 import { useHostAgents, type HostAgentState } from './use-host-agents';
@@ -326,16 +326,23 @@ function InstalledRow({ agent, status, host, hostId, local, isDefault, open, aut
             <dt>Autenticação</dt><dd>{authText}</dd>
           </dl>
           <div className="ag-field">
-            <span>Permissão deste agente</span>
-            <SegmentedControl<IndividualMode>
-              label={`Permissão de ${agent.name}`}
-              value={override.mode ?? 'global'}
-              onChange={onMode}
-              options={[
-                { id: 'global', label: 'Usar global', title: `Usar a configuração global (${PERMISSION_LABEL[host.globalMode].title})` },
-                ...PERMISSION_MODES.map((item) => ({ id: item as IndividualMode, label: PERMISSION_LABEL[item].title, title: modeSupported(agent, item) ? PERMISSION_LABEL[item].description : `${agent.name} não oferece este modo`, disabled: !modeSupported(agent, item) })),
-              ]}
-            />
+            <span className="ag-field-heading">Permissão deste agente</span>
+            <div className="ag-individual-permissions" role="radiogroup" aria-label={`Permissão de ${agent.name}`}>
+              {(['global', ...PERMISSION_MODES] as IndividualMode[]).map((item) => {
+                const selected = (override.mode ?? 'global') === item;
+                const supported = item === 'global' || modeSupported(agent, item);
+                const title = item === 'global' ? 'Usar global' : PERMISSION_LABEL[item].title;
+                const description = item === 'global'
+                  ? `Segue a permissão global: ${PERMISSION_LABEL[host.globalMode].title}.`
+                  : PERMISSION_LABEL[item].description;
+                const Icon = item === 'global' ? Settings2 : item === 'ask' ? ShieldCheck : item === 'auto' ? Zap : LockKeyhole;
+                return <button key={item} type="button" role="radio" aria-checked={selected} disabled={!supported} className="ag-individual-permission" data-selected={selected || undefined} data-danger={item === 'full' || undefined} onClick={() => onMode(item)}>
+                  <span className="ag-individual-permission-icon"><Icon size={15} aria-hidden /></span>
+                  <span className="ag-individual-permission-copy"><strong>{title}</strong><small>{supported ? description : `${agent.name} não oferece este modo.`}</small></span>
+                  <span className="ag-individual-permission-check" aria-hidden>{selected && <Check size={14} />}</span>
+                </button>;
+              })}
+            </div>
           </div>
           <p className="ag-muted">Modo efetivo: <strong>{PERMISSION_LABEL[mode.applied].title}</strong> ({mode.source === 'individual' ? 'individual' : 'global'}). {agent.modes[mode.applied]?.note ?? ''}</p>
           {custom ? (

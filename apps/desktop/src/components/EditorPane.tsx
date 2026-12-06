@@ -74,15 +74,24 @@ export function EditorPane({ project, filePath, openFiles, diffOriginal, revealL
   const [lspStatus, setLspStatus] = useState<'idle' | 'starting' | 'active' | 'unavailable'>('idle');
   const dirty = content !== savedContent;
   const preferences = readEditorPreferences();
-  const ideIsLight = document.documentElement.dataset.theme === 'daylight' || document.documentElement.dataset.theme === 'paper';
-  const editorTheme = monacoThemeName(preferences.theme, ideIsLight);
+  const ideTheme = document.documentElement.dataset.theme;
+  const ideIsLight = ideTheme === 'daylight' || ideTheme === 'paper' || ideTheme === 'github-light';
+  const editorTheme = monacoThemeName(preferences.theme, ideIsLight, ideTheme);
   // Reage à troca de tema/fonte feita nas Configurações sem precisar reabrir o arquivo.
-  const [, setPreferenceTick] = useState(0);
+  const [preferenceTick, setPreferenceTick] = useState(0);
   useEffect(() => {
     const refresh = () => setPreferenceTick((value) => value + 1);
     window.addEventListener('cactos-ide:preferences', refresh);
     return () => window.removeEventListener('cactos-ide:preferences', refresh);
   }, []);
+
+  useEffect(() => {
+    let autoSave = false;
+    try { autoSave = (JSON.parse(readStoredPreferences() ?? '{}') as { autoSave?: boolean }).autoSave === true; } catch { /* preferência desligada */ }
+    if (!autoSave || !dirty || loading || diffOriginal !== null || isImageFile(filePath ?? '')) return;
+    const timer = window.setTimeout(() => { void saveRef.current(); }, 900);
+    return () => window.clearTimeout(timer);
+  }, [content, dirty, diffOriginal, filePath, loading, preferenceTick]);
 
   useEffect(() => {
     onDirtyChange?.(dirty);

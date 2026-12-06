@@ -15,6 +15,7 @@ import { useWorkspaceTabs } from '../../stores/workspace-tabs-store';
 import { useRowReorder } from './use-row-reorder';
 import { OwnerAvatar } from './OwnerAvatar';
 import { ProjectCard } from './ProjectCard';
+import { CreateBranchDialog } from './CreateBranchDialog';
 import type { ProjectGitInfo } from './use-project-worktrees';
 
 const AGENT_RANK = ['running', 'waiting', 'error', 'idle'] as const;
@@ -32,7 +33,7 @@ type ProjectTreeProps = {
   onProjectSelect: (project: Project) => void;
   onWorkspaceSelect: (workspace: Workspace, project: Project) => void;
   onCreateWorkspace: (project: Project) => void;
-  onCreateWorktree: (project: Project) => void;
+  onBranchChanged: (project: Project) => void;
   onOpenWorktreeTerminal: (project: Project, path: string) => void;
   onOpenWorktreeAsProject: (project: Project, item: WorktreeItem) => void;
   onOpenAgents?: () => void;
@@ -57,12 +58,16 @@ export function orderProjects(projects: Project[], order: WorkspaceOptions['proj
 export function ProjectTree(props: ProjectTreeProps) {
   const {
     projects, activeProject, workspacesByProject, activeWorkspace, gitInfo, agentSessions,
-    sshConnections, options, onProjectSelect, onWorkspaceSelect, onCreateWorkspace,
-    onCreateWorktree, onOpenWorktreeTerminal, onOpenWorktreeAsProject, onOpenAgents, onOpenAgentSession, onOpenCliAgentTab, onRemoveProject, onRenameCanvas, onDuplicateCanvas, onDeleteCanvas, onCopyPath,
+    sshConnections, options, onProjectSelect, onWorkspaceSelect, onCreateWorkspace, onBranchChanged,
+    onOpenWorktreeTerminal, onOpenWorktreeAsProject, onOpenAgents, onOpenAgentSession, onOpenCliAgentTab, onRemoveProject, onRenameCanvas, onDuplicateCanvas, onDeleteCanvas, onCopyPath,
   } = props;
   const [expanded, setExpanded] = useState<Set<string>>(
     () => new Set(readJson<string[]>(EXPANDED_KEY, [], isStringArray)),
   );
+  const [createBranchProjectId, setCreateBranchProjectId] = useState<string | null>(null);
+  // No modo agrupado por projeto, mantém um único cartão e alterna qual worktree
+  // ele representa quando a branch já está aberta em outro worktree.
+  const [selectedWorktreeByProject, setSelectedWorktreeByProject] = useState<Record<string, string>>({});
 
   useEffect(() => writeJson(EXPANDED_KEY, [...expanded]), [expanded]);
   useEffect(() => {
@@ -135,7 +140,7 @@ export function ProjectTree(props: ProjectTreeProps) {
       sessions={project.id === activeProject?.id ? visibleAgentSessions.filter((session) => samePath(session.cwd, item.path)) : []}
       layout={options.layout}
       properties={options.properties}
-      active={project.id === activeProject?.id && item.primary}
+      active={project.id === activeProject?.id && (selectedWorktreeByProject[project.id] === item.path || (!selectedWorktreeByProject[project.id] && item.primary))}
       activity={worktreeActivity(tabs, project.id === activeProject?.id ? visibleAgentSessions : [], project.id, project.path, item.path)}
       agents={[
         ...terminalRows(tabs, project.id, project.path, item.path),
@@ -143,11 +148,19 @@ export function ProjectTree(props: ProjectTreeProps) {
       ]}
       onOpen={() => onProjectSelect(project)}
       onOpenTerminal={() => onOpenWorktreeTerminal(project, item.path)}
-      onOpenAsProject={item.primary ? undefined : () => onOpenWorktreeAsProject(project, item)}
+      onOpenAsProject={item.primary || options.groupBy === 'project' ? undefined : () => onOpenWorktreeAsProject(project, item)}
       onOpenAgents={onOpenAgents}
       onOpenAgentSession={(sessionId) => onOpenAgentSession(project, item.path, sessionId)}
       onOpenCliAgentTab={onOpenCliAgentTab}
       onCopyPath={() => onCopyPath(item.path)}
+      onBranchChanged={() => onBranchChanged(project)}
+      onOpenExistingWorktree={(path) => {
+        const existing = (itemsByProject.get(project.id) ?? []).find((candidate) => candidate.path === path);
+        if (existing) {
+          setSelectedWorktreeByProject((current) => ({ ...current, [project.id]: existing.path }));
+          onProjectSelect(project);
+        }
+      }}
     >{content}</ProjectCard>
   );
 
@@ -183,9 +196,14 @@ export function ProjectTree(props: ProjectTreeProps) {
         const info = gitInfo[project.id];
         const isOpen = expanded.has(project.id);
         const items = sortWorktrees(filterWorktrees(itemsByProject.get(project.id) ?? [], options), options.sortBy);
+        const [mainItem] = items;
+        const selectedPath = selectedWorktreeByProject[project.id];
+        const selectedItem = selectedPath
+          ? (itemsByProject.get(project.id) ?? []).find((item) => item.path === selectedPath)
+          : undefined;
+        const displayedItem = selectedItem ?? mainItem;
         const total = itemsByProject.get(project.id)?.length ?? 0;
         const canvases = workspacesByProject[project.id] ?? [];
-        const canvasHost = items.find((item) => item.primary)?.key ?? items[0]?.key;
         const canvasContent = canvases.length > 0 ? (
           <CanvasList
             workspaces={canvases}
@@ -226,9 +244,6 @@ export function ProjectTree(props: ProjectTreeProps) {
                 <span className="cx-truncate">{project.name}</span>
                 {info?.remote && <span className="cx-muted cx-truncate">{info.remote.owner}/{info.remote.repo}</span>}
               </button>
-              <IconButton label={`Novo worktree em ${project.name}`} size="sm" onClick={() => onCreateWorktree(project)}>
-                <GitBranchPlus size={14} aria-hidden />
-              </IconButton>
               <Menu
                 label={`Ações de ${project.name}`}
                 align="end"
@@ -242,6 +257,7 @@ export function ProjectTree(props: ProjectTreeProps) {
                 {(close) => (
                   <>
                     <MenuItem icon={<FolderOpen size={14} />} onSelect={() => { close(); onProjectSelect(project); }}>Abrir projeto</MenuItem>
+                    <MenuItem icon={<GitBranchPlus size={14} />} onSelect={() => { close(); setCreateBranchProjectId(project.id); }}>Criar branch</MenuItem>
                     <MenuItem icon={<CanvasIcon size={14} />} onSelect={() => { close(); onCreateWorkspace(project); }}>Novo canvas</MenuItem>
                     <MenuItem icon={<Copy size={14} />} onSelect={() => { close(); onCopyPath(project.path); }}>Copiar caminho</MenuItem>
                     {onRemoveProject && <>
@@ -252,17 +268,23 @@ export function ProjectTree(props: ProjectTreeProps) {
                 )}
               </Menu>
             </div>
+            <CreateBranchDialog
+              open={createBranchProjectId === project.id}
+              onOpenChange={(open) => setCreateBranchProjectId(open ? project.id : null)}
+              projectPath={project.path}
+              onCreated={() => onBranchChanged(project)}
+            />
             {isOpen && (
               <div className="cx-project-children" role="group">
                 {info?.loading && total === 0 && <div className="cx-muted cx-pad">Carregando worktrees…</div>}
                 {!info?.loading && info?.error && (
                   <div className="cx-muted cx-pad" title={info.error}>Git indisponível neste projeto</div>
                 )}
-                {items.map((item) => renderCard(project, item, false, item.key === canvasHost ? canvasContent : undefined))}
+                {displayedItem && renderCard(project, displayedItem, false, canvasContent)}
                 {total > 0 && items.length === 0 && (
                   <div className="cx-muted cx-pad">{total} worktree{total === 1 ? '' : 's'} oculto{total === 1 ? '' : 's'} pelos filtros</div>
                 )}
-                {!canvasHost && canvasContent}
+                {!displayedItem && canvasContent}
               </div>
             )}
           </div>

@@ -11,6 +11,13 @@ export type ThemeName =
   | 'Graphite'
   | 'Nord'
   | 'Solarized Dark'
+  | 'Dracula'
+  | 'One Dark'
+  | 'GitHub Dark'
+  | 'Tokyo Night'
+  | 'Catppuccin Mocha'
+  | 'Monokai Pro'
+  | 'GitHub Light'
   | 'Daylight'
   | 'Paper';
 export type AccentName = 'Indigo' | 'Blue' | 'Emerald' | 'Amber' | 'Violet' | 'Rose' | 'Monochrome';
@@ -41,6 +48,13 @@ export type Preferences = {
   terminalLineHeight: number;
   terminalCursorBlink: boolean;
   confirmCloseRunningTerminal: boolean;
+  /** Reutiliza uma única aba de prévia para arquivos abertos por clique simples. */
+  previewTabs: boolean;
+  /** Ordem visual das abas do workspace. */
+  tabOrder: 'manual' | 'recent' | 'alphabetical';
+  /** Salva arquivos automaticamente após uma pausa na edição. */
+  autoSave: boolean;
+  confirmDeleteWorkspace: boolean;
   /** Pasta inicial do terminal global; vazio = pasta do usuário. */
   globalTerminalCwd: string;
   githubAvatars: boolean;
@@ -76,6 +90,10 @@ export const DEFAULTS: Preferences = {
   terminalLineHeight: 1.25,
   terminalCursorBlink: true,
   confirmCloseRunningTerminal: true,
+  previewTabs: true,
+  tabOrder: 'recent',
+  autoSave: false,
+  confirmDeleteWorkspace: true,
   globalTerminalCwd: '',
   githubAvatars: true,
   agentSandbox: 'read-only',
@@ -145,6 +163,13 @@ export const THEMES: Array<{
     card: 'oklch(36% .05 215)',
     foreground: 'oklch(92% .03 90)',
   },
+  { name: 'Dracula', background: '#1e1f29', sidebar: '#191a21', surface: '#22232e', card: '#282a36', foreground: '#f8f8f2' },
+  { name: 'One Dark', background: '#20242b', sidebar: '#1b1f26', surface: '#242a32', card: '#282c34', foreground: '#e6e6e6' },
+  { name: 'GitHub Dark', background: '#0d1117', sidebar: '#010409', surface: '#161b22', card: '#21262d', foreground: '#e6edf3' },
+  { name: 'Tokyo Night', background: '#1a1b26', sidebar: '#16161e', surface: '#1f2335', card: '#24283b', foreground: '#c0caf5' },
+  { name: 'Catppuccin Mocha', background: '#1e1e2e', sidebar: '#181825', surface: '#24243a', card: '#313244', foreground: '#cdd6f4' },
+  { name: 'Monokai Pro', background: '#2d2a2e', sidebar: '#221f22', surface: '#363338', card: '#403e41', foreground: '#fcfcfa' },
+  { name: 'GitHub Light', background: '#ffffff', sidebar: '#f6f8fa', surface: '#f6f8fa', card: '#ffffff', foreground: '#1f2328' },
   {
     name: 'Daylight',
     background: 'oklch(99.5% 0 0)',
@@ -217,7 +242,7 @@ export function applySavedAppearance(): void {
   root.style.setProperty('--surface', theme.surface);
   root.style.setProperty('--card', theme.card);
   root.style.setProperty('--foreground', theme.foreground);
-  const light = theme.name === 'Daylight' || theme.name === 'Paper';
+  const light = theme.name === 'Daylight' || theme.name === 'Paper' || theme.name === 'GitHub Light';
   const pureBlack = theme.name === 'Dark';
   root.style.setProperty('--muted-foreground', light ? TEXT_TONES.light.muted : TEXT_TONES.dark.muted);
   root.style.setProperty('--faint', light ? TEXT_TONES.light.faint : TEXT_TONES.dark.faint);

@@ -27,9 +27,9 @@ function Snippet({ palette }: { palette: EditorPalette }) {
 }
 
 /** Galeria dos temas registrados em `EDITOR_THEMES`. "Automático" segue o claro/escuro da interface. */
-export function EditorThemeGallery({ choice, light, onChange }: { choice: EditorThemeChoice; light: boolean; onChange: (choice: EditorThemeChoice) => void }) {
+export function EditorThemeGallery({ choice, light, ideTheme, onChange }: { choice: EditorThemeChoice; light: boolean; ideTheme?: string; onChange: (choice: EditorThemeChoice) => void }) {
   const options: Array<{ id: EditorThemeChoice; name: string; kind: string; palette: EditorPalette }> = [
-    { id: 'auto', name: 'Automático', kind: 'segue a interface', palette: effectivePalette('auto', light).palette },
+    { id: 'auto', name: 'Automático', kind: 'acompanha a IDE', palette: effectivePalette('auto', light, ideTheme).palette },
     ...EDITOR_THEMES.map((theme) => ({ id: theme.id, name: theme.name, kind: theme.kind === 'dark' ? 'escuro' : 'claro', palette: theme.palette })),
   ];
   return (

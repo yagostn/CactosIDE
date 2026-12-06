@@ -18,6 +18,27 @@ type FileSearchProps = {
 
 const DEBOUNCE_MS = 250;
 
+function pathPatternMatches(path: string, rawPatterns: string | undefined): boolean {
+  const patterns = (rawPatterns ?? '').split(/[\n,]/).map((pattern) => pattern.trim()).filter(Boolean);
+  if (!patterns.length) return false;
+  return patterns.some((pattern) => {
+    const hasSlash = pattern.includes('/');
+    let source = '';
+    for (let index = 0; index < pattern.length; index += 1) {
+      const char = pattern[index];
+      if (char === '*' && pattern[index + 1] === '*') {
+        index += 1;
+        if (pattern[index + 1] === '/') { index += 1; source += '(?:.*/)?'; }
+        else source += '.*';
+      } else if (char === '*') source += '[^/]*';
+      else if (char === '?') source += '[^/]';
+      else source += char.replace(/[|\\{}()[\]^$+?.]/g, '\\$&');
+    }
+    const expression = hasSlash ? `^${source}$` : `(?:^|/)${source}$`;
+    try { return new RegExp(expression).test(path); } catch { return false; }
+  });
+}
+
 /** Realça a primeira ocorrência (sem diferenciar caixa) de `query` em `text`. */
 function highlight(text: string, query: string) {
   const index = query ? text.toLowerCase().indexOf(query.toLowerCase()) : -1;
@@ -83,16 +104,25 @@ export function FileSearch({ project, mode, query, options, onOpen }: FileSearch
      
   }, [project.path, mode, query, optionsKey]);
 
+  const visibleNameMatches = useMemo(() => (names?.matches ?? []).filter((match) =>
+    (!options.includeFiles || pathPatternMatches(match.path, options.includeFiles)) &&
+    (!options.excludeFiles || !pathPatternMatches(match.path, options.excludeFiles))),
+  [names, options.includeFiles, options.excludeFiles]);
+  const visibleContentMatches = useMemo(() => (content?.matches ?? []).filter((match) =>
+    (!options.includeFiles || pathPatternMatches(match.path, options.includeFiles)) &&
+    (!options.excludeFiles || !pathPatternMatches(match.path, options.excludeFiles))),
+  [content, options.includeFiles, options.excludeFiles]);
+
   const groups = useMemo(() => {
     const map = new Map<string, ContentMatch[]>();
-    for (const match of content?.matches ?? []) map.set(match.path, [...(map.get(match.path) ?? []), match]);
+    for (const match of visibleContentMatches) map.set(match.path, [...(map.get(match.path) ?? []), match]);
     return [...map.entries()];
-  }, [content]);
+  }, [visibleContentMatches]);
 
   if (!query.trim()) return null;
   if (error) return <p role="alert" className="cx-form-error cx-pad">{error}</p>;
 
-  const total = mode === 'names' ? (names?.matches.length ?? 0) : (content?.matches.length ?? 0);
+  const total = mode === 'names' ? visibleNameMatches.length : visibleContentMatches.length;
   const skipped = content ? content.skippedBinary + content.skippedLarge + content.skippedEncoding : 0;
 
   return (
@@ -112,7 +142,7 @@ export function FileSearch({ project, mode, query, options, onOpen }: FileSearch
       )}
       {!loading && total === 0 && <EmptyState title="Nada encontrado" description={mode === 'names' ? 'Tente parte do nome ou do caminho.' : 'Ajuste o texto ou as opções (Aa, palavra inteira, regex).'} />}
       {mode === 'names' &&
-        names?.matches.map((match) => {
+        visibleNameMatches.map((match) => {
           const { Icon, tone } = fileIcon(match.name);
           const directory = match.path.slice(0, Math.max(0, match.path.length - match.name.length - 1));
           return (

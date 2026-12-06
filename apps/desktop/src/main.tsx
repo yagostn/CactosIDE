@@ -11,6 +11,7 @@ import { OnboardingGate } from './startup/OnboardingGate';
 import { StartupGate } from './startup/StartupGate';
 import { SetupGate } from './startup/SetupGate';
 import { bootMark } from './startup/boot-log';
+import { AppErrorBoundary } from './startup/AppErrorBoundary';
 import { desktopOs } from './lib/platform';
 import '@xyflow/react/dist/style.css';
 import './styles.css';
@@ -34,22 +35,24 @@ const queryClient = new QueryClient({
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <ReactFlowProvider>
-        <TooltipProvider>
-          <DialogHost />
-          <VoiceHud />
-          <StartupGate>
-            <OnboardingGate>
-              <AuthGate>
-                <SetupGate>
-                  <App />
-                </SetupGate>
-              </AuthGate>
-            </OnboardingGate>
-          </StartupGate>
-        </TooltipProvider>
-      </ReactFlowProvider>
-    </QueryClientProvider>
+    <AppErrorBoundary>
+      <QueryClientProvider client={queryClient}>
+        <ReactFlowProvider>
+          <TooltipProvider>
+            <DialogHost />
+            <VoiceHud />
+            <StartupGate>
+              <OnboardingGate>
+                <AuthGate>
+                  <SetupGate>
+                    <App />
+                  </SetupGate>
+                </AuthGate>
+              </OnboardingGate>
+            </StartupGate>
+          </TooltipProvider>
+        </ReactFlowProvider>
+      </QueryClientProvider>
+    </AppErrorBoundary>
   </StrictMode>,
 );

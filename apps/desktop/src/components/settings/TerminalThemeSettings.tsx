@@ -1,4 +1,4 @@
-import { contrastRatio, customThemeProblem, MIN_TERMINAL_CONTRAST, resolveTerminalTheme, TERMINAL_THEME_OPTIONS, TERMINAL_THEMES } from '../../lib/terminal-theme';
+import { contrastRatio, customThemeProblem, MIN_TERMINAL_CONTRAST, resolveTerminalTheme, TERMINAL_THEME_OPTIONS } from '../../lib/terminal-theme';
 import { DEFAULTS, type Preferences } from './preferences';
 
 type Props = { preferences: Preferences; update: <K extends keyof Preferences>(key: K, value: Preferences[K]) => void };
@@ -23,17 +23,29 @@ export function TerminalThemeSettings({ preferences, update }: Props) {
   const setColor = (key: keyof Preferences['terminalCustom'], value: string) => update('terminalCustom', { ...preferences.terminalCustom, [key]: value });
   return (
     <div className="cx-term-theme">
-      <div role="radiogroup" aria-label="Tema do terminal" className="cx-segmented cx-segmented--wide cx-term-themes">
-        {TERMINAL_THEME_OPTIONS.map(({ id, label }) => (
-          <button key={id} type="button" role="radio" aria-checked={preferences.terminalTheme === id} data-active={preferences.terminalTheme === id || undefined} onClick={() => update('terminalTheme', id)}>
-            {id !== 'custom' && <i className="cx-swatch" style={{ background: TERMINAL_THEMES[id].background }} aria-hidden />}
-            {label}
-          </button>
-        ))}
+      <div className="cx-term-choice-area">
+        <div className="cx-term-choice-heading"><strong>Paletas disponíveis</strong><span>{TERMINAL_THEME_OPTIONS.length} opções</span></div>
+        <div role="radiogroup" aria-label="Tema do terminal" className="cx-term-themes">
+          {TERMINAL_THEME_OPTIONS.map(({ id, label }) => {
+            const palette = id === 'custom' ? resolved : resolveTerminalTheme({ theme: id, custom: preferences.terminalCustom });
+            return (
+              <button key={id} type="button" role="radio" aria-label={`Paleta ${label}`} aria-checked={preferences.terminalTheme === id} data-active={preferences.terminalTheme === id || undefined} onClick={() => update('terminalTheme', id)}>
+                <span className="cx-term-palette-preview" style={{ background: palette.background ?? '#0a0b0d', color: palette.foreground ?? '#fff' }} aria-hidden>
+                  <span>Aa</span><i style={{ background: palette.red ?? '#f2777a' }} /><i style={{ background: palette.green ?? '#7ee2a8' }} /><i style={{ background: palette.blue ?? '#6cb6ff' }} />
+                </span>
+                <span className="cx-term-palette-label">{label}</span>
+                {preferences.terminalTheme === id && <span className="cx-term-palette-check" aria-hidden>✓</span>}
+              </button>
+            );
+          })}
+        </div>
       </div>
-      <Preview background={resolved.background ?? '#000'} foreground={resolved.foreground ?? '#fff'} cursor={resolved.cursor ?? '#fff'} selection={resolved.selectionBackground ?? '#333'} green={resolved.green ?? '#7ee2a8'} fontFamily={preferences.terminalFont} fontSize={preferences.terminalFontSize} lineHeight={preferences.terminalLineHeight} />
+      <div className="cx-term-window">
+        <div className="cx-term-window-bar"><span><i /><i /><i /></span><strong>Prévia do terminal</strong><span>{preferences.terminalFont} · {preferences.terminalFontSize}px</span></div>
+        <Preview background={resolved.background ?? '#000'} foreground={resolved.foreground ?? '#fff'} cursor={resolved.cursor ?? '#fff'} selection={resolved.selectionBackground ?? '#333'} green={resolved.green ?? '#7ee2a8'} fontFamily={preferences.terminalFont} fontSize={preferences.terminalFontSize} lineHeight={preferences.terminalLineHeight} />
+      </div>
       {preferences.terminalTheme === 'custom' && (
-        <div className="cx-color-grid">
+        <div className="cx-term-custom-panel"><div className="cx-term-custom-heading"><strong>Cores personalizadas</strong><span>Use valores HEX com contraste adequado.</span></div><div className="cx-color-grid">
           {([['background', 'Fundo'], ['foreground', 'Texto'], ['cursor', 'Cursor'], ['selection', 'Seleção']] as const).map(([key, label]) => (
             <label key={key} className="cx-color-field">
               <span className="cx-label">{label}</span>
@@ -44,7 +56,7 @@ export function TerminalThemeSettings({ preferences, update }: Props) {
             </label>
           ))}
           <button type="button" className="cx-button cx-button--sm" onClick={() => update('terminalCustom', DEFAULTS.terminalCustom)}>Restaurar cores</button>
-        </div>
+        </div></div>
       )}
       {problem ? (
         <p role="alert" className="cx-form-error">{problem} O terminal usa o tema preto até a correção.</p>

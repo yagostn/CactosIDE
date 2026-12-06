@@ -31,6 +31,8 @@ export type TerminalViewProps = {
   onShell?: (shell: string) => void;
   onAgentDetected?: (agentId: string) => void;
   onAttentionChange?: (attention: boolean) => void;
+  /** Dimensões atuais do grid de células do xterm, atualizadas após cada ajuste. */
+  onDimensionsChange?: (rows: number, cols: number) => void;
   /** Entrega (e retira ao desmontar) um identificador para ler o texto da saída, ex.: "Copiar saída". */
   onTerminal?: (handle: TerminalHandle | null) => void;
   /** Texto digitado no shell só quando ESTE componente cria um PTY novo (ex.: linha que inicia um agente CLI). */
@@ -55,7 +57,7 @@ function terminalThemeForVariant(preferences: ReturnType<typeof readTerminalPref
 type TerminalOutput = { sessionId: string; data: string };
 type TerminalExit = { sessionId: string; code: number | null };
 
-export function TerminalView({ project, workspaceId = null, sshConnectionId = null, preferredSessionId = null, reuseRunning = true, variant = 'panel', onSessionId, onShell, onAgentDetected, onAttentionChange, onTerminal, initialInput = null, onInitialInputSent, banner }: TerminalViewProps) {
+export function TerminalView({ project, workspaceId = null, sshConnectionId = null, preferredSessionId = null, reuseRunning = true, variant = 'panel', onSessionId, onShell, onAgentDetected, onAttentionChange, onDimensionsChange, onTerminal, initialInput = null, onInitialInputSent, banner }: TerminalViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<Terminal | null>(null);
   const sessionRef = useRef<string | null>(null);
@@ -70,6 +72,7 @@ export function TerminalView({ project, workspaceId = null, sshConnectionId = nu
   const onShellRef = useRef(onShell);
   const onAgentDetectedRef = useRef(onAgentDetected);
   const onAttentionChangeRef = useRef(onAttentionChange);
+  const onDimensionsChangeRef = useRef(onDimensionsChange);
   const onTerminalRef = useRef(onTerminal);
   const initialInputRef = useRef(initialInput);
   const onInitialInputSentRef = useRef(onInitialInputSent);
@@ -84,7 +87,7 @@ export function TerminalView({ project, workspaceId = null, sshConnectionId = nu
   const mediaRef = useRef(media);
   mediaRef.current = media;
 
-  useEffect(() => { onSessionIdRef.current = onSessionId; onShellRef.current = onShell; onAgentDetectedRef.current = onAgentDetected; onAttentionChangeRef.current = onAttentionChange; onTerminalRef.current = onTerminal; }, [onSessionId, onShell, onAgentDetected, onAttentionChange, onTerminal]);
+  useEffect(() => { onSessionIdRef.current = onSessionId; onShellRef.current = onShell; onAgentDetectedRef.current = onAgentDetected; onAttentionChangeRef.current = onAttentionChange; onDimensionsChangeRef.current = onDimensionsChange; onTerminalRef.current = onTerminal; }, [onSessionId, onShell, onAgentDetected, onAttentionChange, onDimensionsChange, onTerminal]);
 
   useEffect(() => {
     const terminalProjectPath = sshConnectionId ? `ssh://${sshConnectionId}` : projectPath;
@@ -220,12 +223,16 @@ export function TerminalView({ project, workspaceId = null, sshConnectionId = nu
         const replay = await takeTerminalBuffer(session.id);
         if (replay) terminal.write(replay, inspectAgentBanner);
         terminal.onData((data) => { void writeTerminal(session.id, data); });
-        terminal.onResize(({ rows, cols }) => { void resizeTerminal(session.id, rows, cols); });
+        terminal.onResize(({ rows, cols }) => {
+          onDimensionsChangeRef.current?.(rows, cols);
+          void resizeTerminal(session.id, rows, cols);
+        });
         // O xterm pode abrir enquanto a aba ainda está terminando o layout. Nesse caso o
         // primeiro fit mantém 24x80 e CLIs de tela cheia desenham só nessa área menor.
         // Refaz o fit depois que o PTY está pronto e envia as dimensões finais antes de lançar o agente.
         await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
         safeFit(fit);
+        onDimensionsChangeRef.current?.(terminal.rows, terminal.cols);
         await resizeTerminal(session.id, terminal.rows, terminal.cols);
         terminal.refresh(0, terminal.rows - 1);
         terminal.focus();

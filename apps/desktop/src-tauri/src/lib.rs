@@ -1081,6 +1081,8 @@ pub struct MachineResourceSnapshot {
     pub cpu_percent: f32,
     pub memory_used_bytes: u64,
     pub memory_total_bytes: u64,
+    pub app_cpu_percent: f32,
+    pub app_memory_bytes: u64,
     pub processes: Vec<MachineProcessUsage>,
 }
 
@@ -1091,6 +1093,41 @@ fn machine_resource_snapshot() -> Result<MachineResourceSnapshot, AppError> {
     let system = MACHINE_RESOURCE_SYSTEM.get_or_init(|| Mutex::new(sysinfo::System::new_all()));
     let mut system = system.lock().map_err(|_| AppError::RuntimeNotInitialized)?;
     system.refresh_all();
+    // Soma o processo principal da IDE e seus descendentes para separar a carga
+    // do aplicativo do uso total do computador.
+    let mut app_pids = HashSet::new();
+    if let Ok(pid) = sysinfo::get_current_pid() {
+        app_pids.insert(pid);
+        loop {
+            let children = system
+                .processes()
+                .iter()
+                .filter_map(|(child_pid, process)| {
+                    process
+                        .parent()
+                        .filter(|parent_pid| app_pids.contains(parent_pid))
+                        .map(|_| *child_pid)
+                })
+                .collect::<Vec<_>>();
+            let previous_len = app_pids.len();
+            app_pids.extend(children);
+            if app_pids.len() == previous_len {
+                break;
+            }
+        }
+    }
+    let app_cpu_percent = system
+        .processes()
+        .iter()
+        .filter(|(pid, _)| app_pids.contains(pid))
+        .map(|(_, process)| process.cpu_usage())
+        .sum();
+    let app_memory_bytes = system
+        .processes()
+        .iter()
+        .filter(|(pid, _)| app_pids.contains(pid))
+        .map(|(_, process)| process.memory())
+        .sum();
     let mut processes = system
         .processes()
         .iter()
@@ -1107,6 +1144,8 @@ fn machine_resource_snapshot() -> Result<MachineResourceSnapshot, AppError> {
         cpu_percent: system.global_cpu_usage(),
         memory_used_bytes: system.used_memory(),
         memory_total_bytes: system.total_memory(),
+        app_cpu_percent,
+        app_memory_bytes,
         processes,
     })
 }
@@ -7363,7 +7402,9 @@ async fn archive_project(project_id: String, state: State<'_, AppState>) -> Resu
         .execute(&database)
         .await?;
     if result.rows_affected() == 0 {
-        return Err(AppError::InvalidProjectPath("projeto não encontrado neste espaço".into()));
+        return Err(AppError::InvalidProjectPath(
+            "projeto não encontrado neste espaço".into(),
+        ));
     }
     Ok(())
 }
@@ -8062,6 +8103,40 @@ async fn reveal_attachment(path: String) -> Result<(), AppError> {
         ))
     })?;
     Ok(())
+}
+
+/// Abre diretamente a página de notificações do sistema operacional.
+#[tauri::command]
+async fn open_system_notification_settings() -> Result<(), AppError> {
+    #[cfg(target_os = "macos")]
+    let mut command = {
+        let mut command = Command::new("open");
+        command.arg("x-apple.systempreferences:com.apple.Notifications-Settings.extension");
+        command
+    };
+    #[cfg(target_os = "windows")]
+    let mut command = {
+        let mut command = Command::new("explorer.exe");
+        command.arg("ms-settings:notifications");
+        command
+    };
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    return Err(AppError::Terminal(
+        "A abertura direta das configurações de notificações não é compatível com este sistema.".into(),
+    ));
+
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    {
+        let status = command.status().map_err(|error| {
+            AppError::Terminal(format!("não foi possível abrir as configurações do sistema: {error}"))
+        })?;
+        if !status.success() {
+            return Err(AppError::Terminal(
+                "o sistema não conseguiu abrir as configurações de notificações".into(),
+            ));
+        }
+        Ok(())
+    }
 }
 
 /// Grava texto em um arquivo escolhido pelo usuário (diálogo nativo). Só .md/.txt, até 2 MiB, pasta existente.
@@ -10424,6 +10499,17 @@ fn remote_git_command(operation: &str, arguments: &[String]) -> Result<String, A
             let branch = validate_git_branch(&arguments[0])?;
             format!("git switch {}", quoted(branch))
         }
+        "branch-create" if (1..=2).contains(&arguments.len()) => {
+            let branch = validate_git_branch(&arguments[0])?;
+            let base = arguments
+                .get(1)
+                .map(|value| validate_git_branch(value))
+                .transpose()?;
+            match base {
+                Some(base) => format!("git switch -c {} {}", quoted(branch), quoted(base)),
+                None => format!("git switch -c {}", quoted(branch)),
+            }
+        }
         "fetch" if arguments.is_empty() => "git fetch --all --prune".to_string(),
         "pull" if arguments.is_empty() => "git pull --ff-only".to_string(),
         "push" if arguments.len() == 1 => {
@@ -10493,7 +10579,7 @@ async fn remote_git(
     let output = run_remote_command(&database, &project_path, &command).await?;
     if matches!(
         operation.as_str(),
-        "checkout" | "fetch" | "pull" | "push" | "stage" | "unstage" | "commit"
+        "checkout" | "branch-create" | "fetch" | "pull" | "push" | "stage" | "unstage" | "commit"
     ) {
         audit_user_operation(
             &database,
@@ -12050,6 +12136,46 @@ async fn git_checkout(
     Ok(output)
 }
 
+#[tauri::command]
+async fn git_create_branch(
+    project_path: String,
+    branch: String,
+    base_ref: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<String, AppError> {
+    crate::tenancy::require_project_access(&crate::pool(&state)?, &project_path, "DEVELOPER")
+        .await?;
+    let branch = validate_git_branch(&branch)?;
+    let base_ref = base_ref
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(validate_git_branch)
+        .transpose()?;
+    if let Some(base) = base_ref.as_deref() {
+        let commit_ref = format!("{base}^{{commit}}");
+        run_git(
+            &project_path,
+            &["rev-parse", "--verify", "--quiet", commit_ref.as_str()],
+        )
+        .map_err(|_| AppError::Git("a branch base informada não existe".into()))?;
+    }
+    let output = match base_ref.as_deref() {
+        Some(base) => run_git(&project_path, &["switch", "-c", branch, base])?,
+        None => run_git(&project_path, &["switch", "-c", branch])?,
+    };
+    let database = pool(&state)?;
+    audit_user_operation(
+        &database,
+        &project_path,
+        "git.branch.create",
+        branch,
+        serde_json::json!({ "base": base_ref }),
+    )
+    .await;
+    Ok(output)
+}
+
 fn ensure_git_branch_for_sync(status: &GitStatus) -> Result<(), AppError> {
     if status.branch.is_empty() || status.branch == "HEAD" {
         return Err(AppError::Git(
@@ -12881,7 +13007,15 @@ fn validate_identity_file(path: Option<&str>) -> Result<Option<String>, AppError
     let Some(path) = path.map(str::trim).filter(|path| !path.is_empty()) else {
         return Ok(None);
     };
-    let path = PathBuf::from(path);
+    let path = if path == "~" {
+        vscode_home_directory().unwrap_or_else(|| PathBuf::from(path))
+    } else if let Some(relative_to_home) = path.strip_prefix("~/") {
+        vscode_home_directory()
+            .map(|home| home.join(relative_to_home))
+            .unwrap_or_else(|| PathBuf::from(path))
+    } else {
+        PathBuf::from(path)
+    };
     if !path.is_absolute() || !path.is_file() {
         return Err(AppError::Permission(
             "o arquivo de identidade SSH precisa ser um arquivo absoluto existente".into(),
@@ -15125,6 +15259,7 @@ pub fn run() {
             tenancy::tenancy_orphans,
             notifications::notification_prefs_get,
             notifications::notification_send_test,
+            open_system_notification_settings,
             notifications::notification_entries_list,
             notifications::notification_entry_mark_read,
             notifications::notification_terminal_attention,
@@ -15268,6 +15403,7 @@ pub fn run() {
             git_status,
             git_branches,
             git_checkout,
+            git_create_branch,
             git_fetch,
             git_pull,
             git_push,
@@ -15406,8 +15542,12 @@ fn install_background_tray(app: &tauri::App) -> tauri::Result<()> {
 
     let open = MenuItem::with_id(app, "open", "Abrir Cactos IDE", true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
-    let quit = MenuItem::with_id(app, "quit", "Sair completamente", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &separator, &quit])?;
+    let settings = MenuItem::with_id(app, "settings", "Configurações", true, None::<&str>)?;
+    let updates = MenuItem::with_id(app, "updates", "Verificar atualizações…", true, None::<&str>)?;
+    let separator_quit = PredefinedMenuItem::separator(app)?;
+    let quit_completely = MenuItem::with_id(app, "quit-completely", "Sair completamente…", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Sair", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&open, &separator, &settings, &updates, &separator_quit, &quit_completely, &quit])?;
     let icon = Image::from_bytes(include_bytes!("../../public/brand/cactos-mark-white.png"))?;
     let app_handle = app.handle().clone();
 
@@ -15416,13 +15556,21 @@ fn install_background_tray(app: &tauri::App) -> tauri::Result<()> {
         .tooltip("Cactos IDE está sendo executada em segundo plano")
         .menu(&menu)
         .on_menu_event(|app, event| match event.id().as_ref() {
-            "open" => {
+            "open" | "settings" | "updates" => {
                 if let Some(window) = app.get_webview_window("main") {
                     let _ = window.show();
                     let _ = window.set_focus();
                 }
+                match event.id().as_ref() {
+                    "settings" => { let _ = app.emit("background-menu-action", "settings"); }
+                    "updates" => { let _ = app.emit("background-menu-action", "updates"); }
+                    _ => {}
+                }
             }
-            "quit" => app.exit(0),
+            "quit" => {
+                if let Some(window) = app.get_webview_window("main") { let _ = window.hide(); }
+            }
+            "quit-completely" => app.exit(0),
             _ => {}
         })
         .on_tray_icon_event(move |_tray, event| {

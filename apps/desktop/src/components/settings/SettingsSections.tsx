@@ -600,13 +600,15 @@ export function AppearanceSettings({
   preferences: Preferences;
   update: <K extends keyof Preferences>(key: K, value: Preferences[K]) => void;
 }) {
+  const popularThemes = new Set(['Dracula', 'One Dark', 'GitHub Dark', 'Tokyo Night', 'Catppuccin Mocha', 'Monokai Pro', 'GitHub Light', 'Nord']);
   return (
-    <>
-      <section className="settings-block">
+    <div className="cx-appearance-settings">
+      <section className="settings-block cx-appearance-theme-section">
         <div className="settings-block-header">
           <div>
-            <h3>Temas</h3>
-            <p>Escolha a base visual da sua área de trabalho.</p>
+            <span className="cx-appearance-eyebrow">PERSONALIZAÇÃO</span>
+            <h3>Temas da interface</h3>
+            <p>Escolha uma paleta para toda a Cactos IDE. Sua seleção é aplicada imediatamente e salva neste dispositivo.</p>
           </div>
           <SwitchRow
             title="Seguir sistema"
@@ -615,52 +617,57 @@ export function AppearanceSettings({
             compact
           />
         </div>
+        <div className="cx-appearance-grid-heading"><span>{THEMES.length} temas</span><span>Selecione para visualizar</span></div>
         <div className="settings-theme-grid">
           {THEMES.map((theme) => (
             <button
               key={theme.name}
               type="button"
               aria-label={`Tema ${theme.name}`}
-              onClick={() => update('theme', theme.name)}
-              className={`settings-theme-card ${preferences.theme === theme.name ? 'active' : ''}`}
+              onClick={() => { if (preferences.followSystem) update('followSystem', false); update('theme', theme.name); }}
+              aria-pressed={!preferences.followSystem && preferences.theme === theme.name}
+              className={`settings-theme-card ${!preferences.followSystem && preferences.theme === theme.name ? 'active' : ''}`}
             >
               <div className="settings-theme-preview" style={{ background: theme.background }}>
                 <div className="settings-theme-sidebar" style={{ background: theme.sidebar }} />
                 <div className="settings-theme-window" style={{ background: theme.card }}>
-                  <div style={{ background: theme.foreground }} />
-                  <div style={{ background: theme.foreground }} />
+                  <div className="cx-theme-preview-topline"><i style={{ background: theme.foreground }} /><i style={{ background: theme.foreground }} /></div>
+                  <div className="cx-theme-preview-content"><i style={{ background: theme.foreground }} /><i style={{ background: theme.foreground }} /><b /></div>
                 </div>
               </div>
               <div className="settings-theme-name">
-                <span>{theme.name}</span>
-                {preferences.theme === theme.name && <Check className="size-3.5" />}
+                <span>{theme.name}{popularThemes.has(theme.name) && <small className="cx-theme-popular">Popular</small>}</span>
+                {!preferences.followSystem && preferences.theme === theme.name && <Check className="size-3.5" />}
               </div>
             </button>
           ))}
         </div>
       </section>
-      <SelectRow
-        title="Idioma"
-        value={preferences.language}
-        options={['pt-BR', 'en']}
-        labels={['Português (BR)', 'English (parcial)']}
-        onChange={(value) => update('language', value as Preferences['language'])}
-      />
-      <SelectRow
-        title="Densidade"
-        description="Mínima esconde barra de status e minimapa"
-        value={preferences.density}
-        options={['comfortable', 'compact', 'minimal']}
-        labels={['Confortável', 'Compacta', 'Mínima']}
-        onChange={(value) => update('density', value as Preferences['density'])}
-      />
-      <SwitchRow
-        title="Animações"
-        description="Indicadores de execução"
-        checked={preferences.motion}
-        onChange={(value) => update('motion', value)}
-      />
-    </>
+      <section className="settings-block cx-appearance-display-section" aria-label="Preferências de exibição">
+        <div className="settings-block-header"><div><h3>Exibição</h3><p>Idioma e densidade dos elementos da interface.</p></div></div>
+        <SelectRow
+          title="Idioma"
+          value={preferences.language}
+          options={['pt-BR', 'en']}
+          labels={['Português (BR)', 'English (parcial)']}
+          onChange={(value) => update('language', value as Preferences['language'])}
+        />
+        <SelectRow
+          title="Densidade"
+          description="A densidade mínima oculta a barra de status e o minimapa."
+          value={preferences.density}
+          options={['comfortable', 'compact', 'minimal']}
+          labels={['Confortável', 'Compacta', 'Mínima']}
+          onChange={(value) => update('density', value as Preferences['density'])}
+        />
+        <SwitchRow
+          title="Animações"
+          description="Movimentos e indicadores de execução da interface."
+          checked={preferences.motion}
+          onChange={(value) => update('motion', value)}
+        />
+      </section>
+    </div>
   );
 }
 

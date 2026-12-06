@@ -118,7 +118,7 @@ jobs:
             --target main \
             --draft \
             "${prerelease[@]}" \
-            --title "Cactos IDE $VERSION_TAG" \
+            --title "Cactos ${VERSION_TAG#v}" \
             --notes "${RELEASE_NOTES:-Release candidata para revisão.}"
       - name: Validar o rascunho remoto e publicar
         if: inputs.mode == 'publish-existing'

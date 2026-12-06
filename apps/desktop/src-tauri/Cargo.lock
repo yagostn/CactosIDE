@@ -398,13 +398,14 @@ dependencies = [
 
 [[package]]
 name = "cactos-ide"
-version = "0.2.0-beta.2"
+version = "1.0.0"
 dependencies = [
  "base64 0.23.1",
  "chrono",
  "keyring",
  "libc",
  "notify",
+ "notify-rust",
  "portable-pty",
  "regex",
  "serde",

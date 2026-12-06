@@ -11,8 +11,6 @@ type Props = { preferences: Preferences; update: <K extends keyof Preferences>(k
 const FONTS = ['Geist Mono', 'SF Mono', 'JetBrains Mono', 'Menlo'];
 const SIZES = ['11', '12', '13', '14', '15', '16'];
 const LINE_HEIGHTS = [{ id: '1.35', label: '1.35' }, { id: '1.5', label: '1.5' }, { id: '1.65', label: '1.65' }];
-const ideIsLight = (preferences: Preferences) => !preferences.followSystem && (preferences.theme === 'Daylight' || preferences.theme === 'Paper');
-
 /** Mini amostra de código nas cores do tema (3 linhas), como nos cartões de tema do Orca/VS Code. */
 function ThemeSample({ theme }: { theme: Pick<EditorThemeDef, 'palette'> }) {
   const colors = tokenColors(theme.palette);
@@ -27,17 +25,18 @@ function ThemeSample({ theme }: { theme: Pick<EditorThemeDef, 'palette'> }) {
 
 /** Configurações → Editor no padrão da IDE: tema do código com prévia, fonte e comportamento. */
 export function EditorSettings({ preferences, update }: Props) {
-  const light = ideIsLight(preferences);
-  const palette = effectivePalette(preferences.editorTheme, light);
+  const activeTheme = document.documentElement.dataset.theme ?? preferences.theme.toLowerCase().replaceAll(' ', '-');
+  const light = activeTheme === 'daylight' || activeTheme === 'paper' || activeTheme === 'github-light';
+  const palette = effectivePalette(preferences.editorTheme, light, activeTheme);
   const installed = useMemo(() => new Set(detectInstalledMonospace()), []);
   const fontOptions = [...new Set([preferences.editorFont, ...FONTS])];
-  const autoPalette = effectivePalette('auto', light);
+  const autoPalette = effectivePalette('auto', light, activeTheme);
 
   return (
     <div className="ag-center">
       <section className="ag-section ed-first" aria-labelledby="ed-theme" data-setting-id="editor-theme">
         <h3 id="ed-theme">Tema do código</h3>
-        <p className="ag-muted">Cores do editor, independentes do tema da IDE. “Automático” acompanha o tema da IDE.</p>
+        <p className="ag-muted">Escolha uma paleta de código ou deixe “Automático” combinar as cores com o tema atual da IDE.</p>
         <div className="ed-themes" role="radiogroup" aria-label="Tema do código">
           <button type="button" role="radio" aria-checked={preferences.editorTheme === 'auto'} className="ed-theme" onClick={() => update('editorTheme', 'auto')}>
             <ThemeSample theme={autoPalette} />

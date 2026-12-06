@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChevronDown, ExternalLink, Loader2, MessageSquare, RefreshCw, Settings2, SquareTerminal, TriangleAlert } from 'lucide-react';
+import { ChevronDown, ExternalLink, Loader2, MessageSquare, RefreshCw, Settings2, SquareTerminal, TriangleAlert, X } from 'lucide-react';
 import { openAppLink } from '../../lib/app-links';
 import { CanvasIcon } from '../shared/CanvasIcon';
 import { MenuItem } from '../shared/Menu';
@@ -11,7 +11,7 @@ import { useAgentMenu } from './use-agent-menu';
 type Props = {
   close: () => void;
   onCreate: (kind: 'canvas' | 'terminal' | 'chat') => void;
-  onCreateAgent?: (agent: { id: string; name: string; path: string }) => void;
+  onCreateAgent?: (agent: { id: string; name: string; path: string }, mode: 'terminal' | 'chat') => void;
   onManageAgents?: () => void;
   remote: boolean;
 };
@@ -28,6 +28,7 @@ const STATUS_TEXT: Record<MenuAgent['availability'], string> = {
 export function NewTabMenuBody({ close, onCreate, onCreateAgent, onManageAgents, remote }: Props) {
   const menu = useAgentMenu(!remote);
   const [showMissing, setShowMissing] = useState(false);
+  const [selectedAgent, setSelectedAgent] = useState<MenuAgent | null>(null);
   const sections = sectionAgents(menu.agents);
   const docs = (id: string) => agentDefinition(id)?.docsUrl ?? null;
 
@@ -44,14 +45,19 @@ export function NewTabMenuBody({ close, onCreate, onCreateAgent, onManageAgents,
               {agent.availability === 'checking' ? <Loader2 size={11} className="fr-spin" aria-hidden /> : agent.availability === 'error' ? <TriangleAlert size={11} aria-hidden /> : null}
             </span>
           }
-          onSelect={() => {
-            if (!usable || !agent.path) return;
-            close();
-            onCreateAgent?.({ id: agent.id, name: agent.name, path: agent.path });
-          }}
+          onSelect={() => { if (usable && agent.path) setSelectedAgent((current) => current?.id === agent.id ? null : agent); }}
         >
           {agent.name}{menu.defaultAgentId === agent.id && <span className="cx-agent-menu-default">padrão</span>}
         </MenuItem>
+        {selectedAgent?.id === agent.id && usable && agent.path && (
+          <div className="cx-agent-menu-launch" aria-label={`Abrir ${agent.name}`}>
+            <div className="cx-agent-menu-launch-heading"><span>Abrir {agent.name} em</span><button type="button" aria-label="Voltar à lista de agentes" onClick={() => setSelectedAgent(null)}><X size={12} aria-hidden /></button></div>
+            <div className="cx-agent-menu-launch-actions">
+              <button type="button" onClick={() => { close(); onCreateAgent?.({ id: agent.id, name: agent.name, path: agent.path! }, 'terminal'); }}><SquareTerminal size={13} aria-hidden /> Terminal</button>
+              <button type="button" onClick={() => { close(); onCreateAgent?.({ id: agent.id, name: agent.name, path: agent.path! }, 'chat'); }}><MessageSquare size={13} aria-hidden /> Chat</button>
+            </div>
+          </div>
+        )}
         {!usable && agent.availability !== 'checking' && agent.availability !== 'disabled' && docs(agent.id) && (
           <button type="button" className="cx-agent-menu-star" data-on aria-label={`Instruções de instalação de ${agent.name}`} title="Abrir instruções oficiais" tabIndex={-1} onClick={() => void openAppLink(docs(agent.id)!)}>
             <ExternalLink size={12} aria-hidden />

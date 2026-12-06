@@ -11,7 +11,7 @@ describe('contraste WCAG AA dos temas (calculado a partir dos tokens reais)', ()
 
   it.each(THEMES.map((theme) => theme.name))('%s: texto principal, secundário e discreto ≥ 4,5:1 sobre fundo, sidebar e card', (name) => {
     const theme = THEMES.find((item) => item.name === name)!;
-    const light = name === 'Daylight' || name === 'Paper';
+    const light = name === 'Daylight' || name === 'Paper' || name === 'GitHub Light';
     const tones = light ? TEXT_TONES.light : TEXT_TONES.dark;
     const failures: string[] = [];
     for (const [surface, background] of Object.entries({ fundo: theme.background, sidebar: theme.sidebar, card: theme.card })) {

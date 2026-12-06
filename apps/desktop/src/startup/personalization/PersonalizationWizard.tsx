@@ -12,7 +12,7 @@ type Update = <K extends keyof Preferences>(key: K, value: Preferences[K]) => vo
 export type ThemeMode = 'dark' | 'light' | 'system';
 
 export const themeModeOf = (preferences: Pick<Preferences, 'followSystem' | 'theme'>): ThemeMode =>
-  preferences.followSystem ? 'system' : preferences.theme === 'Daylight' || preferences.theme === 'Paper' ? 'light' : 'dark';
+  preferences.followSystem ? 'system' : preferences.theme === 'Daylight' || preferences.theme === 'Paper' || preferences.theme === 'GitHub Light' ? 'light' : 'dark';
 
 export function applyThemeMode(mode: ThemeMode, update: Update): void {
   update('followSystem', mode === 'system');
@@ -37,7 +37,8 @@ export function AppearanceEditorStep() {
   const fonts = useMemo(() => fontOptions(), []);
   const mode = themeModeOf(preferences);
   const light = mode === 'light';
-  const palette = effectivePalette(preferences.editorTheme, light).palette;
+  const ideTheme = preferences.followSystem ? (light ? 'daylight' : 'dark') : preferences.theme.toLowerCase().replaceAll(' ', '-');
+  const palette = effectivePalette(preferences.editorTheme, light, ideTheme).palette;
   const accent = ACCENTS.find((item) => item.name === 'Emerald')?.color ?? 'var(--primary)';
   return (
     <div className="fr-stack-col">
@@ -57,7 +58,7 @@ export function AppearanceEditorStep() {
 
       <section className="fr-surface" aria-label="Editor">
         <h2 className="fr-h2">Editor de código</h2>
-        <EditorThemeGallery choice={preferences.editorTheme} light={light} onChange={(value) => update('editorTheme', value)} />
+        <EditorThemeGallery choice={preferences.editorTheme} light={light} ideTheme={ideTheme} onChange={(value) => update('editorTheme', value)} />
         <div className="fr-split">
           <div className="fr-controls">
             <Row label="Fonte" hint="Aplicada ao Monaco"><Select label="Fonte do editor" value={preferences.editorFont} options={fonts} onChange={(value) => update('editorFont', value)} /></Row>

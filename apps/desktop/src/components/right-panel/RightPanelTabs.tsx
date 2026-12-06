@@ -35,7 +35,7 @@ export function RightPanelTabs({ active, onChange, badges = {} }: { active: Righ
         return (
           <Tooltip key={tab} label={label} shortcut={shortcut ? formatShortcut(...shortcut) : undefined}>
             <button type="button" role="tab" id={`tab-${tab}`} data-tab={tab} aria-selected={selected} aria-controls={rightTabPanelId(tab)} aria-label={label} tabIndex={selected ? 0 : -1} className="cx-righttab" data-active={selected || undefined} onClick={() => onChange(tab)}>
-              <Icon size={16} aria-hidden />
+              <Icon size={14} aria-hidden />
               {badges[tab] ? <span className="cx-righttab-badge" aria-label={`${badges[tab]} itens`}>{badges[tab]}</span> : null}
             </button>
           </Tooltip>

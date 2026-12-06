@@ -167,7 +167,7 @@ const AgentCard = memo(function AgentCard({ card, auth, open, consentRequired, c
   return (
     <article className="cx-ag" data-state={view.key} data-tone={view.tone} data-open={open || undefined}>
       <button type="button" className="cx-ag-row" aria-expanded={open} onClick={onToggle}>
-        <span className="cx-ag-logo">{logo ? <img src={logo} alt="" /> : <Bot size={16} aria-hidden />}</span>
+        <span className={`cx-ag-logo${logo ? ' cx-agent-logo-bare' : ''}`}>{logo ? <img src={logo} alt="" /> : <Bot size={16} aria-hidden />}</span>
         <span className="cx-ag-main">
           <strong title={status.name}>{status.name}</strong>
           <span className="cx-ag-chip" data-tone={view.tone} title={activity.detail || text}>
