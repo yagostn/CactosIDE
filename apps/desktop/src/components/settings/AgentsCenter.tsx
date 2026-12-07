@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Check, ChevronDown, Copy, LogIn, ExternalLink, Loader2, LockKeyhole, Pencil, Plus, RefreshCw, Settings2, ShieldCheck, Trash2, Zap } from 'lucide-react';
 import type { SshConnection } from '@cactos-ide/shared-types';
-import { AGENT_CATALOG, MAIN_AGENTS, PERMISSION_LABEL, PERMISSION_MODES, modeSupported, type AgentDefinition, type PermissionMode } from '../../lib/agent-catalog';
+import { AGENT_CATALOG, MAIN_AGENTS, PERMISSION_LABEL, PERMISSION_MODES, TERMINAL_ONLY_AGENT_IDS, modeSupported, type AgentDefinition, type PermissionMode } from '../../lib/agent-catalog';
 import { buildAgentCommand } from '../../lib/agent-command';
 import { addCustomAgent, effectiveMode, hostSettings, isEnabled, parseExtraArgs, readAgentSettings, removeCustomAgent, resolveDefaultAgent, resolveDefinition, updateAgent, updateCustomAgent, updateHost, useAgentSettings, validExecutable, writeAgentSettings, defaultHostSettings, type CustomAgent, type HostAgentSettings, type IndividualMode } from '../../lib/agent-settings';
 import { openAppLink } from '../../lib/app-links';
@@ -44,7 +44,7 @@ export function AgentsCenter({ hostId, sshConnections, onRunAgentLogin, advanced
   const save = (change: (current: HostAgentSettings) => HostAgentSettings) => writeAgentSettings(updateHost(readLatest(), hostId, change));
   // Agentes detectados do catálogo permanecem acessíveis; os ausentes são exibidos separadamente.
   const installed = AGENT_CATALOG.filter((agent) => agent.category !== 'personalizado' && agents[agent.id]?.state === 'installed');
-  const catalog = MAIN_AGENTS.filter((agent) => ['claude', 'codex', 'gemini', 'copilot'].includes(agent.id) && agents[agent.id]?.state !== 'installed');
+  const catalog = MAIN_AGENTS.filter((agent) => ['claude', 'codex', 'gemini', 'copilot', 'cline', 'mistral-vibe'].includes(agent.id) && agents[agent.id]?.state !== 'installed');
   const agentAuth = useAgentAuth(installed.map((agent) => agent.id), local && isTauriRuntime);
   const auth = agentAuth.auth;
   const missingCount = catalog.length;
@@ -198,11 +198,11 @@ export function AgentsCenter({ hostId, sshConnections, onRunAgentLogin, advanced
               }}
               onVerify={() => void agentAuth.verify(agent.id)}
               onOpenToLogin={() => {
-                if (local && ['claude', 'codex', 'gemini', 'copilot'].includes(agent.id)) { setLogin({ id: agent.id, name: agent.name }); return; }
+                if (local && ['claude', 'codex', 'gemini', 'copilot', 'cline', 'mistral-vibe'].includes(agent.id)) { setLogin({ id: agent.id, name: agent.name }); return; }
                 const message = openAgentTabNow({ id: agent.id, name: agent.name, path: agents[agent.id].path! });
                 if (message) setNotice(message);
               }}
-              onLogin={local && ['claude', 'codex', 'gemini', 'copilot'].includes(agent.id) ? () => setLogin({ id: agent.id, name: agent.name }) : onRunAgentLogin && agent.loginArgs && agents[agent.id]?.path ? () => onRunAgentLogin({ id: agent.id, name: agent.name, path: agents[agent.id].path!, args: agent.loginArgs! }) : undefined}
+              onLogin={local && ['claude', 'codex', 'gemini', 'copilot', 'cline', 'mistral-vibe'].includes(agent.id) ? () => setLogin({ id: agent.id, name: agent.name }) : onRunAgentLogin && agent.loginArgs && agents[agent.id]?.path ? () => onRunAgentLogin({ id: agent.id, name: agent.name, path: agents[agent.id].path!, args: agent.loginArgs! }) : undefined}
             />
           ))}
         </ul>
@@ -307,7 +307,7 @@ function InstalledRow({ agent, status, host, hostId, local, isDefault, open, aut
       <div className="ag-row-main">
         <ProviderIcon kind="agent" id={agent.id} size={30} />
         <div className="ag-row-copy">
-          <strong>{agent.name} {isDefault && <Badge tone="success">Padrão</Badge>}{custom ? (custom.checking ? <Badge>Verificando…</Badge> : custom.remote ? <Badge>Host SSH</Badge> : custom.missing ? <Badge tone="warning">Executável não encontrado</Badge> : <Badge tone="success">Instalado</Badge>) : <Badge tone="success">Instalado</Badge>}{local && <LoginBadge agentId={agent.id} view={auth} />}</strong>
+          <strong>{agent.name} {TERMINAL_ONLY_AGENT_IDS.includes(agent.id) && <Badge>Terminal</Badge>}{isDefault && <Badge tone="success">Padrão</Badge>}{custom ? (custom.checking ? <Badge>Verificando…</Badge> : custom.remote ? <Badge>Host SSH</Badge> : custom.missing ? <Badge tone="warning">Executável não encontrado</Badge> : <Badge tone="success">Instalado</Badge>) : <Badge tone="success">Instalado</Badge>}{local && <LoginBadge agentId={agent.id} view={auth} />}</strong>
           <span className="ag-muted"><code>{agent.executable}</code>{status.version ? ` · ${status.version}` : ''} · {custom ? 'Configurações próprias' : PERMISSION_LABEL[mode.applied].title}{!custom && mode.downgraded ? ' (modo escolhido não suportado)' : ''}</span>
         </div>
         <div className="ag-row-actions">
@@ -385,7 +385,7 @@ function AvailableRow({ agent, status }: { agent: AgentDefinition; status: HostA
       <div className="ag-row-main">
         <ProviderIcon kind="agent" id={agent.id} size={30} />
         <div className="ag-row-copy">
-          <strong>{agent.name} <span className="ag-vendor">{agent.vendor}</span>{installed && <Badge tone="success">Instalado</Badge>}{status?.state === 'checking' && <Badge>Verificando…</Badge>}{status?.state === 'error' && <Badge tone="warning">Erro na detecção</Badge>}{status?.state === 'unsupported-remote' && <Badge>Sem detecção remota</Badge>}</strong>
+          <strong>{agent.name} <span className="ag-vendor">{agent.vendor}</span>{TERMINAL_ONLY_AGENT_IDS.includes(agent.id) && <Badge>Terminal</Badge>}{installed && <Badge tone="success">Instalado</Badge>}{status?.state === 'checking' && <Badge>Verificando…</Badge>}{status?.state === 'error' && <Badge tone="warning">Erro na detecção</Badge>}{status?.state === 'unsupported-remote' && <Badge>Sem detecção remota</Badge>}</strong>
           <span className="ag-muted">{agent.description} · {agent.os.map((os) => OS_LABEL[os]).join(', ')}{supported ? '' : ' (indisponível neste sistema)'}</span>
           {command && (
             <span className="ag-install"><code>{command}</code>

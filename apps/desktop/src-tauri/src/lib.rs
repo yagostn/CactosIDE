@@ -3108,6 +3108,22 @@ static ENVIRONMENT_TOOL_CATALOG: &[EnvironmentToolSpec] = &[
         capabilities: &["cli-detected"],
     },
     EnvironmentToolSpec {
+        id: "cline",
+        category: "agent",
+        name: "Cline CLI",
+        executable: "cline",
+        compatibility: "detected-only",
+        capabilities: &["cli-detected"],
+    },
+    EnvironmentToolSpec {
+        id: "mistral-vibe",
+        category: "agent",
+        name: "Mistral Vibe",
+        executable: "vibe",
+        compatibility: "detected-only",
+        capabilities: &["cli-detected"],
+    },
+    EnvironmentToolSpec {
         id: "cursor-agent",
         category: "agent",
         name: "Cursor Agent CLI",
@@ -15862,6 +15878,8 @@ mod tests {
             .contains(&c.as_str())));
         }
         assert!(headless_adapter("copilot").is_some() && headless_adapter("codex").is_none());
+        assert!(headless_adapter("cline").is_none());
+        assert!(headless_adapter("mistral-vibe").is_none());
     }
 
     #[test]
@@ -16118,6 +16136,43 @@ mod tests {
         );
 
         assert_eq!(resolved.as_deref(), Some(executable.as_path()));
+        fs::remove_dir_all(root).expect("remover diretório de teste");
+    }
+
+    #[test]
+    fn descoberta_de_cline_e_vibe_respeita_path_e_pathext_sem_instalar_agentes() {
+        let root = test_root("cline-vibe-discovery");
+        fs::create_dir_all(&root).expect("criar diretório de teste");
+        let cline = root.join("cline");
+        let vibe = root.join("vibe");
+        fs::write(&cline, "fixture").expect("criar fixture Cline");
+        fs::write(&vibe, "fixture").expect("criar fixture Vibe");
+        let path = Some(root.as_os_str().to_owned());
+        assert_eq!(
+            resolve_executable_path_with("cline", path.clone(), None).as_deref(),
+            Some(cline.as_path())
+        );
+        assert_eq!(
+            resolve_executable_path_with("vibe", path, None).as_deref(),
+            Some(vibe.as_path())
+        );
+        fs::remove_file(&cline).expect("remover fixture POSIX Cline");
+        fs::remove_file(&vibe).expect("remover fixture POSIX Vibe");
+
+        let cline_cmd = root.join("cline.CMD");
+        let vibe_cmd = root.join("vibe.CMD");
+        fs::write(&cline_cmd, "@echo off\r\n").expect("criar shim Cline de teste");
+        fs::write(&vibe_cmd, "@echo off\r\n").expect("criar shim Vibe de teste");
+        let path = Some(root.as_os_str().to_owned());
+        let pathext = Some(std::ffi::OsString::from(".COM;.EXE;.BAT;.CMD"));
+        assert_eq!(
+            resolve_executable_path_with("cline", path.clone(), pathext.clone()).as_deref(),
+            Some(cline_cmd.as_path())
+        );
+        assert_eq!(
+            resolve_executable_path_with("vibe", path, pathext).as_deref(),
+            Some(vibe_cmd.as_path())
+        );
         fs::remove_dir_all(root).expect("remover diretório de teste");
     }
 

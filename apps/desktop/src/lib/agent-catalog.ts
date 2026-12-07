@@ -112,6 +112,18 @@ export const AGENT_CATALOG: readonly AgentDefinition[] = [
     loginArgs: null, statusArgs: null, verified: false, modes: { own, ask: null, auto: null, full: null },
   },
   {
+    id: 'cline', name: 'Cline CLI', vendor: 'Cline', description: 'Agente de código da Cline, executado exclusivamente no terminal.', category: 'principal',
+    executable: 'cline', baseArgs: [], os: ALL_OS, docsUrl: 'https://github.com/cline/cline/tree/main/apps/cli',
+    install: [{ label: 'npm (oficial)', command: 'npm install -g cline' }],
+    loginArgs: ['auth'], statusArgs: null, verified: false, modes: { own, ask: null, auto: null, full: null },
+  },
+  {
+    id: 'mistral-vibe', name: 'Mistral Vibe', vendor: 'Mistral AI', description: 'Agente da Mistral, executado exclusivamente no terminal.', category: 'principal',
+    executable: 'vibe', baseArgs: [], os: ALL_OS, docsUrl: 'https://docs.mistral.ai/vibe/code/cli',
+    install: [{ label: 'uv (oficial)', command: 'uv tool install --python 3.14 mistral-vibe' }],
+    loginArgs: ['--setup'], statusArgs: null, verified: false, modes: { own, ask: null, auto: null, full: null },
+  },
+  {
     id: 'qwen-code', name: 'Qwen Code', vendor: 'Alibaba', description: 'Agente de código do Qwen (Alibaba) no terminal.', category: 'principal',
     executable: 'qwen', baseArgs: [], os: ALL_OS, docsUrl: 'https://github.com/QwenLM/qwen-code',
     install: [{ label: 'npm (oficial)', command: 'npm install -g @qwen-code/qwen-code' }],
@@ -136,6 +148,9 @@ export const AGENT_CATALOG: readonly AgentDefinition[] = [
 ];
 
 export const agentDefinition = (id: string): AgentDefinition | null => AGENT_CATALOG.find((agent) => agent.id === id) ?? null;
+
+/** Agentes CLI sem protocolo de chat nativo validado pela Cactos. */
+export const TERMINAL_ONLY_AGENT_IDS: readonly string[] = ['cline', 'mistral-vibe'];
 
 export const modeSupported = (agent: AgentDefinition, mode: PermissionMode): boolean => agent.modes[mode] !== null;
 
