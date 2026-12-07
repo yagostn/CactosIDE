@@ -67,7 +67,7 @@ function run(command, args, { cwd, env, shell = false }) {
       'CACTOS_DESKTOP_EXTRA_ORIGINS',
       'CACTOS_WEB_BASE_URL',
     ])
-      if (env[name] !== undefined && env[name] !== '') console.log(`DRY-RUN ${name}=${env[name]}`);
+      if (env[name] !== undefined && env[name] !== '') console.log(`DRY-RUN ${name}=definida`);
     console.log(
       `DRY-RUN banco: ${String(env.DATABASE_URL ?? '').trim() ? 'PostgreSQL (DATABASE_URL definida)' : 'SQLite'}`,
     );

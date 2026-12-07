@@ -161,6 +161,9 @@ export const supportsChat = (id: string) => CHAT_AGENTS.includes(id);
 
 export const agentDefinition = (id: string): AgentDefinition | null => AGENT_CATALOG.find((agent) => agent.id === id) ?? null;
 
+/** Agentes CLI sem protocolo de chat nativo validado pela Cactos. */
+export const TERMINAL_ONLY_AGENT_IDS: readonly string[] = ['cline', 'mistral-vibe'];
+
 export const modeSupported = (agent: AgentDefinition, mode: PermissionMode): boolean => agent.modes[mode] !== null;
 
 /** Agentes principais do catálogo (os "secundários" só aparecem quando já estão instalados). */

@@ -24,11 +24,9 @@ describe('painel dividido', () => {
     await vi.waitFor(() => expect(onClose).toHaveBeenCalled());
   });
 
-  it('agentes só de Terminal não são oferecidos no seletor de chat nativo', async () => {
+  it('agentes só de Terminal não são oferecidos no seletor de chat nativo', () => {
     render(<SplitPane project={null} workspace={null} onClose={() => {}} onOpenAgentSettings={() => {}} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Escolher outro agente' }));
-    expect(await screen.findByRole('menuitem', { name: 'Claude Code' })).toBeInTheDocument();
-    expect(screen.queryByRole('menuitem', { name: 'Cline CLI' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('menuitem', { name: 'Mistral Vibe' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Novo agente Claude Code/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Cline CLI|Mistral Vibe/ })).not.toBeInTheDocument();
   });
 });

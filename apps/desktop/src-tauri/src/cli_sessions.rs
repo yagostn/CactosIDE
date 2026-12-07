@@ -45,7 +45,7 @@ fn jsonl_files(dir: &Path, depth: u8, found: &mut Vec<(SystemTime, PathBuf)>) {
 fn newest_first(dir: &Path, depth: u8) -> Vec<PathBuf> {
     let mut found = Vec::new();
     jsonl_files(dir, depth, &mut found);
-    found.sort_by(|a, b| b.0.cmp(&a.0));
+    found.sort_by_key(|entry| std::cmp::Reverse(entry.0));
     found.into_iter().map(|(_, path)| path).collect()
 }
 
