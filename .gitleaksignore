@@ -1,0 +1,10 @@
+# Fixtures sintéticas do teste de bootstrap da API; executadas com servidor e banco temporários.
+c8f64b2501b0c25015ba9eb20f6ab18549c01a36:services/api/src/server.integration.test.mjs:generic-api-key:1469
+c8f64b2501b0c25015ba9eb20f6ab18549c01a36:services/api/src/server.integration.test.mjs:generic-api-key:1477
+c8f64b2501b0c25015ba9eb20f6ab18549c01a36:services/api/src/server.integration.test.mjs:generic-api-key:2322
+
+# Fixture do teste MCP Rust sob #[cfg(test)], gravada em diretório temporário para exercitar o parser.
+826fb6f3872b6379ef50d59b09558305d576f0c6:apps/desktop/src-tauri/src/mcp_hub.rs:generic-api-key:2353
+
+# Valor AWS sintético usado apenas pelo teste unitário de detecção de segredos; sem autenticação ou rede.
+f4c46ad9d92c65c2a6ffddc597d982f2def10cfd:apps/desktop/src/lib/diff-secrets.test.ts:aws-access-token:8
