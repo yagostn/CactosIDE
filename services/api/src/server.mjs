@@ -82,8 +82,6 @@ const sessionAbsoluteDays = 90;
 const verificationHours = 24;
 const resetHours = 1;
 const grantMinutes = 10;
-const adminMfaRequired =
-  process.env.CACTOS_ADMIN_MFA_REQUIRED === 'true' || process.env.NODE_ENV === 'production';
 const rateLimiter = createRateLimiter();
 const oauthLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 30, maxEntries: 5_000 });
 const RECENT_AUTH_MS = 15 * 60_000;
@@ -1836,54 +1834,7 @@ async function verifyAdminFactor(auth, request, candidate) {
 }
 
 async function requireAdmin(request, response) {
-  const auth = await requireAdminIdentity(request, response);
-  if (!auth || !adminMfaRequired) return auth;
-  if (!(await adminMfaSchemaAvailable())) {
-    send(response, 503, {
-      error: 'admin_mfa_migration_required',
-      message: 'O esquema de MFA individual ainda não foi aplicado pelo mantenedor.',
-    });
-    return null;
-  }
-  if (!adminMfaEncryptionKey()) {
-    send(response, 503, {
-      error: 'admin_mfa_key_unavailable',
-      message: 'A chave de criptografia MFA individual não está configurada no servidor.',
-    });
-    return null;
-  }
-  const factor = await db
-    .prepare('SELECT enabled_at FROM admin_mfa_factors WHERE user_id=?')
-    .get(auth.user.id);
-  if (!factor?.enabled_at) {
-    send(response, 403, {
-      error: 'admin_mfa_enrollment_required',
-      message: 'Configure seu fator MFA individual para acessar o console administrativo.',
-    });
-    return null;
-  }
-  const elevated = await db
-    .prepare('SELECT verified_until FROM admin_mfa_sessions WHERE session_id=? AND user_id=?')
-    .get(auth.session.id, auth.user.id);
-  if (elevated && Date.parse(elevated.verified_until) > Date.now()) return auth;
-  const candidate = String(request.headers['x-cactos-admin-otp'] ?? '');
-  const verified = await verifyAdminFactor(auth, request, candidate);
-  if (!verified.ok) {
-    send(response, verified.locked ? 429 : verified.keyUnavailable ? 503 : 401, {
-      error: verified.locked
-        ? 'admin_mfa_rate_limited'
-        : verified.keyUnavailable
-          ? 'admin_mfa_key_unavailable'
-          : 'admin_mfa_required',
-      message: verified.locked
-        ? 'Muitas tentativas MFA. Aguarde 15 minutos antes de tentar novamente.'
-        : verified.keyUnavailable
-          ? 'O fator MFA não pôde ser descriptografado; solicite recuperação administrativa.'
-          : 'Informe um código MFA válido ou um código de recuperação ainda não utilizado.',
-    });
-    return null;
-  }
-  return auth;
+  return requireAdminIdentity(request, response);
 }
 
 function base32Decode(value) {
@@ -2447,6 +2398,11 @@ async function metrics(filters = adminMetricFilters()) {
       `SELECT ${metadataField('os')} AS platform, ${metadataField('arch')} AS arch, version, event_type AS stage, COUNT(*) AS count FROM telemetry_events WHERE event_type IN ('download.authorized','download.started','download.completed','download.failed') AND ${periodScope.sql} GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, 4 LIMIT 100`,
     )
     .all(...periodScope.params);
+  const dailyEvents = await db
+    .prepare(
+      `SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS events, COUNT(DISTINCT user_id) AS users FROM telemetry_events WHERE ${periodScope.sql} GROUP BY 1 ORDER BY 1`,
+    )
+    .all(...periodScope.params);
   const funnel = await db
     .prepare(
       `SELECT event_type, COUNT(DISTINCT user_id) AS users, COUNT(*) AS events FROM telemetry_events WHERE user_id IS NOT NULL AND event_type IN ('landing.viewed','account.created','auth.login','download.authorized','download.started','download.completed','app.first_open','onboarding.completed','usage.active') AND ${periodScope.sql} GROUP BY event_type`,
@@ -2469,6 +2425,7 @@ async function metrics(filters = adminMetricFilters()) {
     activity: { dau, mau },
     sessions: { active: sessions.active, users: sessions.users },
     downloads,
+    dailyEvents,
     funnel,
   };
 }
@@ -3015,6 +2972,12 @@ async function handle(request, response) {
         path: '/api/auth/oauth',
         secure: process.env.NODE_ENV === 'production',
       });
+      const adminNext = url.searchParams.get('next') === '/admin' ? '/admin' : '';
+      setCookie(response, 'cactos_admin_oauth_next', adminNext, {
+        maxAge: adminNext ? 600 : 0,
+        path: '/api/auth/oauth',
+        secure: process.env.NODE_ENV === 'production',
+      });
       response.statusCode = 302;
       response.setHeader('Location', attempt.url);
       response.end();
@@ -3143,6 +3106,13 @@ async function handle(request, response) {
           path: '/api/auth/oauth',
           secure: process.env.NODE_ENV === 'production',
         });
+      const adminNext = parseCookies(request).cactos_admin_oauth_next === '/admin' ? '/admin' : '';
+      const clearAdminNext = () =>
+        setCookie(response, 'cactos_admin_oauth_next', '', {
+          maxAge: 0,
+          path: '/api/auth/oauth',
+          secure: process.env.NODE_ENV === 'production',
+        });
       if (linkUserId) {
         await recordEvent(user.id, {
           eventType: 'auth.oauth.link',
@@ -3150,6 +3120,7 @@ async function handle(request, response) {
           metadata: { provider },
         });
         clearBinding();
+        clearAdminNext();
         response.statusCode = 302;
         response.setHeader('Location', `${webBaseUrl}/?oauth=linked`);
         response.end();
@@ -3179,13 +3150,17 @@ async function handle(request, response) {
       }
       await createSession(user, request, response);
       clearBinding();
+      clearAdminNext();
       await recordEvent(user.id, {
         eventType: 'auth.oauth.login',
         source: provider,
         metadata: { provider, created: resolution.created },
       });
       response.statusCode = 302;
-      response.setHeader('Location', `${webBaseUrl}/?oauth=success`);
+      response.setHeader(
+        'Location',
+        `${webBaseUrl}${adminNext || '/'}?oauth=success`,
+      );
       response.end();
       return;
     }
@@ -4315,199 +4290,11 @@ async function handle(request, response) {
       }
     }
 
-    if (request.method === 'GET' && path === '/api/admin/mfa/status') {
-      const auth = await requireAdminIdentity(request, response);
-      if (!auth) return;
-      response.setHeader('Cache-Control', 'no-store');
-      if (!(await adminMfaSchemaAvailable()))
-        return send(response, 503, {
-          error: 'admin_mfa_migration_required',
-          message: 'O mantenedor precisa aplicar a migração de MFA individual.',
-        });
-      const factor = await db
-        .prepare('SELECT enabled_at FROM admin_mfa_factors WHERE user_id=?')
-        .get(auth.user.id);
-      const recovery = await db
-        .prepare(
-          'SELECT COUNT(*) AS count FROM admin_mfa_recovery_codes WHERE user_id=? AND used_at IS NULL',
-        )
-        .get(auth.user.id);
-      return send(response, 200, {
-        required: adminMfaRequired,
-        enabled: Boolean(factor?.enabled_at),
-        encryptionAvailable: Boolean(adminMfaEncryptionKey()),
-        recoveryCodesRemaining: recovery?.count ?? 0,
+    if (/^\/api\/admin\/mfa(?:\/|$)/.test(path))
+      return send(response, 404, {
+        error: 'not_found',
+        message: 'A autenticação MFA não está disponível neste produto.',
       });
-    }
-
-    if (request.method === 'POST' && path === '/api/admin/mfa/enroll') {
-      const auth = await requireAdminIdentity(request, response);
-      if (!auth) return;
-      response.setHeader('Cache-Control', 'no-store');
-      response.setHeader('Pragma', 'no-cache');
-      if (!(await adminMfaSchemaAvailable()))
-        return send(response, 503, {
-          error: 'admin_mfa_migration_required',
-          message: 'O mantenedor precisa aplicar a migração de MFA individual.',
-        });
-      const body = await readBody(request);
-      if (!adminMfaEncryptionKey())
-        return send(response, 503, {
-          error: 'admin_mfa_key_unavailable',
-          message: 'O servidor não tem uma chave segura para armazenar fatores MFA.',
-        });
-      const account = await db
-        .prepare('SELECT password_hash FROM users WHERE id=?')
-        .get(auth.user.id);
-      if (!account || !passwordMatches(String(body.password ?? ''), account.password_hash))
-        return send(response, 401, {
-          error: 'reauthentication_required',
-          message: 'Confirme sua senha para configurar o MFA.',
-        });
-      const current = await db
-        .prepare('SELECT enabled_at FROM admin_mfa_factors WHERE user_id=?')
-        .get(auth.user.id);
-      if (current?.enabled_at)
-        return send(response, 409, {
-          error: 'admin_mfa_already_enabled',
-          message: 'O MFA já está ativo nesta conta.',
-        });
-      const secret = base32Encode(randomBytes(20));
-      const encrypted = encryptAdminMfaSecret(auth.user.id, secret);
-      const now = iso();
-      await db
-        .prepare(
-          `INSERT INTO admin_mfa_factors (user_id, secret_ciphertext, enabled_at, pending_expires_at, last_counter, created_at, updated_at)
-        VALUES (?, ?, NULL, ?, -1, ?, ?)
-        ON CONFLICT(user_id) DO UPDATE SET secret_ciphertext=excluded.secret_ciphertext, enabled_at=NULL,
-          pending_expires_at=excluded.pending_expires_at, last_counter=-1, updated_at=excluded.updated_at`,
-        )
-        .run(auth.user.id, encrypted, future(10 * 60_000), now, now);
-      await recordAdminAction(auth, 'admin.mfa.enrollment_started');
-      const issuer = encodeURIComponent('Cactos');
-      const otpauthUrl = `otpauth://totp/Cactos:${encodeURIComponent(auth.user.email)}?secret=${secret}&issuer=${issuer}&algorithm=SHA1&digits=6&period=30`;
-      return send(response, 200, { secret, otpauthUrl, expiresInSeconds: 600 });
-    }
-
-    if (request.method === 'POST' && path === '/api/admin/mfa/confirm') {
-      const auth = await requireAdminIdentity(request, response);
-      if (!auth) return;
-      response.setHeader('Cache-Control', 'no-store');
-      response.setHeader('Pragma', 'no-cache');
-      if (!(await adminMfaSchemaAvailable()))
-        return send(response, 503, {
-          error: 'admin_mfa_migration_required',
-          message: 'O mantenedor precisa aplicar a migração de MFA individual.',
-        });
-      const body = await readBody(request);
-      const factor = await db
-        .prepare('SELECT * FROM admin_mfa_factors WHERE user_id=? AND enabled_at IS NULL')
-        .get(auth.user.id);
-      if (
-        !factor ||
-        !factor.pending_expires_at ||
-        Date.parse(factor.pending_expires_at) <= Date.now()
-      )
-        return send(response, 410, {
-          error: 'admin_mfa_enrollment_expired',
-          message: 'A configuração expirou. Inicie novamente.',
-        });
-      if (!adminMfaEncryptionKey())
-        return send(response, 503, {
-          error: 'admin_mfa_key_unavailable',
-          message: 'A chave de criptografia MFA não está disponível.',
-        });
-      const sourceHash = mfaSourceHash(auth, request);
-      const lock = await db
-        .prepare('SELECT locked_until FROM admin_mfa_attempts WHERE user_id=? AND source_hash=?')
-        .get(auth.user.id, sourceHash);
-      if (lock?.locked_until && Date.parse(lock.locked_until) > Date.now())
-        return send(response, 429, {
-          error: 'admin_mfa_rate_limited',
-          message: 'Muitas tentativas MFA. Aguarde 15 minutos.',
-        });
-      const secret = decryptAdminMfaSecret(auth.user.id, factor.secret_ciphertext);
-      const counter = matchingTotpCounter(secret, String(body.code ?? ''));
-      if (counter === null || counter <= factor.last_counter) {
-        const locked = await recordMfaFailure(auth, request);
-        return send(response, locked ? 429 : 401, {
-          error: locked ? 'admin_mfa_rate_limited' : 'admin_mfa_invalid_code',
-          message: locked
-            ? 'Muitas tentativas MFA. Aguarde 15 minutos.'
-            : 'O código TOTP não é válido. Confira o relógio e tente novamente.',
-        });
-      }
-      const recoveryCodes = Array.from({ length: 10 }, () =>
-        randomBytes(12).toString('hex').toUpperCase(),
-      );
-      await db.transaction(async (tx) => {
-        await tx
-          .prepare(
-            'UPDATE admin_mfa_factors SET enabled_at=?, pending_expires_at=NULL, last_counter=?, updated_at=? WHERE user_id=?',
-          )
-          .run(iso(), counter, iso(), auth.user.id);
-        await tx.prepare('DELETE FROM admin_mfa_recovery_codes WHERE user_id=?').run(auth.user.id);
-        const insertCode = tx.prepare(
-          'INSERT INTO admin_mfa_recovery_codes (user_id, code_hash, created_at) VALUES (?, ?, ?)',
-        );
-        for (const code of recoveryCodes)
-          await insertCode.run(
-            auth.user.id,
-            createHash('sha256').update(code.toLowerCase()).digest('hex'),
-            iso(),
-          );
-        await tx
-          .prepare(
-            `INSERT INTO admin_mfa_sessions (session_id, user_id, verified_until, created_at) VALUES (?, ?, ?, ?)
-          ON CONFLICT(session_id) DO UPDATE SET user_id=excluded.user_id, verified_until=excluded.verified_until, created_at=excluded.created_at`,
-          )
-          .run(auth.session.id, auth.user.id, iso(new Date(Date.now() + 5 * 60_000)), iso());
-        await tx
-          .prepare('DELETE FROM admin_mfa_attempts WHERE user_id=? AND source_hash=?')
-          .run(auth.user.id, mfaSourceHash(auth, request));
-      });
-      await recordAdminAction(auth, 'admin.mfa.enabled');
-      return send(response, 200, { enabled: true, recoveryCodes });
-    }
-
-    if (request.method === 'POST' && path === '/api/admin/mfa/disable') {
-      const auth = await requireAdminIdentity(request, response);
-      if (!auth) return;
-      response.setHeader('Cache-Control', 'no-store');
-      response.setHeader('Pragma', 'no-cache');
-      if (!(await adminMfaSchemaAvailable()))
-        return send(response, 503, {
-          error: 'admin_mfa_migration_required',
-          message: 'O mantenedor precisa aplicar a migração de MFA individual.',
-        });
-      if (adminMfaRequired)
-        return send(response, 409, {
-          error: 'admin_mfa_required_by_policy',
-          message: 'A política deste servidor exige MFA para administradores.',
-        });
-      const body = await readBody(request);
-      const account = await db
-        .prepare('SELECT password_hash FROM users WHERE id=?')
-        .get(auth.user.id);
-      if (!account || !passwordMatches(String(body.password ?? ''), account.password_hash))
-        return send(response, 401, {
-          error: 'reauthentication_required',
-          message: 'Confirme sua senha para desativar o MFA.',
-        });
-      const verified = await verifyAdminFactor(auth, request, String(body.code ?? ''));
-      if (!verified.ok)
-        return send(response, verified.locked ? 429 : 401, {
-          error: verified.locked ? 'admin_mfa_rate_limited' : 'admin_mfa_required',
-          message: verified.locked
-            ? 'Muitas tentativas MFA. Aguarde 15 minutos.'
-            : 'Informe um fator MFA válido para desativá-lo.',
-        });
-      await db.prepare('DELETE FROM admin_mfa_factors WHERE user_id=?').run(auth.user.id);
-      await db.prepare('DELETE FROM admin_mfa_recovery_codes WHERE user_id=?').run(auth.user.id);
-      await db.prepare('DELETE FROM admin_mfa_sessions WHERE session_id=?').run(auth.session.id);
-      await recordAdminAction(auth, 'admin.mfa.disabled');
-      return send(response, 200, { enabled: false });
-    }
 
     if (request.method === 'GET' && path === '/api/admin/health') {
       if (!(await requireAdmin(request, response))) return;
@@ -4608,19 +4395,29 @@ async function handle(request, response) {
       const query = String(url.searchParams.get('q') ?? '')
         .trim()
         .slice(0, 120);
+      const page = Math.max(1, Math.min(100_000, Number.parseInt(url.searchParams.get('page') ?? '1', 10) || 1));
+      const pageSize = Math.max(10, Math.min(100, Number.parseInt(url.searchParams.get('pageSize') ?? '50', 10) || 50));
+      const offset = (page - 1) * pageSize;
+      const total = query
+        ? (await db.prepare('SELECT COUNT(*) AS count FROM users WHERE LOWER(name) LIKE LOWER(?) OR LOWER(email) LIKE LOWER(?)').get(`%${query}%`, `%${query}%`)).count
+        : (await db.prepare('SELECT COUNT(*) AS count FROM users').get()).count;
       const users = query
         ? await db
             .prepare(
-              'SELECT id, name, email, role, email_verified, created_at, last_login_at, blocked_at FROM users WHERE LOWER(name) LIKE LOWER(?) OR LOWER(email) LIKE LOWER(?) ORDER BY created_at DESC LIMIT 200',
+              'SELECT id, name, email, role, email_verified, created_at, last_login_at, blocked_at FROM users WHERE LOWER(name) LIKE LOWER(?) OR LOWER(email) LIKE LOWER(?) ORDER BY created_at DESC LIMIT ? OFFSET ?',
             )
-            .all(`%${query}%`, `%${query}%`)
+            .all(`%${query}%`, `%${query}%`, pageSize, offset)
         : await db
             .prepare(
-              'SELECT id, name, email, role, email_verified, created_at, last_login_at, blocked_at FROM users ORDER BY created_at DESC LIMIT 200',
+              'SELECT id, name, email, role, email_verified, created_at, last_login_at, blocked_at FROM users ORDER BY created_at DESC LIMIT ? OFFSET ?',
             )
-            .all();
+            .all(pageSize, offset);
       return send(response, 200, {
         query,
+        page,
+        pageSize,
+        total,
+        totalPages: Math.ceil(total / pageSize),
         users: users.map((user) => ({ ...user, emailVerified: Boolean(user.email_verified) })),
       });
     }

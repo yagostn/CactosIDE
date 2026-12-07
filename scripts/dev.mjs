@@ -214,7 +214,17 @@ if (target === 'api') {
     );
   }
   console.log('');
-  const env = { ...process.env, VITE_CACTOS_API_URL: apiUrl };
+  // A landing local usa proxy same-origin para /api. A chamada direta ao host do
+  // Heroku falha no preflight CORS e impede que cookies de sessão funcionem em localhost.
+  const webUsesProxy = target === 'web';
+  const env = {
+    ...process.env,
+    VITE_CACTOS_API_URL: webUsesProxy ? '' : apiUrl,
+    VITE_CACTOS_API_PROXY_TARGET: webUsesProxy ? apiUrl : '',
+    VITE_CACTOS_API_PROXY_ORIGIN: webUsesProxy
+      ? apiEffective.CACTOS_WEB_BASE_URL || (mode === 'staging' ? 'https://cactoside.vercel.app' : '')
+      : '',
+  };
   const args =
     target === 'desktop'
       ? ['--filter', '@cactos-ide/desktop', 'tauri', 'dev']
