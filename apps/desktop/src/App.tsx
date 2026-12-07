@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { useExecFocus } from './stores/exec-focus-store';
 import { resolveNotificationProject } from './lib/exec-nav';
+import { agentDisplayName } from './lib/agent-meta';
 import { activeTenant, listTenants, setActiveTenant, type NotificationEntry } from './lib/tenancy';
 import { relaunch } from '@tauri-apps/plugin-process';
 import {
@@ -72,7 +73,6 @@ import { SettingsLoadBoundary } from './components/settings/SettingsLoadBoundary
 import { SettingsPage } from './components/settings/SettingsPage';
 import { IconButton } from './components/shared/IconButton';
 import { Modal } from './components/shared/Modal';
-import { TerminalTab } from './components/terminal/TerminalTab';
 import { UpdateDialog } from './components/UpdateDialog';
 import {
   addExistingProject,
@@ -97,6 +97,7 @@ import {
   startProcess,
   runtimeErrorMessage,
   terminateTerminal,
+  importCliSession,
   type AgentProvider,
 } from './lib/runtime';
 import {
@@ -119,6 +120,12 @@ import { useTenancyStore } from './stores/tenancy-store';
 import { useGlobalTerminal } from './stores/global-terminal-store';
 import { useRightPanelStore, type RightTab } from './stores/right-panel-store';
 import { buildAgentTab } from './components/layout/agent-menu-model';
+import { supportsChat } from './lib/agent-catalog';
+import { resumeInTerminal } from './lib/terminal-resume';
+import { SplitPane } from './components/chat/SplitPane';
+import { SHOW_WORKSPACE_EVENT } from './lib/open-agent-tab';
+import { useSplit } from './components/chat/use-split';
+import { TerminalPane } from './components/terminal/TerminalPane';
 import { hostSettings, isEnabled, readAgentSettings } from './lib/agent-settings';
 import { desktopOs } from './lib/platform';
 import {
@@ -601,8 +608,7 @@ export function App() {
   const openAgentTab = useCallback(
     (agent: { id: string; name: string; path: string }, mode: 'terminal' | 'chat' = 'terminal', cwd?: string) => {
       if (mode === 'chat') {
-        const chatProviders: AgentProvider[] = ['codex', 'claude', 'gemini', 'copilot', 'cursor-agent', 'kiro-cli', 'antigravity', 'grok'];
-        if (!chatProviders.includes(agent.id as AgentProvider)) {
+        if (!supportsChat(agent.id)) {
           setNotice(`${agent.name} pode ser iniciado no Terminal, mas ainda não oferece integração com o Chat.`);
           return;
         }
@@ -631,6 +637,35 @@ export function App() {
     },
     [openChatTab],
   );
+
+  /** Reabre a conversa do Chat na CLI interativa, na mesma pasta. */
+  const continueInTerminal = useCallback(async (stale: AgentSessionRecord, executable: string) => {
+    // O id da conversa na CLI chega depois que a sessão começa: lê o registro atual antes de retomar.
+    const session = (await listAgentSessions(stale.projectPath).catch(() => [])).find((item) => item.id === stale.id) ?? stale;
+    const { activeProject: project, activeWorkspace: workspace } = useIdeStore.getState();
+    const host = hostSettings(readAgentSettings(), 'local');
+    const name = agentDisplayName(session.agentId);
+    const input = buildAgentTab(project, workspace, { id: session.agentId, name, path: executable }, useWorkspaceTabs.getState().tabs, host, desktopOs === 'windows' ? 'powershell' : 'posix');
+    if (!input) {
+      setNotice(`Não foi possível continuar no terminal: ${name} precisa estar ativado e o projeto precisa ser local.`);
+      return;
+    }
+    const resume = resumeInTerminal(session.agentId, input.agentArgs ?? [], session.externalSessionId);
+    useWorkspaceTabs.getState().open({ ...input, chatSessionId: session.id, agentArgs: resume.args, cwd: project && session.cwd !== project.path ? session.cwd : null });
+    if (!resume.exact) setNotice(`${name} retoma no terminal a conversa mais recente desta pasta.`);
+  }, []);
+
+  /** Abre no Chat a conversa que está no terminal do agente. */
+  const continueInChat = useCallback(async (tab: WorkspaceTab) => {
+    const { activeProject: project } = useIdeStore.getState();
+    if (!project || !tab.agentId) return;
+    try {
+      const sessionId = tab.chatSessionId ?? (await importCliSession(project.path, tab.cwd ?? project.path, tab.agentId)).id;
+      openChatTab({ cwd: tab.cwd ?? undefined, sessionId, intent: { provider: tab.agentId as AgentProvider, prompt: '' } });
+    } catch (caught) {
+      setNotice(runtimeErrorMessage(caught, 'Não foi possível continuar no chat.'));
+    }
+  }, [openChatTab]);
 
   const handleNewInstance = useCallback(
     (kind: Exclude<SidebarNavKind, 'home'>) => {
@@ -941,7 +976,7 @@ export function App() {
       if (useIdeStore.getState().activeProject?.id !== project.id) await activateProject(project);
       if (openTerminal) openTerminalTab({ cwd: worktree.path });
       if (agent) {
-        if (agent.id === 'codex' || agent.id === 'claude' || agent.id === 'gemini')
+        if (agent.id === 'codex' || agent.id === 'claude')
           openChatTab({ cwd: worktree.path, intent: { provider: agent.id, prompt: '' } });
         else openAgentTab(agent, 'terminal', worktree.path);
       }
@@ -1043,12 +1078,7 @@ export function App() {
   useEffect(() => {
     const openAgentChat = (event: Event) => {
       const detail = (event as CustomEvent<{ provider: string; prompt: string }>).detail;
-      const provider =
-        detail.provider === 'google'
-          ? 'gemini'
-          : detail.provider === 'anthropic'
-            ? 'claude'
-            : 'codex';
+      const provider = detail.provider === 'anthropic' ? 'claude' : 'codex';
       openChatTab({ intent: { provider, prompt: detail.prompt } });
     };
     window.addEventListener('cactos-ide:open-agent-chat', openAgentChat);
@@ -1190,6 +1220,12 @@ export function App() {
   ]);
 
   useEffect(() => {
+    const show = () => setView('workspace');
+    window.addEventListener(SHOW_WORKSPACE_EVENT, show);
+    return () => window.removeEventListener(SHOW_WORKSPACE_EVENT, show);
+  }, []);
+
+  useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const action = resolveShortcut(event);
       if (!action) return;
@@ -1327,7 +1363,17 @@ export function App() {
       );
     }
     if (tab.kind === 'terminal')
-      return <TerminalTab tab={tab} project={projectOf(tab)} onPatch={patchTab} />;
+      return (
+        <TerminalPane
+          tab={tab}
+          project={projectOf(tab)}
+          workspace={activeWorkspace}
+          onPatch={patchTab}
+          onNewChat={() => openChatTab({ cwd: tab.cwd ?? undefined, intent: { provider: tab.agentId as AgentProvider, prompt: '' } })}
+          onContinueInChat={() => void continueInChat(tab)}
+          onOpenAgentSettings={() => openSettings('agents')}
+        />
+      );
     if (tab.kind === 'chat')
       return (
         <ChatTab
@@ -1336,6 +1382,7 @@ export function App() {
           workspace={activeWorkspace}
           intent={chatIntents[tab.id]}
           onOpenAgentSettings={() => openSettings('agents')}
+          onContinueInTerminal={continueInTerminal}
         />
       );
     if (tab.kind === 'file' && tab.path) {
@@ -1961,13 +2008,16 @@ function ChatTab({
   workspace,
   intent,
   onOpenAgentSettings,
+  onContinueInTerminal,
 }: {
   tab: WorkspaceTab;
   project: Project | null;
   workspace: Workspace | null;
   intent?: ChatLaunchIntent;
   onOpenAgentSettings: () => void;
+  onContinueInTerminal: (session: AgentSessionRecord, executable: string) => void;
 }) {
+  const { split, toggle: toggleSplit, setDirty: setSplitDirty } = useSplit();
   const effectiveProject = useMemo(
     () => (project && tab.cwd ? { ...project, path: tab.cwd } : project),
     // Objeto estável: o chat reage a mudanças de projeto.
@@ -1984,6 +2034,7 @@ function ChatTab({
     });
   }, [patch, tab.id, tab.agentId, tab.title]);
   return (
+    <div className="chat-split">
     <ChatWorkspace
       project={effectiveProject}
       workspace={workspace}
@@ -2010,6 +2061,11 @@ function ChatTab({
       }}
       onOpenSessionInNewTab={(session) => openNewChat(tab, session.id)}
       onOpenAgentSettings={onOpenAgentSettings}
+      onContinueInTerminal={onContinueInTerminal}
+      onToggleSplit={toggleSplit}
+      split={split}
     />
+    {split && <SplitPane project={effectiveProject} workspace={workspace} onClose={toggleSplit} onDirtyChange={setSplitDirty} onOpenAgentSettings={onOpenAgentSettings} />}
+    </div>
   );
 }

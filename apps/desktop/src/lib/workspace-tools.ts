@@ -47,6 +47,10 @@ export type ListeningPort = {
   paused: boolean;
   ownedByCurrentUser: boolean;
   protectedReason: string | null;
+  /** Conexões abertas na porta no momento da leitura. */
+  connections?: number;
+  clients?: string[];
+  launchedBy?: string | null;
 };
 export type TerminateOutcome = { signal: 'TERM' | 'KILL'; stillRunning: boolean };
 

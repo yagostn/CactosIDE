@@ -4,7 +4,7 @@ import { openAppLink } from '../../lib/app-links';
 import { CanvasIcon } from '../shared/CanvasIcon';
 import { MenuItem } from '../shared/Menu';
 import { ProviderIcon } from '../../startup/shared/ProviderIcon';
-import { agentDefinition } from '../../lib/agent-catalog';
+import { agentDefinition, supportsChat } from '../../lib/agent-catalog';
 import { sectionAgents, type MenuAgent } from './agent-menu-model';
 import { useAgentMenu } from './use-agent-menu';
 
@@ -35,7 +35,7 @@ export function NewTabMenuBody({ close, onCreate, onCreateAgent, onManageAgents,
   const row = (agent: MenuAgent) => {
     const usable = agent.availability === 'installed';
     return (
-      <div key={agent.id} className="cx-agent-menu-row" data-state={agent.availability}>
+      <div key={agent.id} className="cx-agent-menu-row" data-state={agent.availability} data-selected={selectedAgent?.id === agent.id || undefined}>
         <MenuItem
           icon={<ProviderIcon kind="agent" id={agent.id} size={20} />}
           disabled={!usable || !onCreateAgent}
@@ -54,7 +54,7 @@ export function NewTabMenuBody({ close, onCreate, onCreateAgent, onManageAgents,
             <div className="cx-agent-menu-launch-heading"><span>Abrir {agent.name} em</span><button type="button" aria-label="Voltar à lista de agentes" onClick={() => setSelectedAgent(null)}><X size={12} aria-hidden /></button></div>
             <div className="cx-agent-menu-launch-actions">
               <button type="button" onClick={() => { close(); onCreateAgent?.({ id: agent.id, name: agent.name, path: agent.path! }, 'terminal'); }}><SquareTerminal size={13} aria-hidden /> Terminal</button>
-              <button type="button" onClick={() => { close(); onCreateAgent?.({ id: agent.id, name: agent.name, path: agent.path! }, 'chat'); }}><MessageSquare size={13} aria-hidden /> Chat</button>
+              {supportsChat(agent.id) && <button type="button" onClick={() => { close(); onCreateAgent?.({ id: agent.id, name: agent.name, path: agent.path! }, 'chat'); }}><MessageSquare size={13} aria-hidden /> Chat</button>}
             </div>
           </div>
         )}

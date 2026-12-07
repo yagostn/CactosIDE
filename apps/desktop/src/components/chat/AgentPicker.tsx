@@ -47,7 +47,7 @@ export function AgentPicker({ adapters, selected, onSelect, disabled, hostLabel,
       anchorSelector=".chat-composer"
       trigger={({ open, toggle, ref, menuId }) => (
         <button ref={ref} type="button" className="chat-agent-trigger" disabled={disabled} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined} aria-label={`Agente: ${name}`} onClick={toggle}>
-          <AgentAvatar agentId={selected} size={20} />
+          <AgentAvatar agentId={selected} size={24} />
           <span>{name}</span>
           <ChevronDown size={12} aria-hidden />
         </button>
@@ -58,7 +58,7 @@ export function AgentPicker({ adapters, selected, onSelect, disabled, hostLabel,
           {adapters.length > 6 && <SearchInput label="Buscar agente" value={query} onValueChange={setQuery} placeholder="Buscar agente" />}
           {shown.map((agent) => (
             <button key={agent.id} type="button" role="menuitemradio" aria-checked={agent.id === selected} disabled={!agent.installed} className="chat-agent-option" onClick={() => { onSelect(agent.id); close(); }}>
-              <AgentAvatar agentId={agent.id} size={24} />
+              <AgentAvatar agentId={agent.id} size={28} />
               <span className="chat-agent-copy"><strong>{agent.displayName}</strong><small>{agent.installed ? `Detectado${agent.version ? ` · ${agent.version}` : ''}` : agentStatusText(agent)}</small>{agent.installed && <AgentAuthTag agentId={agent.id} view={authById[agent.id]} />}</span>
               {agent.id === selected && <Check size={14} aria-hidden />}
             </button>

@@ -5,6 +5,7 @@ import { CactosAuthContext } from '../AuthGate';
 import { DialogHost } from '../shared/dialogs';
 import { TooltipProvider } from '../shared/Tooltip';
 import { AccountsCenter } from './AccountsCenter';
+import { clearAgentAuthCache } from '../../lib/agent-auth';
 
 const mocks = vi.hoisted(() => ({ detect: vi.fn(), probe: vi.fn(), auth: vi.fn(), gh: vi.fn(), logout: vi.fn(), openLink: vi.fn() }));
 vi.mock('../../startup/setup-service', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../startup/setup-service')>()), detectAgentsProgressively: mocks.detect }));
@@ -12,7 +13,7 @@ vi.mock('../../lib/runtime', async (importOriginal) => ({ ...(await importOrigin
 vi.mock('../../lib/auth-client', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../lib/auth-client')>()), logoutCactos: mocks.logout, cactosAuthConfigured: true }));
 vi.mock('../../lib/app-links', () => ({ openAppLink: mocks.openLink, LEGAL_LINKS: {} }));
 
-const PATHS: Record<string, string> = { claude: '/bin/claude', codex: '/bin/codex', gemini: '/bin/gemini' };
+const PATHS: Record<string, string> = { claude: '/bin/claude', codex: '/bin/codex', opencode: '/bin/opencode' };
 const user: CactosUser = { id: 'u', name: 'Ana', email: 'ana@test.invalid', role: 'user', emailVerified: true };
 const setup = (props: Partial<React.ComponentProps<typeof AccountsCenter>> = {}, withUser: CactosUser | null = user) =>
   render(<TooltipProvider><DialogHost /><CactosAuthContext.Provider value={withUser}><AccountsCenter projectPath="/work/p" {...props} /></CactosAuthContext.Provider></TooltipProvider>);
@@ -25,6 +26,7 @@ describe('Contas de provedores', () => {
     mocks.gh.mockResolvedValue({ installed: true, authenticated: true, user: 'octo' });
     mocks.auth.mockResolvedValue('authenticated');
     mocks.logout.mockResolvedValue(undefined);
+    clearAgentAuthCache();
   });
 
   it('mostra um cartão com logo e estado para Cactos, GitHub e cada agente instalado', async () => {
@@ -37,22 +39,21 @@ describe('Contas de provedores', () => {
     expect(github.getByText(/Autenticado como octo/)).toBeInTheDocument();
     const agents = within(await screen.findByRole('list', { name: 'Logins dos agentes' }));
     await waitFor(() => expect(agents.getAllByRole('listitem')).toHaveLength(3));
-    for (const name of ['Claude Code', 'OpenAI Codex CLI', 'Gemini CLI']) expect(agents.getByText(name, { selector: 'strong' })).toBeInTheDocument();
+    for (const name of ['Claude Code', 'OpenAI Codex CLI', 'OpenCode']) expect(agents.getByText(name, { selector: 'strong' })).toBeInTheDocument();
     expect(container.querySelector('img[src="/logos/claude-ai-icon.svg"]')).toBeInTheDocument();
-    expect(container.querySelector('img[src="/logos/gemini.svg"]')).toBeInTheDocument();
   });
 
-  it('login de agente: nada é consultado sozinho; Verificar usa o comando oficial; Conectar/Reconectar abrem o login no terminal', async () => {
+  it('login de agente: é consultado ao abrir; Verificar usa o comando oficial; Conectar/Reconectar abrem o login no terminal', async () => {
     const onRunAgentLogin = vi.fn();
     setup({ onRunAgentLogin });
     const agents = within(await screen.findByRole('list', { name: 'Logins dos agentes' }));
     const claude = await waitFor(() => agents.getByText('Claude Code', { selector: 'strong' }).closest('.ag-row') as HTMLElement);
-    expect(mocks.auth).not.toHaveBeenCalled();
-    expect(within(claude).getByText('Não verificado')).toBeInTheDocument();
-    expect(within(claude).getByRole('button', { name: /Conectar/ })).toBeInTheDocument();
-    fireEvent.click(within(claude).getByRole('button', { name: 'Verificar' }));
-    await waitFor(() => expect(within(claude).getAllByText('Conectado').length).toBeGreaterThan(0));
+    await waitFor(() => expect(within(claude).getByText('Conectado')).toBeInTheDocument());
     expect(mocks.auth).toHaveBeenCalledWith('claude');
+    mocks.auth.mockClear();
+    fireEvent.click(within(claude).getByRole('button', { name: 'Verificar' }));
+    await waitFor(() => expect(mocks.auth).toHaveBeenCalledWith('claude'));
+    await waitFor(() => expect(within(claude).getByText('Conectado')).toBeInTheDocument());
     fireEvent.click(within(claude).getByRole('button', { name: /Reconectar/ }));
     expect(onRunAgentLogin).toHaveBeenCalledWith({ id: 'claude', name: 'Claude Code', path: '/bin/claude', args: ['auth', 'login'] });
   });
@@ -62,7 +63,6 @@ describe('Contas de provedores', () => {
     setup({ onRunAgentLogin: vi.fn() });
     const agents = within(await screen.findByRole('list', { name: 'Logins dos agentes' }));
     const codex = await waitFor(() => agents.getByText('OpenAI Codex CLI', { selector: 'strong' }).closest('.ag-row') as HTMLElement);
-    fireEvent.click(within(codex).getByRole('button', { name: 'Verificar' }));
     expect(await within(codex).findByText('Login não confirmado')).toBeInTheDocument();
     expect(within(codex).getByRole('button', { name: /Conectar/ })).toBeInTheDocument();
   });
@@ -71,10 +71,10 @@ describe('Contas de provedores', () => {
     const onOpenAgent = vi.fn();
     setup({ onOpenAgent });
     const agents = within(await screen.findByRole('list', { name: 'Logins dos agentes' }));
-    const gemini = await waitFor(() => agents.getByText('Gemini CLI', { selector: 'strong' }).closest('.ag-row') as HTMLElement);
-    expect(within(gemini).queryByRole('button', { name: 'Verificar' })).not.toBeInTheDocument();
-    fireEvent.click(within(gemini).getByRole('button', { name: /Abrir para conectar/ }));
-    expect(onOpenAgent).toHaveBeenCalledWith({ id: 'gemini', name: 'Gemini CLI', path: '/bin/gemini' });
+    const opencode = await waitFor(() => agents.getByText('OpenCode', { selector: 'strong' }).closest('.ag-row') as HTMLElement);
+    expect(within(opencode).queryByRole('button', { name: 'Verificar' })).not.toBeInTheDocument();
+    fireEvent.click(within(opencode).getByRole('button', { name: /Abrir para conectar/ }));
+    expect(onOpenAgent).toHaveBeenCalledWith({ id: 'opencode', name: 'OpenCode', path: '/bin/opencode' });
   });
 
   it('GitHub CLI sem login oferece Conectar (gh auth login); sem gh, instruções oficiais', async () => {

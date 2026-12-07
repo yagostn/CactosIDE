@@ -1,0 +1,212 @@
+[
+  {
+    "file": "claude-ai-icon.svg",
+    "sha256": "0df6dad23995f5a76c6db8cc2a4e646ff45bd7a0626ef98662a7025646e5eea1",
+    "modified_in_repo": false,
+    "source": null,
+    "upstream_file": null,
+    "license": null,
+    "url": null,
+    "mapping_status": "unverified; no source file match to pinned LobeHub package"
+  },
+  {
+    "file": "color-amp.svg",
+    "sha256": "6df4cced9e35703d6263d65968985e8afdff68b61358daf9cc09fa16dd9b2aad",
+    "modified_in_repo": false,
+    "source": "@lobehub/icons-static-svg@1.101.0",
+    "upstream_file": "amp-color.svg",
+    "license": "MIT",
+    "url": "https://unpkg.com/@lobehub/icons-static-svg@1.101.0/icons/amp-color.svg",
+    "mapping_status": "content_shape_confirmed; colors/metadata may be modified"
+  },
+  {
+    "file": "color-antigravity.svg",
+    "sha256": "652128cf55a28bb958563ee372d0bd00208d9e6fd446f523f77aafd811eef8ca",
+    "modified_in_repo": false,
+    "source": "@lobehub/icons-static-svg@1.101.0",
+    "upstream_file": "antigravity-color.svg",
+    "license": "MIT",
+    "url": "https://unpkg.com/@lobehub/icons-static-svg@1.101.0/icons/antigravity-color.svg",
+    "mapping_status": "content_shape_confirmed; colors/metadata may be modified"
+  },
+  {
+    "file": "color-githubcopilot.svg",
+    "sha256": "48a5b54ddcfa1358f759c0f037a3c9b0b64dc06a1b45888c0a6c7d1a074b72f3",
+    "modified_in_repo": true,
+    "source": "@lobehub/icons-static-svg@1.101.0",
+    "upstream_file": "githubcopilot.svg",
+    "license": "MIT",
+    "url": "https://unpkg.com/@lobehub/icons-static-svg@1.101.0/icons/githubcopilot.svg",
+    "mapping_status": "content_shape_confirmed; colors/metadata may be modified"
+  },
+  {
+    "file": "color-kiro.svg",
+    "sha256": "4eae4d6e818da7342c32c7d443ab7c97b93c544db9af379d5b5bf7f0a3127d66",
+    "modified_in_repo": false,
+    "source": "@lobehub/icons-static-svg@1.101.0",
+    "upstream_file": "kiro-color.svg",
+    "license": "MIT",
+    "url": "https://unpkg.com/@lobehub/icons-static-svg@1.101.0/icons/kiro-color.svg",
+    "mapping_status": "content_shape_confirmed; colors/metadata may be modified"
+  },
+  {
+    "file": "color-qwen.svg",
+    "sha256": "4f9bedc48677396fe75b6d668bac8a5c2c2a92a6fc82cec03bb16ec218f81ed2",
+    "modified_in_repo": true,
+    "source": "@lobehub/icons-static-svg@1.101.0",
+    "upstream_file": "qwen-color.svg",
+    "license": "MIT",
+    "url": "https://unpkg.com/@lobehub/icons-static-svg@1.101.0/icons/qwen-color.svg",
+    "mapping_status": "content_shape_confirmed; colors/metadata may be modified"
+  },
+  {
+    "file": "color-trae.svg",
+    "sha256": "e7aca314ce71b8fa0a7aece005d585772bac24266fc6688cf398e622d4acaf02",
+    "modified_in_repo": false,
+    "source": "@lobehub/icons-static-svg@1.101.0",
+    "upstream_file": "trae-color.svg",
+    "license": "MIT",
+    "url": "https://unpkg.com/@lobehub/icons-static-svg@1.101.0/icons/trae-color.svg",
+    "mapping_status": "content_shape_confirmed; colors/metadata may be modified"
+  },
+  {
+    "file": "gemini.svg",
+    "sha256": "c11d94a9e3ecb32f67dd9350848cf3124d617680533275c672e1e6bf61ce8cd4",
+    "modified_in_repo": false,
+    "source": null,
+    "upstream_file": null,
+    "license": null,
+    "url": null,
+    "mapping_status": "unverified; no source file match to pinned LobeHub package"
+  },
+  {
+    "file": "mcp-figma.svg",
+    "sha256": "526eea0bdd16f60ca9251fd371a09a3211762a8c41e15ef085d351c2b0078c3b",
+    "modified_in_repo": false,
+    "source": "@lobehub/icons-static-svg@1.101.0",
+    "upstream_file": "figma-color.svg",
+    "license": "MIT",
+    "url": "https://unpkg.com/@lobehub/icons-static-svg@1.101.0/icons/figma-color.svg",
+    "mapping_status": "content_shape_confirmed; colors/metadata may be modified"
+  },
+  {
+    "file": "mcp-generic.svg",
+    "sha256": "ac789162cbc24f8be20f17fe8390d9d95ac6f58d1444ec8d8d5fddd3339b894e",
+    "modified_in_repo": true,
+    "source": "@lobehub/icons-static-svg@1.101.0",
+    "upstream_file": "mcp.svg",
+    "license": "MIT",
+    "url": "https://unpkg.com/@lobehub/icons-static-svg@1.101.0/icons/mcp.svg",
+    "mapping_status": "content_shape_confirmed; colors/metadata may be modified"
+  },
+  {
+    "file": "mcp-github.svg",
+    "sha256": "78e02c81356e3e2377e83040550adc21e2b739693d1a737b8e39efaf4af149dc",
+    "modified_in_repo": true,
+    "source": "@lobehub/icons-static-svg@1.101.0",
+    "upstream_file": "github.svg",
+    "license": "MIT",
+    "url": "https://unpkg.com/@lobehub/icons-static-svg@1.101.0/icons/github.svg",
+    "mapping_status": "content_shape_confirmed; colors/metadata may be modified"
+  },
+  {
+    "file": "mcp-supabase.svg",
+    "sha256": "75f9566421d97d4f1d8d7f34526189fd6e727ca83987432fc2477c2fc8388086",
+    "modified_in_repo": false,
+    "source": "simple-icons@16.36.0",
+    "upstream_file": "icons/supabase.svg",
+    "license": "CC0-1.0",
+    "url": "https://github.com/simple-icons/simple-icons/blob/16.36.0/icons/supabase.svg",
+    "mapping_status": "path_data_confirmed; brand color retained; trademark rights are separate"
+  },
+  {
+    "file": "mono-cursor.svg",
+    "sha256": "a0703a43a5a8d0127bb165ede2a1c2908bbca560ac9c0f4a0564d255e068d8a4",
+    "modified_in_repo": true,
+    "source": "@lobehub/icons-static-svg@1.101.0",
+    "upstream_file": "cursor.svg",
+    "license": "MIT",
+    "url": "https://unpkg.com/@lobehub/icons-static-svg@1.101.0/icons/cursor.svg",
+    "mapping_status": "content_shape_confirmed; colors/metadata may be modified"
+  },
+  {
+    "file": "mono-goose.svg",
+    "sha256": "292067058e3777c1160ad471c43d723af535366c68ba02cb0390427aeb9390c4",
+    "modified_in_repo": true,
+    "source": "@lobehub/icons-static-svg@1.101.0",
+    "upstream_file": "goose.svg",
+    "license": "MIT",
+    "url": "https://unpkg.com/@lobehub/icons-static-svg@1.101.0/icons/goose.svg",
+    "mapping_status": "content_shape_confirmed; colors/metadata may be modified"
+  },
+  {
+    "file": "mono-grok.svg",
+    "sha256": "77f08e036bdaf2c5eab894ba2b815e55d4e4f55f205cedb5f1f647aad159f4a3",
+    "modified_in_repo": true,
+    "source": "@lobehub/icons-static-svg@1.101.0",
+    "upstream_file": "grok.svg",
+    "license": "MIT",
+    "url": "https://unpkg.com/@lobehub/icons-static-svg@1.101.0/icons/grok.svg",
+    "mapping_status": "content_shape_confirmed; colors/metadata may be modified"
+  },
+  {
+    "file": "mono-opencode.svg",
+    "sha256": "70d77b59997fb75c629e2f2a6dddb10d1c96e80c293e40744f38f29fdc2a3059",
+    "modified_in_repo": true,
+    "source": "@lobehub/icons-static-svg@1.101.0",
+    "upstream_file": "opencode.svg",
+    "license": "MIT",
+    "url": "https://unpkg.com/@lobehub/icons-static-svg@1.101.0/icons/opencode.svg",
+    "mapping_status": "content_shape_confirmed; colors/metadata may be modified"
+  },
+  {
+    "file": "openai_dark.svg",
+    "sha256": "4dac62f014aac76e15be7d681776cda434ce540beaa22410e9f7a87806a91f5a",
+    "modified_in_repo": false,
+    "source": null,
+    "upstream_file": null,
+    "license": null,
+    "url": null,
+    "mapping_status": "unverified; no source file match to pinned LobeHub package"
+  },
+  {
+    "file": "mono-cline.svg",
+    "sha256": "bc037f7580027b528774b49672cc86e2a7eb0a585b84b095a7178ce087923c50",
+    "modified_in_repo": true,
+    "source": "@lobehub/icons-static-svg@1.101.0",
+    "upstream_file": "cline.svg",
+    "license": "MIT",
+    "url": "https://unpkg.com/@lobehub/icons-static-svg@1.101.0/icons/cline.svg",
+    "mapping_status": "content_shape_confirmed; recolored white"
+  },
+  {
+    "file": "color-mistral.svg",
+    "sha256": "722f74b289d95486b43662fe24fa883b333701296f618406cd0ed502299170b6",
+    "modified_in_repo": false,
+    "source": "@lobehub/icons-static-svg@1.101.0",
+    "upstream_file": "mistral-color.svg",
+    "license": "MIT",
+    "url": "https://unpkg.com/@lobehub/icons-static-svg@1.101.0/icons/mistral-color.svg",
+    "mapping_status": "content_shape_confirmed"
+  },
+  {
+    "file": "color-droid.svg",
+    "sha256": "416ea4962d7b0b8be8bec7f7190c13c22d5f20fdcac401aa72886fd5c81d2fb2",
+    "modified_in_repo": false,
+    "source": "factory.ai",
+    "upstream_file": "favicon.svg",
+    "license": null,
+    "url": "https://factory.ai/favicon.svg",
+    "mapping_status": "official site asset; license not confirmed"
+  },
+  {
+    "file": "color-aider.png",
+    "sha256": "6efbd1fc700f455630b59d233aa37bfc764cffb0bcb255a42e73837f12497a2b",
+    "modified_in_repo": false,
+    "source": "aider.chat",
+    "upstream_file": "apple-touch-icon.png",
+    "license": null,
+    "url": "https://aider.chat/assets/icons/apple-touch-icon.png",
+    "mapping_status": "official site asset; license not confirmed"
+  }
+]

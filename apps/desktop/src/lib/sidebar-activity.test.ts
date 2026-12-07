@@ -25,9 +25,11 @@ describe('isConnected', () => {
 
 describe('worktreeActivity', () => {
   it('fica amarelo com terminal ou agente em execução e verde quando ambos terminam', () => {
-    const runningTab = { ...tab('terminal', 'p1', '/p'), live: true };
+    const runningTab = { ...tab('terminal', 'p1', '/p'), live: true, busy: true };
     const ended = session('a', 'ended', '2026-10-26T11:00:00Z');
     expect(worktreeActivity([runningTab], [ended], 'p1', '/p', '/p')).toBe('running');
+    // Aberto e parado, ou conversa já respondida, não ficam carregando.
+    expect(worktreeActivity([{ ...runningTab, busy: false }], [session('c', 'completed', '2026-10-26T11:00:00Z')], 'p1', '/p', '/p')).toBe('complete');
     expect(worktreeActivity([{ ...runningTab, live: false }], [ended], 'p1', '/p', '/p')).toBe('complete');
     expect(worktreeActivity([], [session('b', 'running', '2026-10-26T11:00:00Z')], 'p1', '/p', '/p')).toBe('running');
   });
@@ -74,7 +76,7 @@ describe('terminalRows', () => {
     ];
     expect(terminalRows(tabs, 'p1', '/p', '/p').map((row) => row.id)).toEqual(['cli-raiz']);
     expect(terminalRows(tabs, 'p1', '/p', '/p-wt')).toMatchObject([
-      { id: 'cli-worktree', source: 'cli', agentId: 'claude', state: 'open' },
+      { id: 'cli-worktree', source: 'cli', agentId: 'claude', state: 'done' },
       { id: 'terminal-comum', source: 'terminal', agentId: null, state: 'open' },
     ]);
   });

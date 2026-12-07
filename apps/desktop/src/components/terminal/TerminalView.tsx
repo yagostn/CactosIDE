@@ -15,7 +15,8 @@ import { desktopOs } from '../../lib/platform';
 import { Camera, Eraser, ImagePlus, Mic, RotateCcw, Square, X } from 'lucide-react';
 import { ContextMenu } from '../shared/ContextMenu';
 import { MenuItem, MenuSeparator } from '../shared/Menu';
-import { detectCliAgent, detectCliAttention } from './cli-agent-detection';
+import { detectCliAgent, detectCliAttention, detectCliBusy } from './cli-agent-detection';
+import { enableGpuRenderer } from './terminal-renderer';
 
 export type TerminalViewProps = {
   project: Project | null;
@@ -31,6 +32,7 @@ export type TerminalViewProps = {
   onShell?: (shell: string) => void;
   onAgentDetected?: (agentId: string) => void;
   onAttentionChange?: (attention: boolean) => void;
+  onBusyChange?: (busy: boolean) => void;
   /** Dimensões atuais do grid de células do xterm, atualizadas após cada ajuste. */
   onDimensionsChange?: (rows: number, cols: number) => void;
   /** Entrega (e retira ao desmontar) um identificador para ler o texto da saída, ex.: "Copiar saída". */
@@ -57,7 +59,7 @@ function terminalThemeForVariant(preferences: ReturnType<typeof readTerminalPref
 type TerminalOutput = { sessionId: string; data: string };
 type TerminalExit = { sessionId: string; code: number | null };
 
-export function TerminalView({ project, workspaceId = null, sshConnectionId = null, preferredSessionId = null, reuseRunning = true, variant = 'panel', onSessionId, onShell, onAgentDetected, onAttentionChange, onDimensionsChange, onTerminal, initialInput = null, onInitialInputSent, banner }: TerminalViewProps) {
+export function TerminalView({ project, workspaceId = null, sshConnectionId = null, preferredSessionId = null, reuseRunning = true, variant = 'panel', onSessionId, onShell, onAgentDetected, onAttentionChange, onBusyChange, onDimensionsChange, onTerminal, initialInput = null, onInitialInputSent, banner }: TerminalViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<Terminal | null>(null);
   const sessionRef = useRef<string | null>(null);
@@ -72,6 +74,8 @@ export function TerminalView({ project, workspaceId = null, sshConnectionId = nu
   const onShellRef = useRef(onShell);
   const onAgentDetectedRef = useRef(onAgentDetected);
   const onAttentionChangeRef = useRef(onAttentionChange);
+  const onBusyChangeRef = useRef(onBusyChange);
+  useEffect(() => { onBusyChangeRef.current = onBusyChange; }, [onBusyChange]);
   const onDimensionsChangeRef = useRef(onDimensionsChange);
   const onTerminalRef = useRef(onTerminal);
   const initialInputRef = useRef(initialInput);
@@ -106,7 +110,6 @@ export function TerminalView({ project, workspaceId = null, sshConnectionId = nu
     }
     const preferences = readTerminalPreferences();
     const terminal = new Terminal({
-      convertEol: true,
       cursorBlink: preferences.cursorBlink,
       fontSize: preferences.fontSize,
       lineHeight: preferences.lineHeight,
@@ -121,6 +124,7 @@ export function TerminalView({ project, workspaceId = null, sshConnectionId = nu
     const fit = new FitAddon();
     terminal.loadAddon(fit);
     terminal.open(containerRef.current);
+    enableGpuRenderer(terminal);
     // URLs clicáveis (http/https) abrem no navegador padrão do sistema.
     terminal.registerLinkProvider(createLinkProvider(terminal, (url) => void openAppLink(url).catch(() => undefined)));
     terminalRef.current = terminal;
@@ -149,7 +153,7 @@ export function TerminalView({ project, workspaceId = null, sshConnectionId = nu
     let detectedAgent = false;
     const inspectAgentBanner = () => {
       if (variant !== 'tab') return;
-      const lineCount = Math.min(terminal.buffer.active.length, 35);
+      const lineCount = Math.min(terminal.buffer.active.length, Math.max(35, terminal.rows));
       const firstLine = terminal.buffer.active.length - lineCount;
       const lines = Array.from({ length: lineCount }, (_, index) => terminal.buffer.active.getLine(firstLine + index)?.translateToString().trim() ?? '');
       const screen = lines.join('\n');
@@ -158,6 +162,7 @@ export function TerminalView({ project, workspaceId = null, sshConnectionId = nu
         if (agentId) { detectedAgent = true; onAgentDetectedRef.current?.(agentId); }
       }
       onAttentionChangeRef.current?.(detectCliAttention(screen));
+      onBusyChangeRef.current?.(detectCliBusy(screen));
     };
 
     // Copiar/colar no padrão de cada SO: ⌘C/⌘V no macOS, Ctrl+Shift+C/V nos demais.
@@ -217,6 +222,7 @@ export function TerminalView({ project, workspaceId = null, sshConnectionId = nu
           setSessionId(null);
           onSessionIdRef.current?.(null);
           onAttentionChangeRef.current?.(false);
+          onBusyChangeRef.current?.(false);
           if (variant === 'panel') void listTerminals(terminalProjectPath, workspaceId).then(setRecords).catch(() => undefined);
         });
         if (disposed) { unlistenOutput(); unlistenExit(); return; }

@@ -535,7 +535,7 @@ export function WorkflowPanel({
           <input
             value={provider}
             onChange={(event) => setProvider(event.target.value)}
-            placeholder="Agente: codex, claude ou gemini"
+            placeholder="Agente: codex ou claude"
             aria-label="Agente da etapa"
           />
           <div className="workflow-node-fields">
@@ -659,9 +659,9 @@ export function WorkflowPanel({
             ))}
           </div>
           <p className="permission-help">
-            <PauseCircle size={13} /> O executor usa sessões reais Codex/Claude/Gemini, transfere
+            <PauseCircle size={13} /> O executor usa sessões reais Codex/Claude, transfere
             resultados persistidos entre dependências e limita tentativas ao valor do workflow.
-            Gemini permanece somente leitura; outros provedores são recusados até terem transporte
+            Outros provedores são recusados até terem transporte
             comprovado.
           </p>
         </section>

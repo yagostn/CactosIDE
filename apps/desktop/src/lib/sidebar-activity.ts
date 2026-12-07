@@ -15,14 +15,15 @@ export function isConnected(tabs: WorkspaceTab[], projectId: string, worktreePat
   });
 }
 
-export type WorktreeActivity = 'complete' | 'running' | 'attention';
+export type WorktreeActivity = 'complete' | 'running' | 'attention' | 'error';
 
-/** Atenção prevalece sobre execução; um PTY aberto conta como atividade até ser encerrado. */
+/** Pedido de confirmação prevalece sobre erro, e erro sobre execução; só conta como execução quando o agente está de fato respondendo. */
 export function worktreeActivity(tabs: WorkspaceTab[], sessions: AgentSessionRecord[], projectId: string, projectPath: string, worktreePath: string): WorktreeActivity {
   const ownTabs = tabs.filter((tab) => tab.kind === 'terminal' && tab.projectId === projectId && samePath(tab.cwd ?? projectPath, worktreePath));
   const ownSessions = sessions.filter((session) => samePath(session.cwd, worktreePath));
-  if (ownTabs.some((tab) => tab.attention) || ownSessions.some((session) => ['waiting', 'error'].includes(agentStatusKind(session.status)))) return 'attention';
-  if (ownTabs.some((tab) => tab.live !== false) || ownSessions.some((session) => ['running', 'idle'].includes(agentStatusKind(session.status)))) return 'running';
+  if (ownTabs.some((tab) => tab.attention) || ownSessions.some((session) => agentStatusKind(session.status) === 'waiting')) return 'attention';
+  if (ownSessions.some((session) => agentStatusKind(session.status) === 'error')) return 'error';
+  if (ownTabs.some((tab) => tab.busy && tab.live !== false) || ownSessions.some((session) => agentStatusKind(session.status) === 'running')) return 'running';
   return 'complete';
 }
 
@@ -70,7 +71,7 @@ export function terminalRows(tabs: WorkspaceTab[], projectId: string, projectPat
       agentId: tab.agentId ?? null,
       agentName: tab.agentId ? agentDisplayName(tab.agentId) : 'Terminal',
       title: tab.title,
-      state: 'open' as const,
+      state: tab.attention ? 'waiting' as const : tab.live === false ? 'done' as const : !tab.agentId ? 'open' as const : tab.busy ? 'running' as const : 'done' as const,
       elapsed: null,
     }));
 }

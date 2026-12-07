@@ -1,6 +1,9 @@
 mod agent_activity;
 mod agent_detection;
 mod agent_models;
+mod agent_permissions;
+mod cli_sessions;
+use agent_permissions::PermissionMode;
 mod agent_usage;
 mod browser;
 mod checkpoints;
@@ -1274,6 +1277,8 @@ pub struct AgentHistoryRecord {
     pub event_type: String,
     pub content: Option<String>,
     pub created_at: String,
+    /// Evento original do agente, com saídas longas encurtadas (raciocínio e ferramentas no chat).
+    pub raw_event: Option<String>,
 }
 
 #[derive(Debug, Serialize, Clone)]
@@ -1514,12 +1519,18 @@ fn gemini_prompt_arg(prompt: &str) -> String {
     format!("--prompt={prompt}")
 }
 
-fn gemini_args(sandbox: &str, external_session_id: Option<&str>) -> Vec<String> {
+fn gemini_args(
+    sandbox: &str,
+    mode: PermissionMode,
+    external_session_id: Option<&str>,
+) -> Vec<String> {
     // O prompt vai em `--prompt=<texto>` (ver `gemini_prompt_arg`): `-p` exige o valor logo em seguida e o Gemini CLI
     // 0.65 recusa `-p --output-format …` com "Not enough arguments following: p".
     let mut args = vec!["--output-format".to_string(), "stream-json".to_string()];
     if sandbox == "read-only" {
         args.extend(["--approval-mode".to_string(), "plan".to_string()]);
+    } else if let Some(approval) = mode.gemini_approval() {
+        args.extend(["--approval-mode".to_string(), approval.to_string()]);
     }
     if let Some(external_session_id) = external_session_id {
         args.extend(["-r".to_string(), external_session_id.to_string()]);
@@ -1767,6 +1778,29 @@ fn insert_image_args(arguments: &mut Vec<String>, after: usize, image_args: &[St
     arguments.splice(at..at, image_args.iter().cloned());
 }
 
+/// Nível de esforço escolhido no chat; só Claude e Codex têm essa opção na CLI.
+fn append_effort_arg(
+    arguments: &mut Vec<String>,
+    agent_id: &str,
+    effort: Option<&str>,
+) -> Result<(), AppError> {
+    let Some(effort) = effort.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Ok(());
+    };
+    if !["low", "medium", "high", "xhigh", "max"].contains(&effort) {
+        return Err(AppError::Terminal("nível de esforço inválido".into()));
+    }
+    match agent_id {
+        "claude" => arguments.extend(["--effort".to_string(), effort.to_string()]),
+        "codex" => arguments.extend([
+            "-c".to_string(),
+            format!("model_reasoning_effort=\"{effort}\""),
+        ]),
+        _ => {}
+    }
+    Ok(())
+}
+
 fn append_model_arg(arguments: &mut Vec<String>, model: Option<&str>) {
     if let Some(model) = model {
         arguments.extend(["--model".to_string(), model.to_string()]);
@@ -1778,21 +1812,42 @@ fn append_model_arg(arguments: &mut Vec<String>, model: Option<&str>) {
 fn claude_args_with_mcp(
     mcp_args: &[String],
     sandbox: &str,
+    mode: PermissionMode,
     external_session_id: Option<&str>,
 ) -> Vec<String> {
     let mut args = mcp_args.to_vec();
-    args.extend(claude_args(sandbox, external_session_id));
+    args.extend(claude_args(sandbox, mode, external_session_id));
     args
 }
 
-fn claude_args(sandbox: &str, external_session_id: Option<&str>) -> Vec<String> {
+fn claude_args(
+    sandbox: &str,
+    mode: PermissionMode,
+    external_session_id: Option<&str>,
+) -> Vec<String> {
     let mut args = vec![
         "-p".to_string(),
         "--output-format".to_string(),
         "stream-json".to_string(),
         "--verbose".to_string(),
     ];
-    if sandbox == "workspace-write" {
+    let automatic: &[&str] = match mode {
+        PermissionMode::Ask => &[],
+        PermissionMode::Edits => &[
+            "--permission-mode",
+            "acceptEdits",
+            "--permission-prompts",
+            "none",
+            "--restricted",
+            "--tools",
+            "Read,Glob,Grep,Edit,Write",
+        ],
+        PermissionMode::Auto => &["--permission-mode", "auto", "--permission-prompts", "none"],
+        PermissionMode::Full => &["--dangerously-skip-permissions"],
+    };
+    if sandbox == "workspace-write" && mode != PermissionMode::Ask {
+        extend_args(&mut args, automatic);
+    } else if sandbox == "workspace-write" {
         args.extend([
             "--input-format".to_string(),
             "stream-json".to_string(),
@@ -3200,6 +3255,22 @@ static ENVIRONMENT_TOOL_CATALOG: &[EnvironmentToolSpec] = &[
         category: "agent",
         name: "Kiro CLI",
         executable: "kiro-cli",
+        compatibility: "detected-only",
+        capabilities: &["cli-detected"],
+    },
+    EnvironmentToolSpec {
+        id: "cline",
+        category: "agent",
+        name: "Cline CLI",
+        executable: "cline",
+        compatibility: "detected-only",
+        capabilities: &["cli-detected"],
+    },
+    EnvironmentToolSpec {
+        id: "mistral-vibe",
+        category: "agent",
+        name: "Mistral Vibe",
+        executable: "vibe",
         compatibility: "detected-only",
         capabilities: &["cli-detected"],
     },
@@ -5529,6 +5600,8 @@ async fn start_agent_session(
     approval_id: Option<String>,
     model: Option<String>,
     images: Option<Vec<String>>,
+    permission_mode: Option<String>,
+    effort: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<AgentSessionRecord, AppError> {
     let database = pool(&state)?;
@@ -5541,6 +5614,8 @@ async fn start_agent_session(
         approval_id,
         model,
         images,
+        permission_mode,
+        effort,
         database,
         state.agents.clone(),
     )
@@ -5557,6 +5632,8 @@ async fn start_agent_runtime(
     approval_id: Option<String>,
     model: Option<String>,
     images: Option<Vec<String>>,
+    permission_mode: Option<String>,
+    effort: Option<String>,
     database: SqlitePool,
     agents: Arc<Mutex<HashMap<String, AgentSession>>>,
 ) -> Result<AgentSessionRecord, AppError> {
@@ -5569,6 +5646,11 @@ async fn start_agent_runtime(
         .map(Ok)
         .unwrap_or_else(|| project_root(&project_path))?;
     let sandbox = validate_agent_sandbox(&sandbox)?;
+    let mode = PermissionMode::resolve(
+        permission_mode.as_deref(),
+        sandbox,
+        remote_project.is_some(),
+    )?;
     let mut adapter = if remote_project.is_some() {
         remote_agent_adapter(&database, &project_path, &provider).await?
     } else {
@@ -5617,6 +5699,7 @@ async fn start_agent_runtime(
         &project_path,
         &session_id,
         sandbox,
+        mode,
         approval_id.as_deref(),
     )
     .await?;
@@ -5636,25 +5719,18 @@ async fn start_agent_runtime(
     // MCPs do Hub autorizados para este agente/projeto/permissão (sem tocar nas configs globais do agente).
     let mcp = mcp_inject::prepare_for_process(&app, &adapter.id, &project_path, sandbox);
     if adapter.id == "codex" {
-        agent_arguments.extend(
-            [
-                "exec",
-                "--json",
-                "--sandbox",
-                sandbox,
-                "--skip-git-repo-check",
-            ]
-            .into_iter()
-            .map(ToString::to_string),
-        );
+        agent_arguments.extend(["exec", "--json"].into_iter().map(ToString::to_string));
+        agent_arguments.extend(mode.codex_start_flags(sandbox));
+        agent_arguments.push("--skip-git-repo-check".to_string());
         insert_image_args(&mut agent_arguments, 1, &image_delivery.args);
         insert_image_args(&mut agent_arguments, 2, &image_delivery.args);
         append_model_arg(&mut agent_arguments, model.as_deref());
+        append_effort_arg(&mut agent_arguments, "codex", effort.as_deref())?;
         agent_arguments.extend(mcp.args.clone());
         agent_arguments.extend(manual_arguments.clone());
         agent_arguments.push(prompt.to_string());
     } else if adapter.id == "gemini" {
-        agent_arguments.extend(gemini_args(sandbox, None));
+        agent_arguments.extend(gemini_args(sandbox, mode, None));
         append_model_arg(&mut agent_arguments, model.as_deref());
         agent_arguments.extend(manual_arguments.clone());
         agent_arguments.push(gemini_prompt_arg(prompt));
@@ -5669,10 +5745,11 @@ async fn start_agent_runtime(
         command.stdin(Stdio::null());
     } else {
         // `--mcp-config` é variádico: vem antes de `-p` para nunca engolir o prompt posicional.
-        agent_arguments.extend(claude_args_with_mcp(&mcp.args, sandbox, None));
+        agent_arguments.extend(claude_args_with_mcp(&mcp.args, sandbox, mode, None));
         append_model_arg(&mut agent_arguments, model.as_deref());
+        append_effort_arg(&mut agent_arguments, "claude", effort.as_deref())?;
         agent_arguments.extend(manual_arguments.clone());
-        if sandbox == "workspace-write" {
+        if mode.claude_host_prompts(sandbox) {
             command.stdin(Stdio::piped());
         } else {
             // `--` encerra as opções: flags variádicas (`--permission-prompts`, `--tools`) engoliriam o prompt.
@@ -5686,7 +5763,7 @@ async fn start_agent_runtime(
             &adapter.executable,
             &agent_arguments,
         )?);
-        if !(adapter.id == "claude" && sandbox == "workspace-write") {
+        if !(adapter.id == "claude" && mode.claude_host_prompts(sandbox)) {
             command.stdin(Stdio::null());
         }
     } else {
@@ -5788,6 +5865,8 @@ async fn resume_agent_runtime(
     approval_id: Option<String>,
     model: Option<String>,
     images: Option<Vec<String>>,
+    permission_mode: Option<String>,
+    effort: Option<String>,
     database: SqlitePool,
     agents: Arc<Mutex<HashMap<String, AgentSession>>>,
 ) -> Result<AgentSessionRecord, AppError> {
@@ -5858,11 +5937,17 @@ async fn resume_agent_runtime(
     } else {
         Vec::new()
     };
+    let mode = PermissionMode::resolve(
+        permission_mode.as_deref(),
+        sandbox,
+        remote_project.is_some(),
+    )?;
     authorize_agent_sandbox(
         &database,
         &project_path,
         &session_id,
         sandbox,
+        mode,
         approval_id.as_deref(),
     )
     .await?;
@@ -5907,12 +5992,20 @@ async fn resume_agent_runtime(
             .into_iter()
             .map(ToString::to_string),
         );
+        // Antes do ID da sessão, que é posicional.
+        let at = agent_arguments.len() - 1;
+        agent_arguments.splice(at..at, mode.codex_resume_flags());
         append_model_arg(&mut agent_arguments, model.as_deref());
+        append_effort_arg(&mut agent_arguments, "codex", effort.as_deref())?;
         agent_arguments.extend(mcp.args.clone());
         agent_arguments.extend(manual_arguments.clone());
         agent_arguments.push(prompt.to_string());
     } else if adapter.id == "gemini" {
-        agent_arguments.extend(gemini_args(sandbox, Some(external_session_id.as_str())));
+        agent_arguments.extend(gemini_args(
+            sandbox,
+            mode,
+            Some(external_session_id.as_str()),
+        ));
         append_model_arg(&mut agent_arguments, model.as_deref());
         agent_arguments.extend(manual_arguments.clone());
         agent_arguments.push(gemini_prompt_arg(prompt));
@@ -5929,11 +6022,13 @@ async fn resume_agent_runtime(
         agent_arguments.extend(claude_args_with_mcp(
             &mcp.args,
             sandbox,
+            mode,
             Some(external_session_id.as_str()),
         ));
         append_model_arg(&mut agent_arguments, model.as_deref());
+        append_effort_arg(&mut agent_arguments, "claude", effort.as_deref())?;
         agent_arguments.extend(manual_arguments.clone());
-        if sandbox == "workspace-write" {
+        if mode.claude_host_prompts(sandbox) {
             command.stdin(Stdio::piped());
         } else {
             // `--` encerra as opções: flags variádicas (`--permission-prompts`, `--tools`) engoliriam o prompt.
@@ -5947,7 +6042,7 @@ async fn resume_agent_runtime(
             &adapter.executable,
             &agent_arguments,
         )?);
-        if !(adapter.id == "claude" && sandbox == "workspace-write") {
+        if !(adapter.id == "claude" && mode.claude_host_prompts(sandbox)) {
             command.stdin(Stdio::null());
         }
     } else {
@@ -6046,6 +6141,8 @@ async fn resume_agent_session(
     approval_id: Option<String>,
     model: Option<String>,
     images: Option<Vec<String>>,
+    permission_mode: Option<String>,
+    effort: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<AgentSessionRecord, AppError> {
     let database = pool(&state)?;
@@ -6058,10 +6155,52 @@ async fn resume_agent_session(
         approval_id,
         model,
         images,
+        permission_mode,
+        effort,
         database,
         state.agents.clone(),
     )
     .await
+}
+
+/// Registra no Chat a conversa que o usuário vinha tendo na CLI desta pasta.
+#[tauri::command]
+async fn import_cli_session(
+    project_path: String,
+    cwd: String,
+    agent_id: String,
+    state: State<'_, AppState>,
+) -> Result<AgentSessionRecord, AppError> {
+    let database = pool(&state)?;
+    crate::tenancy::require_project_access(&database, &project_path, "VIEWER").await?;
+    let external = cli_sessions::latest(&agent_id, &cwd).ok_or_else(|| {
+        AppError::Terminal("Nenhuma conversa dessa CLI foi encontrada nesta pasta. Envie uma mensagem no terminal primeiro.".to_string())
+    })?;
+    let existing = list_agent_sessions_in(&database, &project_path)
+        .await?
+        .into_iter()
+        .find(|record| record.external_session_id.as_deref() == Some(external.as_str()));
+    if let Some(record) = existing {
+        return Ok(record);
+    }
+    let id = Uuid::new_v4().to_string();
+    let now = Utc::now().to_rfc3339();
+    sqlx::query("INSERT INTO agent_sessions (id, agent_id, project_path, cwd, external_session_id, status, sandbox, created_at, started_at, ended_at) VALUES (?, ?, ?, ?, ?, 'completed', 'read-only', ?, ?, ?)")
+        .bind(&id)
+        .bind(&agent_id)
+        .bind(&project_path)
+        .bind(&cwd)
+        .bind(&external)
+        .bind(&now)
+        .bind(&now)
+        .bind(&now)
+        .execute(&database)
+        .await?;
+    list_agent_sessions_in(&database, &project_path)
+        .await?
+        .into_iter()
+        .find(|record| record.id == id)
+        .ok_or_else(|| AppError::Terminal("Não foi possível registrar a conversa.".to_string()))
 }
 
 #[tauri::command]
@@ -6089,13 +6228,66 @@ async fn load_agent_history(
     project_path: &str,
     session_id: &str,
 ) -> Result<Vec<AgentHistoryRecord>, AppError> {
-    Ok(sqlx::query_as::<_, AgentHistoryRecord>(
-        "SELECT messages.id, messages.session_id, messages.role, messages.event_type, messages.content, messages.created_at FROM agent_messages messages INNER JOIN agent_sessions sessions ON sessions.id = messages.session_id WHERE messages.session_id = ? AND sessions.project_path = ? AND messages.content IS NOT NULL ORDER BY messages.created_at ASC LIMIT 1000",
+    // As 3000 linhas mais recentes, em ordem cronológica.
+    let mut records = sqlx::query_as::<_, AgentHistoryRecord>(
+        "SELECT messages.id, messages.session_id, messages.role, messages.event_type, messages.content, messages.created_at, messages.raw_event FROM agent_messages messages INNER JOIN agent_sessions sessions ON sessions.id = messages.session_id WHERE messages.session_id = ? AND sessions.project_path = ? AND messages.event_type != 'stderr' ORDER BY messages.created_at DESC, messages.rowid DESC LIMIT 3000",
     )
     .bind(session_id)
     .bind(project_path)
     .fetch_all(database)
-    .await?)
+    .await?;
+    records.reverse();
+    for record in &mut records {
+        record.raw_event = record
+            .raw_event
+            .take()
+            .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+            .map(|mut event| {
+                // No Gemini a própria resposta vem em `content`: essa fica inteira.
+                let answer = (event.get("type").and_then(serde_json::Value::as_str)
+                    == Some("message"))
+                .then(|| event.get("content").cloned())
+                .flatten();
+                shorten_history_payload(&mut event);
+                if let Some(answer) = answer {
+                    event["content"] = answer;
+                }
+                event.to_string()
+            });
+    }
+    Ok(records)
+}
+
+/// Saídas de ferramenta podem ter megabytes; o chat só precisa saber que existiram.
+fn shorten_history_payload(value: &mut serde_json::Value) {
+    const LIMIT: usize = 400;
+    match value {
+        serde_json::Value::Array(items) => items.iter_mut().for_each(shorten_history_payload),
+        serde_json::Value::Object(map) => {
+            for (key, entry) in map.iter_mut() {
+                let bulky = matches!(
+                    key.as_str(),
+                    "content"
+                        | "output"
+                        | "aggregated_output"
+                        | "stdout"
+                        | "stderr"
+                        | "originalFile"
+                        | "old_string"
+                        | "new_string"
+                        | "thinking"
+                        | "data"
+                );
+                match entry {
+                    serde_json::Value::String(text) if bulky && text.chars().count() > LIMIT => {
+                        *text = text.chars().take(LIMIT).collect();
+                    }
+                    _ => shorten_history_payload(entry),
+                }
+            }
+        }
+        _ => {}
+    }
 }
 
 #[tauri::command]
@@ -6446,6 +6638,8 @@ async fn dispatch_agent_message_runtime(
         recipient_id.clone(),
         prompt,
         recipient.sandbox.clone(),
+        None,
+        None,
         None,
         None,
         None,
@@ -6982,6 +7176,7 @@ async fn authorize_agent_sandbox(
     project_path: &str,
     session_id: &str,
     sandbox: &str,
+    mode: PermissionMode,
     approval_id: Option<&str>,
 ) -> Result<(), AppError> {
     if sandbox == "read-only" {
@@ -6994,6 +7189,21 @@ async fn authorize_agent_sandbox(
             sandbox,
             "allowed",
             serde_json::json!({ "profile": "read-only" }),
+        )
+        .await?;
+        return Ok(());
+    }
+    // O modo automático foi escolhido pelo usuário no chat; a auditoria registra isso, não uma aprovação por pedido.
+    if mode != PermissionMode::Ask {
+        record_audit_event(
+            database,
+            Some(project_path),
+            "agent",
+            Some(session_id),
+            "agent.session.start",
+            sandbox,
+            "allowed",
+            serde_json::json!({ "permissionMode": mode.name() }),
         )
         .await?;
         return Ok(());
@@ -14245,6 +14455,8 @@ async fn execute_workflow_run_inner(
                     None,
                     node.model.clone(),
                     None,
+                    None,
+                    None,
                     database.clone(),
                     agents.clone(),
                 )
@@ -15510,6 +15722,7 @@ pub fn run() {
             orch_commands::orch_report,
             start_agent_session,
             resume_agent_session,
+            import_cli_session,
             list_agent_sessions,
             list_agent_history,
             stop_agent_session,
@@ -15723,10 +15936,10 @@ mod tests {
     fn mcp_do_claude_vem_antes_de_p_para_nao_engolir_o_prompt() {
         let mcp = vec!["--mcp-config".to_string(), "/tmp/m.json".to_string()];
         for sandbox in ["read-only", "workspace-write"] {
-            let args = claude_args_with_mcp(&mcp, sandbox, Some("sessao-1"));
+            let args = claude_args_with_mcp(&mcp, sandbox, PermissionMode::Ask, Some("sessao-1"));
             assert_eq!(&args[..2], ["--mcp-config", "/tmp/m.json"]);
             assert_eq!(args[2], "-p", "a flag seguinte encerra o valor variádico");
-            let sem = claude_args_with_mcp(&[], sandbox, None);
+            let sem = claude_args_with_mcp(&[], sandbox, PermissionMode::Ask, None);
             assert_eq!(sem[0], "-p");
         }
     }
@@ -16120,6 +16333,82 @@ mod tests {
         assert!(validate_session_token("").is_err());
         assert!(validate_session_token("token\nmalformed").is_err());
         assert!(validate_session_token(&"x".repeat(MAX_SESSION_TOKEN_BYTES + 1)).is_err());
+    }
+
+    #[test]
+    fn descobre_cline_e_vibe_com_nomes_posix_e_extensoes_windows_sem_executa_los() {
+        let root = test_root("agent-cli-paths");
+        fs::create_dir_all(&root).expect("criar PATH temporário");
+        let cline = root.join("cline.EXE");
+        let vibe = root.join("vibe.CMD");
+        fs::write(&cline, "fixture").expect("criar fixture cline");
+        fs::write(&vibe, "fixture").expect("criar fixture vibe");
+
+        let path = Some(root.as_os_str().to_owned());
+        let pathext = Some(std::ffi::OsString::from(".COM;.EXE;.BAT;.CMD"));
+        assert_eq!(
+            resolve_executable_path_with("cline", path.clone(), pathext.clone()).as_deref(),
+            Some(cline.as_path())
+        );
+        assert_eq!(
+            resolve_executable_path_with("vibe", path.clone(), pathext.clone()).as_deref(),
+            Some(vibe.as_path())
+        );
+
+        // macOS/Linux: resolução sem extensão via PATH; nenhuma fixture é iniciada.
+        let posix_cline = root.join("cline");
+        let posix_vibe = root.join("vibe");
+        fs::write(&posix_cline, "fixture").expect("criar fixture POSIX cline");
+        fs::write(&posix_vibe, "fixture").expect("criar fixture POSIX vibe");
+        assert_eq!(
+            resolve_executable_path_with("cline", path.clone(), None).as_deref(),
+            Some(posix_cline.as_path())
+        );
+        assert_eq!(
+            resolve_executable_path_with("vibe", path, None).as_deref(),
+            Some(posix_vibe.as_path())
+        );
+        fs::remove_dir_all(root).expect("remover PATH temporário");
+    }
+
+    #[test]
+    fn catalogo_de_deteccao_marca_cline_e_vibe_disponiveis_sem_declarar_adapter_de_chat() {
+        for (id, executable) in [("cline", "cline"), ("mistral-vibe", "vibe")] {
+            let spec = ENVIRONMENT_TOOL_CATALOG
+                .iter()
+                .find(|spec| spec.id == id)
+                .expect("agente no catálogo Rust");
+            assert_eq!(spec.category, "agent");
+            assert_eq!(spec.executable, executable);
+            assert_eq!(spec.compatibility, "detected-only");
+
+            let installed = environment_item_from_spec(
+                *spec,
+                "local",
+                None,
+                "2026-12-07T00:00:00Z",
+                Some((
+                    format!("/fixture/{executable}"),
+                    Some("1.0.0".into()),
+                    false,
+                )),
+                false,
+            );
+            let expected_path = format!("/fixture/{executable}");
+            assert_eq!(installed.path.as_deref(), Some(expected_path.as_str()));
+            assert_eq!(installed.status, "detected");
+
+            let missing = environment_item_from_spec(
+                *spec,
+                "local",
+                None,
+                "2026-12-07T00:00:00Z",
+                None,
+                false,
+            );
+            assert_eq!(missing.path, None);
+            assert_eq!(missing.compatibility, "unavailable");
+        }
     }
 
     #[test]
@@ -16723,8 +17012,8 @@ mod tests {
 
     #[test]
     fn restringe_parametros_das_sessoes_gemini_read_only() {
-        let start = gemini_args("read-only", None);
-        let resume = gemini_args("read-only", Some("session-1"));
+        let start = gemini_args("read-only", PermissionMode::Ask, None);
+        let resume = gemini_args("read-only", PermissionMode::Ask, Some("session-1"));
 
         assert!(start
             .windows(2)
@@ -16759,8 +17048,8 @@ mod tests {
 
     #[test]
     fn restringe_ferramentas_das_sessoes_claude_read_only() {
-        let start = claude_args("read-only", None);
-        let resume = claude_args("read-only", Some("session-1"));
+        let start = claude_args("read-only", PermissionMode::Ask, None);
+        let resume = claude_args("read-only", PermissionMode::Ask, Some("session-1"));
 
         assert!(start
             .windows(2)
@@ -16775,8 +17064,18 @@ mod tests {
     }
 
     #[test]
+    fn esforco_vira_flag_so_em_claude_e_codex() {
+        let mut args = Vec::new();
+        append_effort_arg(&mut args, "claude", Some("high")).unwrap();
+        append_effort_arg(&mut args, "gemini", Some("high")).unwrap();
+        append_effort_arg(&mut args, "codex", None).unwrap();
+        assert_eq!(args, ["--effort", "high"]);
+        assert!(append_effort_arg(&mut args, "codex", Some("x\" y")).is_err());
+    }
+
+    #[test]
     fn configura_host_de_permissoes_para_claude_workspace_write() {
-        let args = claude_args("workspace-write", None);
+        let args = claude_args("workspace-write", PermissionMode::Ask, None);
 
         assert!(args
             .windows(2)
@@ -17000,7 +17299,8 @@ mod tests {
         let history = load_agent_history(&database, "/tmp/chat-project", "session-history")
             .await
             .expect("carregar histórico");
-        assert_eq!(history.len(), 2);
+        // Eventos sem texto (ferramentas, raciocínio) também voltam, na ordem de gravação.
+        assert_eq!(history.len(), 3);
         assert_eq!(history[0].content.as_deref(), Some("pergunta persistida"));
         assert_eq!(history[1].content.as_deref(), Some("resposta persistida"));
         let listed = list_agent_sessions_in(&database, "/tmp/chat-project")

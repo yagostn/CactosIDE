@@ -239,7 +239,7 @@ export function useAgentMonitor(project: Project | null, sessions: AgentSessionR
         match,
       });
       const enabled = host.agents[status.id]?.enabled !== false;
-      const signature = [status.id, status.version ?? '', status.runningSessions, status.quota?.fetchedAt ?? '', status.quota?.windows.map((window) => window.usedPercent).join(',') ?? '', activity.state, activity.detail, enabled, scan.observedAt].join('|');
+      const signature = [status.id, status.version ?? '', status.runningSessions, status.quota?.fetchedAt ?? '', status.quotaNote ?? '', status.quota?.windows.map((window) => window.usedPercent).join(',') ?? '', activity.state, activity.detail, enabled, scan.observedAt].join('|');
       return { status, activity, custom: Boolean(customAgent), enabled, executable, signature };
     });
   }, [roster, sessions, project?.path, prefs, scan, host]);

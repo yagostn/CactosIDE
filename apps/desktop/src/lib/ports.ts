@@ -37,3 +37,40 @@ export function associateProject(cwd: string | null, roots: Array<{ id: string; 
   }
   return best ? { id: best.id, name: best.name } : null;
 }
+
+const KINDS: Array<[RegExp, string]> = [
+  [/\bssh\b.* -N\b/, 'Túnel SSH (encaminha a porta para outro computador)'],
+  [/\bagy\b/i, 'Agente Antigravity'],
+  [/\bvite\b/i, 'Servidor de desenvolvimento Vite'],
+  [/\bnext\b/i, 'Servidor Next.js'],
+  [/\b(nuxt|astro|remix)\b/i, 'Servidor de desenvolvimento web'],
+  [/webpack|react-scripts/i, 'Servidor de desenvolvimento Webpack'],
+  [/(manage\.py|django|uvicorn|gunicorn|flask)/i, 'Servidor Python'],
+  [/\bpostgres/i, 'Banco de dados PostgreSQL'],
+  [/\b(mysqld|mariadbd)\b/i, 'Banco de dados MySQL'],
+  [/\bredis-server/i, 'Redis'],
+  [/\bmongod\b/i, 'MongoDB'],
+  [/docker|orbstack/i, 'Contêineres (Docker)'],
+  [/\bclaude\b/i, 'Agente Claude Code'],
+  [/\bcodex\b/i, 'Agente Codex'],
+  [/\bollama\b/i, 'Modelos locais (Ollama)'],
+];
+
+/** O que é o processo, em linguagem comum, a partir do comando que o iniciou. */
+export function describeProcess(group: Pick<PortGroup, 'command' | 'processName' | 'ports'>): string {
+  const known = KINDS.find(([pattern]) => pattern.test(group.command));
+  if (known) return known[1];
+  const app = group.ports[0]?.launchedBy;
+  if (app && group.command.includes(`${app}.app/`)) return `Aplicativo ${app}`;
+  return /\bnode\b/i.test(group.processName) ? 'Programa Node.js' : 'Programa local';
+}
+
+/** Uso da porta agora; zero conexões não significa que o servidor possa ser encerrado sem efeito. */
+export function portUsage(ports: ListeningPort[]): { inUse: boolean; text: string } {
+  // IPv4 e IPv6 repetem a porta: conta cada porta uma vez.
+  const byPort = new Map(ports.map((item) => [item.port, item]));
+  const total = [...byPort.values()].reduce((sum, item) => sum + (item.connections ?? 0), 0);
+  if (!total) return { inUse: false, text: 'Sem conexões agora' };
+  const clients = [...new Set([...byPort.values()].flatMap((item) => item.clients ?? []))];
+  return { inUse: true, text: `Em uso · ${total} ${total === 1 ? 'conexão' : 'conexões'}${clients.length ? ` de ${clients.slice(0, 3).join(', ')}` : ''}` };
+}

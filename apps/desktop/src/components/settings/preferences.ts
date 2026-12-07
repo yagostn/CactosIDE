@@ -60,6 +60,8 @@ export type Preferences = {
   githubAvatars: boolean;
   /** Permissão dada ao agente ao CRIAR uma sessão. O padrão seguro é somente leitura. */
   agentSandbox: 'read-only' | 'workspace-write';
+  /** Quanto o agente faz sem perguntar quando pode escrever. */
+  agentPermissionMode: 'ask' | 'edits' | 'auto' | 'full';
   /** Enter envia a mensagem (Shift+Enter quebra linha). Desligado: Ctrl/⌘+Enter envia. */
   chatEnterSends: boolean;
 };
@@ -97,6 +99,7 @@ export const DEFAULTS: Preferences = {
   globalTerminalCwd: '',
   githubAvatars: true,
   agentSandbox: 'read-only',
+  agentPermissionMode: 'edits',
   chatEnterSends: true,
 };
 export const THEMES: Array<{

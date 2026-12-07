@@ -1,10 +1,10 @@
 [package]
 name = "cactos-ide"
-version = "1.0.0"
+version = "1.0.1"
 description = "Shell desktop nativa da Cactos IDE"
 authors = ["Cactos IDE contributors"]
 edition = "2021"
-license-file = "../../LICENSE"
+license-file = "../../../LICENSE"
 rust-version = "1.85"
 
 [lib]

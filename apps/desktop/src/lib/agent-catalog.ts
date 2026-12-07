@@ -48,7 +48,10 @@ export type AgentDefinition = {
 const ALL_OS: readonly OsName[] = ['macos', 'windows', 'linux'];
 const own: ModeSupport = { args: [] };
 
-export const AGENT_CATALOG: readonly AgentDefinition[] = [
+/** Fora das opções da IDE. Conversas antigas continuam legíveis. */
+export const REMOVED_AGENTS: readonly string[] = ['gemini'];
+
+const DEFINITIONS: readonly AgentDefinition[] = [
   {
     id: 'claude', name: 'Claude Code', vendor: 'Anthropic', description: 'Agente de código da Anthropic no terminal.', category: 'principal',
     executable: 'claude', baseArgs: [], os: ALL_OS, docsUrl: 'https://docs.claude.com/en/docs/claude-code/overview',
@@ -109,17 +112,17 @@ export const AGENT_CATALOG: readonly AgentDefinition[] = [
     id: 'grok', name: 'Grok CLI', vendor: 'xAI', description: 'Agente do Grok (xAI) no terminal.', category: 'principal',
     executable: 'grok', baseArgs: [], os: ALL_OS, docsUrl: 'https://www.npmjs.com/package/@xai-official/grok',
     install: [{ label: 'npm (pacote da xAI)', command: 'npm install -g @xai-official/grok' }],
-    loginArgs: null, statusArgs: null, verified: false, modes: { own, ask: null, auto: null, full: null },
+    loginArgs: ['login'], statusArgs: null, verified: false, modes: { own, ask: null, auto: null, full: null },
   },
   {
-    id: 'cline', name: 'Cline CLI', vendor: 'Cline', description: 'Agente de código da Cline, executado exclusivamente no terminal.', category: 'principal',
+    id: 'cline', name: 'Cline CLI', vendor: 'Cline', description: 'Agente de código da Cline. Requer Node.js 20+ e oferece autenticação interativa.', category: 'principal',
     executable: 'cline', baseArgs: [], os: ALL_OS, docsUrl: 'https://github.com/cline/cline/tree/main/apps/cli',
     install: [{ label: 'npm (oficial)', command: 'npm install -g cline' }],
     loginArgs: ['auth'], statusArgs: null, verified: false, modes: { own, ask: null, auto: null, full: null },
   },
   {
-    id: 'mistral-vibe', name: 'Mistral Vibe', vendor: 'Mistral AI', description: 'Agente da Mistral, executado exclusivamente no terminal.', category: 'principal',
-    executable: 'vibe', baseArgs: [], os: ALL_OS, docsUrl: 'https://docs.mistral.ai/vibe/code/cli',
+    id: 'mistral-vibe', name: 'Mistral Vibe', vendor: 'Mistral AI', description: 'Agente de terminal da Mistral. Requer uv; login pelo navegador ou chave configurada no próprio CLI.', category: 'principal',
+    executable: 'vibe', baseArgs: [], os: ALL_OS, docsUrl: 'https://docs.mistral.ai/getting-started/quickstarts/vibe-code/install-cli',
     install: [{ label: 'uv (oficial)', command: 'uv tool install --python 3.14 mistral-vibe' }],
     loginArgs: ['--setup'], statusArgs: null, verified: false, modes: { own, ask: null, auto: null, full: null },
   },
@@ -136,16 +139,25 @@ export const AGENT_CATALOG: readonly AgentDefinition[] = [
     loginArgs: null, statusArgs: null, verified: false, modes: { own, ask: null, auto: null, full: null },
   },
   ...([
-    ['aider', 'Aider', 'Aider', 'aider', 'https://aider.chat'],
-    ['goose', 'Goose', 'Block', 'goose', 'https://block.github.io/goose'],
-    ['amp', 'Amp', 'Sourcegraph', 'amp', 'https://ampcode.com'],
-    ['droid', 'Droid', 'Factory', 'droid', 'https://factory.ai'],
-  ] as const).map(([id, name, vendor, executable, docsUrl]): AgentDefinition => ({
-    id, name, vendor, description: `${name} (agente CLI). Comando e permissões ainda não verificados na Cactos.`, category: 'secundario',
-    executable, baseArgs: [], os: ALL_OS, docsUrl, install: [{ label: 'Documentação oficial', command: null }],
+    ['aider', 'Aider', 'Aider', 'aider', 'https://aider.chat', 'Programação em par no terminal, com commits automáticos.', 'Homebrew', 'brew install aider'],
+    ['goose', 'Goose', 'Block', 'goose', 'https://block.github.io/goose', 'Agente aberto e extensível da Block.', 'Homebrew', 'brew install block-goose-cli'],
+    ['amp', 'Amp', 'Sourcegraph', 'amp', 'https://ampcode.com', 'Agente de código do Amp.', 'npm (oficial)', 'npm install -g @ampcode/cli'],
+    ['droid', 'Droid', 'Factory', 'droid', 'https://factory.ai', 'Agente de desenvolvimento da Factory.', 'npm (oficial)', 'npm install -g droid'],
+  ] as const).map(([id, name, vendor, executable, docsUrl, description, label, command]): AgentDefinition => ({
+    id, name, vendor, description, category: 'secundario',
+    executable, baseArgs: [], os: ALL_OS, docsUrl, install: [{ label, command }],
     loginArgs: null, statusArgs: null, verified: false, modes: { own, ask: null, auto: null, full: null },
   })),
 ];
+
+export const AGENT_CATALOG: readonly AgentDefinition[] = DEFINITIONS.filter((agent) => !REMOVED_AGENTS.includes(agent.id));
+
+/** Agentes cujo login abre dentro da IDE (mesma lista fechada de `login_spec` no backend). */
+export const INTEGRATED_LOGIN: readonly string[] = ['claude', 'codex', 'copilot', 'cursor-agent', 'kiro-cli', 'grok', 'cline', 'mistral-vibe'];
+
+/** Agentes que a tela de Chat sabe conversar (protocolo estruturado); os demais só abrem no Terminal. */
+export const CHAT_AGENTS: readonly string[] = ['codex', 'claude'];
+export const supportsChat = (id: string) => CHAT_AGENTS.includes(id);
 
 export const agentDefinition = (id: string): AgentDefinition | null => AGENT_CATALOG.find((agent) => agent.id === id) ?? null;
 
@@ -154,7 +166,7 @@ export const TERMINAL_ONLY_AGENT_IDS: readonly string[] = ['cline', 'mistral-vib
 
 export const modeSupported = (agent: AgentDefinition, mode: PermissionMode): boolean => agent.modes[mode] !== null;
 
-/** Os 8 agentes do catálogo padrão (os "secundários" só aparecem quando já estão instalados). */
+/** Agentes principais do catálogo (os "secundários" só aparecem quando já estão instalados). */
 export const MAIN_AGENTS = AGENT_CATALOG.filter((agent) => agent.category === 'principal');
 export const isMainAgent = (id: string) => MAIN_AGENTS.some((agent) => agent.id === id);
 

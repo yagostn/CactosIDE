@@ -17,7 +17,7 @@ describe('StartupGate / splash', () => {
     render(<StartupGate><p>interface</p></StartupGate>);
     const splash = screen.getByRole('status', { name: 'Carregando a Cactos IDE' });
     expect(splash).toHaveTextContent('Inicializando ambiente…');
-    expect(splash).toHaveTextContent('CACTOS IDE');
+    expect(screen.getByRole('img', { name: 'Cactos IDE' })).toHaveAttribute('src', '/brand/cactos-wordmark-green.png');
     expect(splash).not.toHaveTextContent(/%/);
     expect(screen.queryByText('interface')).not.toBeInTheDocument();
     expect(screen.queryByText(/%/)).not.toBeInTheDocument();

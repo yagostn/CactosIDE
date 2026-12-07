@@ -5,15 +5,15 @@ import { openAppLink } from '../../lib/app-links';
 import { AGENT_REGISTRY, agentMeta } from '../shared/provider-registry';
 import { ProviderIcon } from '../shared/ProviderIcon';
 import { LOCAL_ENVIRONMENT_KEY, addManualAgent, detectAgentsProgressively, setAgentEnabled, type AgentProbe, type AgentView } from '../setup-service';
-import { addCustomAgent, hostSettings, isEnabled, readAgentSettings, updateHost, useAgentSettings, writeAgentSettings } from '../../lib/agent-settings';
+import { hostSettings, isEnabled, useAgentSettings } from '../../lib/agent-settings';
 import { AgentLoginTerminal } from './AgentLoginTerminal';
-import { CustomAgentDialog } from '../../components/settings/CustomAgentDialog';
+import { INTEGRATED_LOGIN } from '../../lib/agent-catalog';
 
 type Timing = { firstMs: number | null; totalMs: number };
 
 /** CLIs cujo login pode ser consultado com o comando oficial de status (lista fechada no backend). */
 export const AUTH_CHECKABLE = new Set(['claude', 'codex', 'cursor-agent', 'kiro-cli']);
-const FEATURED = ['claude', 'codex', 'gemini', 'copilot'];
+const FEATURED = ['claude', 'codex', 'copilot'];
 const FEATURED_AGENTS = FEATURED.map((id) => AGENT_REGISTRY.find((agent) => agent.id === id)!);
 
 export type AgentReadiness = 'not-installed' | 'detection-error' | 'installed' | 'auth-required' | 'auth-unverifiable' | 'ready';
@@ -51,7 +51,6 @@ export function AgentDiscoveryStep() {
   const [busy, setBusy] = useState<string | null>(null);
   const [manual, setManual] = useState<{ id: string; path: string } | null>(null);
   const [login, setLogin] = useState<{ id: string; name: string } | null>(null);
-  const [customOpen, setCustomOpen] = useState(false);
   const controller = useRef<AbortController | null>(null);
 
   const scan = useCallback(async (refresh: boolean) => {
@@ -158,7 +157,7 @@ export function AgentDiscoveryStep() {
             <code className="fr-path" title={agent.path ?? undefined}>{agent.path ?? 'caminho informado manualmente'}</code>
             <div className="fr-card-actions">
               <button type="button" className="fr-btn fr-btn--primary" disabled={busy === meta.id} onClick={() => void toggle(meta.id, !enabled)}>{enabled ? 'Desativar' : 'Ativar'}</button>
-              {auth[meta.id] !== 'authenticated' && FEATURED.includes(meta.id) && <button type="button" className="fr-btn fr-btn--ghost" onClick={() => setLogin({ id: meta.id, name: meta.name })}>Conectar conta</button>}
+              {auth[meta.id] !== 'authenticated' && INTEGRATED_LOGIN.includes(meta.id) && <button type="button" className="fr-btn fr-btn--ghost" onClick={() => setLogin({ id: meta.id, name: meta.name })}>Conectar conta</button>}
               {AUTH_CHECKABLE.has(meta.id) && <button type="button" className="fr-btn fr-btn--ghost" disabled={checking} onClick={() => void verify(meta.id)}>{checking ? <Loader2 size={13} className="fr-spin" aria-hidden /> : <ShieldCheck size={13} aria-hidden />} {checking ? 'Verificando…' : 'Verificar login'}</button>}
               <span className="fr-muted">{enabled ? 'Ativado na IDE' : 'Desativado'}</span>
             </div>
@@ -190,13 +189,8 @@ export function AgentDiscoveryStep() {
       <h3>Principais agentes</h3>
       <ul className="fr-cards" aria-label="Principais agentes de IA">{FEATURED_AGENTS.map(renderAgent)}</ul>
       {otherDetected.length > 0 && <><h3>Outros agentes detectados</h3><ul className="fr-cards" aria-label="Outros agentes detectados">{otherDetected.map(renderAgent)}</ul></>}
-      <button type="button" className="fr-btn fr-btn--ghost" onClick={() => setCustomOpen(true)}>Adicionar agente personalizado</button>
-      <p className="fr-muted">A autenticação do Gemini e do Copilot não tem consulta de status confiável nesta versão; o login é feito pelo CLI oficial. Você pode continuar sem ativar nenhum agente.</p>
+      <p className="fr-muted">O login é sempre feito pelo CLI oficial do agente. Você pode continuar sem ativar nenhum agente.</p>
       {login && <AgentLoginTerminal id={login.id} name={login.name} onDone={() => void verify(login.id)} onClose={() => setLogin(null)} />}
-      <CustomAgentDialog open={customOpen} hostId="local" sshConnections={[]} initial={null} onCancel={() => setCustomOpen(false)} onSave={(agent) => {
-        writeAgentSettings(updateHost(readAgentSettings(), 'local', (current) => addCustomAgent(current, agent)));
-        setCustomOpen(false);
-      }} />
     </>
   );
 }

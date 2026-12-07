@@ -3,7 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import type { AgentSessionRecord, Project } from '@cactos-ide/shared-types';
 import { detectAgents, detectRemoteAgents, isTauriRuntime } from '../../lib/runtime';
 import { agentStatusKind } from '../../lib/workspace-options';
-import { fetchAgentQuota, toAgentStatus, type AgentStatus } from './status-model';
+import { fetchAgentQuota, toAgentStatus, USAGE_AGENTS, USAGE_POLL_MS, type AgentStatus } from './status-model';
 
 const EXTRA_NAMES: Record<string, string> = { antigravity: 'Antigravity' };
 
@@ -13,7 +13,9 @@ async function detectExtraAgent(id: string): Promise<AgentStatus | null> {
     const probe = await invoke<{ item: { path: string | null; version: string | null } }>('detect_agent_cli', { agentId: id, refresh: false });
     if (!probe.item.path) return null;
     const name = EXTRA_NAMES[id] ?? id;
-    return { id, provider: id, name, shortName: name, installed: true, version: probe.item.version, runningSessions: 0, quota: null, quotaNote: 'O uso do Antigravity ainda não tem fonte validada na Cactos; nada é estimado.' };
+    let quotaNote: string | null = null;
+    const quota = await fetchAgentQuota({ id } as never).catch((caught: unknown) => { quotaNote = caught instanceof Error ? caught.message : null; return null; });
+    return { id, provider: id, name, shortName: name, installed: true, version: probe.item.version, runningSessions: 0, quota, quotaNote };
   } catch {
     return null;
   }
@@ -61,18 +63,20 @@ export function useAgentStatuses(project: Project | null, sessions: AgentSession
     void refresh();
   }, [refresh]);
 
-  // O uso muda enquanto o agente trabalha: relê só os limites (barato, sem rede) a cada minuto.
+  // O uso muda enquanto o agente trabalha: relê só os limites (o cache limita as consultas de rede).
   useEffect(() => {
     if (!isTauriRuntime) return;
     const timer = window.setInterval(async () => {
       if (document.visibilityState === 'hidden') return;
-      const current = statusesRef.current.filter((status) => status.installed);
+      const current = statusesRef.current.filter((status) => status.installed && USAGE_AGENTS.includes(status.id));
       const results = await Promise.all(current.map(async (status) => {
         try { return [status.id, await fetchAgentQuota({ id: status.id } as never), null] as const; }
         catch (caught) { return [status.id, null, caught instanceof Error ? caught.message : null] as const; }
       }));
+      if (!current.length) return;
+      setCheckedAt(Date.now());
       setStatuses((previous) => previous.map((status) => { const hit = results.find(([id]) => id === status.id); return hit ? { ...status, quota: hit[1], quotaNote: hit[2] } : status; }));
-    }, 60_000);
+    }, USAGE_POLL_MS);
     return () => window.clearInterval(timer);
   }, []);
 

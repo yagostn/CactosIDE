@@ -71,6 +71,8 @@ impl AgentRunner for TauriRunner {
             request.approval_id,
             request.model,
             None,
+            None,
+            None,
             self.db.clone(),
             self.agents.clone(),
         )
@@ -88,6 +90,8 @@ impl AgentRunner for TauriRunner {
             request.sandbox,
             request.approval_id,
             request.model,
+            None,
+            None,
             None,
             self.db.clone(),
             self.agents.clone(),

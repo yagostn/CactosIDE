@@ -3,6 +3,7 @@ import { listen } from '@tauri-apps/api/event';
 import { FitAddon } from '@xterm/addon-fit';
 import { Terminal } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
+import { enableGpuRenderer } from '../../components/terminal/terminal-renderer';
 import { createAgentLoginTerminal, resizeTerminal, takeTerminalBuffer, terminateTerminal, writeTerminal } from '../../lib/runtime';
 
 /** Login oficial do CLI em PTY local, sem exigir que o usuário tenha criado um projeto. */
@@ -15,10 +16,11 @@ export function AgentLoginTerminal({ id, name, onDone, onClose }: { id: string; 
 
   useEffect(() => {
     if (!container.current) return;
-    const terminal = new Terminal({ convertEol: true, cursorBlink: true, fontFamily: 'Menlo, Consolas, monospace', fontSize: 13, theme: { background: '#0b0d0e', foreground: '#e6e9e8' } });
+    const terminal = new Terminal({ cursorBlink: true, fontFamily: 'Menlo, Consolas, monospace', fontSize: 13, theme: { background: '#0b0d0e', foreground: '#e6e9e8' } });
     const fit = new FitAddon();
     terminal.loadAddon(fit);
     terminal.open(container.current);
+    enableGpuRenderer(terminal);
     try { fit.fit(); } catch { /* o ResizeObserver tentará novamente */ }
     let disposed = false;
     let active = false;

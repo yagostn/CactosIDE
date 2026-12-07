@@ -8,7 +8,7 @@ export type AddItemId = 'agent' | 'terminal' | 'notes' | 'git' | 'browser' | 'ta
 export type AddItem = { id: AddItemId; label: string; description: string; icon: ReactNode; keywords: string };
 
 export const ADD_ITEMS: AddItem[] = [
-  { id: 'agent', label: 'Agente CLI', description: 'CLI interativa (Claude Code, Codex, Gemini…) num terminal real', icon: <Bot size={16} />, keywords: 'agente claude codex gemini cli ia' },
+  { id: 'agent', label: 'Agente CLI', description: 'CLI interativa (Claude Code, Codex…) num terminal real', icon: <Bot size={16} />, keywords: 'agente claude codex cli ia' },
   { id: 'terminal', label: 'Terminal', description: 'Shell real no diretório do projeto', icon: <SquareTerminal size={16} />, keywords: 'terminal shell pty console' },
   { id: 'notes', label: 'Bloco de notas', description: 'Documento com salvamento automático', icon: <NotebookPen size={16} />, keywords: 'nota notas editor texto documento' },
   { id: 'git', label: 'Git', description: 'Estado, alterações e commit do repositório', icon: <GitBranch size={16} />, keywords: 'git branch commit diff' },

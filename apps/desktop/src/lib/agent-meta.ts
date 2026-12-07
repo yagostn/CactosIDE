@@ -19,6 +19,8 @@ const AGENT_NAMES: Record<string, string> = {
   'trae-agent': 'Trae Agent',
   aider: 'Aider',
   droid: 'Droid',
+  cline: 'Cline CLI',
+  'mistral-vibe': 'Mistral Vibe',
 };
 const AGENT_LOGOS: Record<string, string> = {
   claude: '/logos/claude-ai-icon.svg',
@@ -38,6 +40,10 @@ const AGENT_LOGOS: Record<string, string> = {
   amp: '/logos/color-amp.svg',
   grok: '/logos/mono-grok.svg',
   'trae-agent': '/logos/color-trae.svg',
+  cline: '/logos/mono-cline.svg',
+  'mistral-vibe': '/logos/color-mistral.svg',
+  aider: '/logos/color-aider.png',
+  droid: '/logos/color-droid.svg',
 };
 
 /** Agente personalizado (qualquer host) pelo id; as configurações já passam por validação ao serem lidas. */

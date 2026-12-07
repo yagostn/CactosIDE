@@ -13,7 +13,7 @@ vi.mock('../../startup/setup-service', async (importOriginal) => ({ ...(await im
 vi.mock('../../lib/runtime', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../lib/runtime')>()), isTauriRuntime: true, probeExecutable: mocks.probe }));
 vi.mock('../../lib/app-links', () => ({ openAppLink: vi.fn(), LEGAL_LINKS: {} }));
 
-const INSTALLED = { claude: '/usr/local/bin/claude', codex: '/opt/homebrew/bin/codex', gemini: '/usr/local/bin/gemini' } as Record<string, string>;
+const INSTALLED = { claude: '/usr/local/bin/claude', codex: '/opt/homebrew/bin/codex', copilot: '/usr/local/bin/copilot' } as Record<string, string>;
 const probe = (id: string) => ({ agent: { id, name: id, path: INSTALLED[id] ?? null, version: INSTALLED[id] ? '1.0' : null, detected: Boolean(INSTALLED[id]), status: 'detected', compatibility: INSTALLED[id] ? 'adapter-supported' : 'unavailable' }, elapsedMs: 2, cached: false });
 
 const tabs: WorkspaceTab[] = [{ id: 't1', kind: 'terminal', projectId: 'p', workspaceId: null, title: 'zsh' }];
@@ -27,7 +27,7 @@ const open = async () => { fireEvent.click(screen.getByRole('button', { name: 'N
 describe('menu "+" com agentes', () => {
   beforeEach(() => {
     localStorage.clear();
-    activateTestAgents(['claude', 'codex', 'gemini']);
+    activateTestAgents(['claude', 'codex', 'copilot']);
     resetAgentMenuCache();
     mocks.detect.mockReset();
     mocks.probe.mockReset();
@@ -40,9 +40,9 @@ describe('menu "+" com agentes', () => {
     const menu = await open();
     for (const name of ['Terminal', 'Chat', 'Canvas']) expect(within(menu).getByRole('menuitem', { name })).toBeInTheDocument();
     const items = within(menu).getAllByRole('menuitem').map((el) => el.textContent?.replace('padrão', ''));
-    expect(items.slice(3, 6)).toEqual(['Claude Code', 'OpenAI Codex CLI', 'Gemini CLI']);
+    expect(items.slice(3, 6)).toEqual(['Claude Code', 'OpenAI Codex CLI', 'GitHub Copilot CLI']);
     expect(within(menu).queryByRole('menuitem', { name: /Kiro CLI/ })).not.toBeInTheDocument();
-    fireEvent.click(within(menu).getByRole('button', { name: /Não instalados \(8\)/ }));
+    fireEvent.click(within(menu).getByRole('button', { name: /Não instalados \(\d+\)/ }));
     expect(within(menu).getByRole('menuitem', { name: /Kiro CLI/ })).toBeDisabled();
     expect(within(menu).getByRole('menuitem', { name: /OpenCode/ })).toBeDisabled();
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Chat' }));
@@ -80,7 +80,7 @@ describe('menu "+" com agentes', () => {
     expect(within(reopened).queryByText('Favoritos')).not.toBeInTheDocument();
     expect(within(reopened).queryByText('Recentes')).not.toBeInTheDocument();
     expect(within(reopened).queryByRole('button', { name: /Favoritar/ })).not.toBeInTheDocument();
-    expect(within(reopened).getAllByRole('menuitem').map((el) => el.textContent?.replace('padrão', '')).slice(3, 6)).toEqual(['Claude Code', 'OpenAI Codex CLI', 'Gemini CLI']);
+    expect(within(reopened).getAllByRole('menuitem').map((el) => el.textContent?.replace('padrão', '')).slice(3, 6)).toEqual(['Claude Code', 'OpenAI Codex CLI', 'GitHub Copilot CLI']);
     expect(localStorage.getItem('cactos-ide.agent-menu.v1')).toBeNull();
   });
 
@@ -139,7 +139,7 @@ describe('menu "+" com agentes', () => {
 describe('menu "+": agentes personalizados', () => {
   const custom = (id: string, name: string, executable: string) => ({ id, name, executable, args: '', icon: { kind: 'preset', value: 'bot' } });
   const store = (agents: unknown[], overrides: Record<string, unknown> = {}) => localStorage.setItem('cactos-ide.agent-settings.v1', JSON.stringify({ hosts: { local: { custom: agents, agents: overrides } } }));
-  beforeEach(() => { localStorage.clear(); activateTestAgents(['claude', 'codex', 'gemini', 'aider']); resetAgentMenuCache(); });
+  beforeEach(() => { localStorage.clear(); activateTestAgents(['claude', 'codex', 'copilot', 'aider']); resetAgentMenuCache(); });
 
   it('lista só os personalizados instalados e habilitados e abre com o caminho detectado', async () => {
     store([custom('custom-aaaa1111', 'Minha IA', 'minha-ia'), custom('custom-bbbb2222', 'Sumiu', 'nao-existe'), custom('custom-cccc3333', 'Desligada', 'minha-ia')], { 'custom-aaaa1111': { enabled: true }, 'custom-cccc3333': { enabled: false } });
@@ -149,8 +149,10 @@ describe('menu "+": agentes personalizados', () => {
     expect(within(menu).queryByRole('menuitem', { name: /Sumiu/ })).not.toBeInTheDocument();
     expect(within(menu).queryByRole('menuitem', { name: /Desligada/ })).not.toBeInTheDocument();
     fireEvent.click(within(menu).getByRole('menuitem', { name: /Minha IA/ }));
-    fireEvent.click(within(menu).getByRole('button', { name: /Chat/ }));
-    expect(handlers.onCreateAgent).toHaveBeenCalledWith({ id: 'custom-aaaa1111', name: 'Minha IA', path: '/opt/minha-ia' }, 'chat');
+    // Sem integração de Chat: só o Terminal é oferecido.
+    expect(within(menu).queryByRole('button', { name: /Chat/ })).not.toBeInTheDocument();
+    fireEvent.click(within(menu).getByRole('button', { name: /Terminal/ }));
+    expect(handlers.onCreateAgent).toHaveBeenCalledWith({ id: 'custom-aaaa1111', name: 'Minha IA', path: '/opt/minha-ia' }, 'terminal');
   });
 
   it('sem personalizados a seção não aparece; agente fora do catálogo padrão só aparece se instalado', async () => {

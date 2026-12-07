@@ -39,6 +39,22 @@ export type ChatLineLike = {
   text: string;
   /** Linha de texto simples (agentes headless): linhas seguidas formam um único balão. */
   raw?: boolean;
+  /** Atividade do agente (sem `kind`, a linha é texto). */
+  kind?: 'thinking' | 'tool' | 'compact';
+  /** Identidade da atividade, para não repetir entre histórico e ao vivo. */
+  key?: string;
+  category?: 'command' | 'read' | 'edit' | 'search' | 'tool';
+  label?: string;
+  detail?: string;
+  status?: 'running' | 'done' | 'error';
+  seconds?: number;
+  tokens?: number;
+  /** Momento do evento (ms). */
+  at?: number;
+  fromResult?: boolean;
+  /** Estado dos arquivos antes desta pergunta (só quando comprovado). */
+  checkpointId?: string;
+  streaming?: boolean;
   /** Imagens anexadas à mensagem do usuário (miniaturas no balão). */
   media?: Array<{ path: string; name: string; mime: string; kind: 'image' | 'audio'; size: number }>;
 };
@@ -68,13 +84,20 @@ export function appendAgentText<T extends ChatLineLike>(lines: T[], id: string, 
 export function mergeHistoryLines<T extends ChatLineLike>(persisted: T[], live: T[]): T[] {
   const merged = [...persisted];
   for (const line of live) {
-    if (line.raw) {
+    if (line.kind) {
+      if (merged.some((item) => item.kind === line.kind && item.key === line.key && item.detail === line.detail)) continue;
+    } else if (line.raw) {
       const index = merged.findIndex((item) => item.raw && (item.text.startsWith(line.text) || line.text.startsWith(item.text)));
       if (index >= 0) {
         if (line.text.length > merged[index].text.length) merged[index] = { ...merged[index], text: line.text };
         continue;
       }
-    } else if (merged.some((item) => item.role === line.role && item.text === line.text)) continue;
+    } else if (merged.some((item) => !item.kind && item.role === line.role && item.text === line.text)) {
+      // O id obtido no envio é mais preciso que o deduzido pelo horário; textos repetidos não o herdam.
+      const twin = merged.findIndex((item) => item.role === line.role && item.text === line.text && Math.abs((item.at ?? 0) - (line.at ?? 0)) < 12_000);
+      if (twin >= 0 && line.checkpointId) merged[twin] = { ...merged[twin], checkpointId: line.checkpointId };
+      continue;
+    }
     merged.push(line);
   }
   return merged;

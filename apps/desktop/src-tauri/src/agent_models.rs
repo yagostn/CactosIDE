@@ -86,27 +86,9 @@ fn codex_cache_path() -> Option<PathBuf> {
 fn claude_catalog() -> Vec<AgentModel> {
     let c = "catalog";
     vec![
-        model(
-            "opus",
-            "Opus (mais recente)",
-            c,
-            Some("Alias da CLI: modelo mais capaz"),
-        ),
-        model(
-            "sonnet",
-            "Sonnet (mais recente)",
-            c,
-            Some("Alias da CLI: equilíbrio entre custo e qualidade"),
-        ),
-        model(
-            "haiku",
-            "Haiku (mais recente)",
-            c,
-            Some("Alias da CLI: mais rápido e barato"),
-        ),
-        model("claude-fable-5-1", "Fable 5.1", c, None),
-        model("claude-opus-5-5", "Opus 5.5", c, None),
         model("claude-sonnet-5-5", "Sonnet 5.5", c, None),
+        model("claude-opus-5-5", "Opus 5.5", c, None),
+        model("claude-fable-5-2", "Fable 5.2", c, None),
         model("claude-haiku-5-5", "Haiku 5.5", c, None),
         model("claude-opus-4-8", "Opus 4.8", c, None),
         model("claude-sonnet-4-6", "Sonnet 4.6", c, None),
@@ -249,7 +231,7 @@ pub(crate) fn models_for(agent_id: &str, codex_cache: Option<&str>) -> Option<Ag
         }
         "claude" => (
             claude_catalog(),
-            "O Claude Code não lista modelos pela CLI; esta é a lista do Cactos (aliases documentados + IDs conhecidos). Se um ID não existir na sua conta, a CLI recusará.".to_string(),
+            "O Claude Code não lista modelos pela CLI; esta é a lista do Cactos (IDs conhecidos). Se um ID não existir na sua conta, a CLI recusará.".to_string(),
         ),
         "gemini" => (
             gemini_catalog(),
@@ -392,7 +374,7 @@ mod tests {
             .unwrap()
             .models
             .iter()
-            .any(|m| m.id == "opus"));
+            .any(|m| m.id == "claude-opus-5-5"));
     }
 
     #[test]

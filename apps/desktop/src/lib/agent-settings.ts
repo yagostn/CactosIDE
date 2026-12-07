@@ -38,7 +38,7 @@ export type HostAgentSettings = {
 };
 export type AgentSettings = { version: 1; hosts: Record<string, HostAgentSettings> };
 
-export const DEFAULT_AUTO_ORDER = ['claude', 'codex', 'gemini', 'copilot', 'cursor-agent', 'kiro-cli', 'opencode', 'antigravity'];
+export const DEFAULT_AUTO_ORDER = ['claude', 'codex', 'copilot', 'cursor-agent', 'kiro-cli', 'opencode', 'antigravity'];
 export const defaultHostSettings = (): HostAgentSettings => ({ defaultAgent: 'auto', globalMode: 'own', autoOrder: [...DEFAULT_AUTO_ORDER], agents: {}, custom: [] });
 
 const isMode = (value: unknown): value is PermissionMode => PERMISSION_MODES.includes(value as PermissionMode);

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Cactos IDE: IDE desktop local-first para desenvolvimento de software com múltiplos agentes.",
-  "license": "UNLICENSED",
+  "license": "GPL-3.0-only",
   "packageManager": "pnpm@10.28.0",
   "scripts": {
     "dev": "pnpm --filter @cactos-ide/desktop dev",

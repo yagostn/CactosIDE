@@ -8,7 +8,7 @@ import { gitFileDiff } from '../../lib/workspace-tools';
 import { Modal } from '../shared/Modal';
 
 type Provider = 'codex' | 'claude' | 'gemini';
-const PROVIDERS: Provider[] = ['codex', 'claude', 'gemini'];
+const PROVIDERS: Provider[] = ['codex', 'claude'];
 const TIMEOUT_MS = 120_000;
 
 type Props = { open: boolean; project: Project; stagedPaths: string[]; onClose: () => void; onUse: (message: string) => void };
@@ -94,7 +94,7 @@ export function CommitMessageAiDialog({ open, project, stagedPaths, onClose, onU
   return (
     <Modal open={open} onOpenChange={(next) => { if (!next) { stop(); onClose(); } }} title="Gerar mensagem de commit com IA" width={680}>
       {!isTauriRuntime && <p className="cx-form-error" role="alert">Este recurso exige a janela desktop.</p>}
-      {noAgent && <p className="cx-form-error" role="alert">Nenhum CLI de agente (Codex, Claude Code ou Gemini) foi detectado neste computador. Instale um para usar este recurso.</p>}
+      {noAgent && <p className="cx-form-error" role="alert">Nenhum CLI de agente (Codex ou Claude Code) foi detectado neste computador. Instale um para usar este recurso.</p>}
       {loadError && <p className="cx-form-error" role="alert">{loadError}</p>}
       <label className="cx-field">
         <span className="cx-label">Agente</span>

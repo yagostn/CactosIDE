@@ -17,3 +17,14 @@ export function openAgentTabNow(agent: { id: string; name: string; path: string 
   useWorkspaceTabs.getState().open(cwd ? { ...input, cwd } : input);
   return null;
 }
+
+export const SHOW_WORKSPACE_EVENT = 'cactos-ide:show-workspace';
+
+/** Abre um terminal com o comando de instalação já digitado. Devolve a mensagem de erro, ou null. */
+export function openInstallTerminal(name: string, command: string): string | null {
+  const { activeProject: project, activeWorkspace: workspace } = useIdeStore.getState();
+  if (!project || project.path.startsWith('ssh://')) return 'Abra um projeto local para instalar pelo terminal.';
+  useWorkspaceTabs.getState().open({ kind: 'terminal', projectId: project.id, workspaceId: workspace?.id ?? null, title: `Instalar ${name}`, sessionId: null, prefill: command });
+  window.dispatchEvent(new Event(SHOW_WORKSPACE_EVENT));
+  return null;
+}

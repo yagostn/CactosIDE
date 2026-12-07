@@ -11,3 +11,9 @@ export function detectCliAttention(screen: string): boolean {
   const tail = screen.split('\n').map((line) => line.trim()).filter(Boolean).slice(-8).join('\n');
   return /(?:do you want to (?:proceed|allow|approve|run)|would you like to (?:proceed|allow|approve|run)|allow (?:this|once|always)|approve (?:this|once)|(?:permitir|autorizar|aprovar) (?:esta|este|isso|uma|o)|(?:permission|permissão) (?:required|needed|necessária|pendente))/i.test(tail);
 }
+
+/** Codex, Claude Code e Gemini mostram como interromper somente enquanto estão respondendo. */
+export function detectCliBusy(screen: string): boolean {
+  const tail = screen.split('\n').map((line) => line.trim()).filter(Boolean).slice(-12).join('\n');
+  return /(?:esc|ctrl\s*\+\s*c) to (?:interrupt|cancel|stop)/i.test(tail);
+}

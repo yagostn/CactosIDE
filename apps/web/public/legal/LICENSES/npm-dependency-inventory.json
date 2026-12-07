@@ -1,0 +1,6233 @@
+[
+  {
+    "name": "@adobe/css-tools",
+    "version": "4.5.0",
+    "license": "MIT",
+    "author": "TJ Holowaychuk",
+    "source": "git+https://github.com/adobe/css-tools.git",
+    "lock_key": "@adobe/css-tools@4.5.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@babel/code-frame",
+    "version": "7.29.17",
+    "license": "MIT",
+    "author": "The Babel Team",
+    "source": "git+https://github.com/babel/babel.git",
+    "lock_key": "@babel/code-frame@7.29.17",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@babel/code-frame",
+    "version": "7.29.7",
+    "license": "MIT",
+    "author": "The Babel Team (https://babel.dev/team)",
+    "source": "https://github.com/babel/babel.git",
+    "lock_key": "@babel/code-frame@7.29.7",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@babel/compat-data",
+    "version": "7.29.7",
+    "license": "MIT",
+    "author": "The Babel Team (https://babel.dev/team)",
+    "source": "https://github.com/babel/babel.git",
+    "lock_key": "@babel/compat-data@7.29.7",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@babel/core",
+    "version": "7.29.7",
+    "license": "MIT",
+    "author": "The Babel Team (https://babel.dev/team)",
+    "source": "https://github.com/babel/babel.git",
+    "lock_key": "@babel/core@7.29.7",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@babel/generator",
+    "version": "7.29.8",
+    "license": "MIT",
+    "author": "The Babel Team (https://babel.dev/team)",
+    "source": "https://github.com/babel/babel.git",
+    "lock_key": "@babel/generator@7.29.8",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@babel/helper-compilation-targets",
+    "version": "7.29.7",
+    "license": "MIT",
+    "author": "The Babel Team (https://babel.dev/team)",
+    "source": "https://github.com/babel/babel.git",
+    "lock_key": "@babel/helper-compilation-targets@7.29.7",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@babel/helper-globals",
+    "version": "7.29.7",
+    "license": "MIT",
+    "author": "The Babel Team (https://babel.dev/team)",
+    "source": "https://github.com/babel/babel.git",
+    "lock_key": "@babel/helper-globals@7.29.7",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@babel/helper-module-imports",
+    "version": "7.29.7",
+    "license": "MIT",
+    "author": "The Babel Team (https://babel.dev/team)",
+    "source": "https://github.com/babel/babel.git",
+    "lock_key": "@babel/helper-module-imports@7.29.7",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@babel/helper-module-transforms",
+    "version": "7.29.7",
+    "license": "MIT",
+    "author": "The Babel Team (https://babel.dev/team)",
+    "source": "https://github.com/babel/babel.git",
+    "lock_key": "@babel/helper-module-transforms@7.29.7",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@babel/helper-plugin-utils",
+    "version": "7.29.7",
+    "license": "MIT",
+    "author": "The Babel Team (https://babel.dev/team)",
+    "source": "https://github.com/babel/babel.git",
+    "lock_key": "@babel/helper-plugin-utils@7.29.7",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@babel/helper-string-parser",
+    "version": "7.29.7",
+    "license": "MIT",
+    "author": "The Babel Team (https://babel.dev/team)",
+    "source": "https://github.com/babel/babel.git",
+    "lock_key": "@babel/helper-string-parser@7.29.7",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@babel/helper-validator-identifier",
+    "version": "7.29.17",
+    "license": "MIT",
+    "author": "The Babel Team",
+    "source": "git+https://github.com/babel/babel.git",
+    "lock_key": "@babel/helper-validator-identifier@7.29.17",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@babel/helper-validator-identifier",
+    "version": "7.29.7",
+    "license": "MIT",
+    "author": "The Babel Team (https://babel.dev/team)",
+    "source": "https://github.com/babel/babel.git",
+    "lock_key": "@babel/helper-validator-identifier@7.29.7",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@babel/helper-validator-option",
+    "version": "7.29.7",
+    "license": "MIT",
+    "author": "The Babel Team (https://babel.dev/team)",
+    "source": "https://github.com/babel/babel.git",
+    "lock_key": "@babel/helper-validator-option@7.29.7",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@babel/helpers",
+    "version": "7.29.10",
+    "license": "MIT",
+    "author": "The Babel Team (https://babel.dev/team)",
+    "source": "https://github.com/babel/babel.git",
+    "lock_key": "@babel/helpers@7.29.10",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@babel/parser",
+    "version": "7.29.9",
+    "license": "MIT",
+    "author": "The Babel Team (https://babel.dev/team)",
+    "source": "https://github.com/babel/babel.git",
+    "lock_key": "@babel/parser@7.29.9",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@babel/plugin-transform-react-jsx-self",
+    "version": "7.29.7",
+    "license": "MIT",
+    "author": "The Babel Team (https://babel.dev/team)",
+    "source": "https://github.com/babel/babel.git",
+    "lock_key": "@babel/plugin-transform-react-jsx-self@7.29.7",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@babel/plugin-transform-react-jsx-source",
+    "version": "7.29.7",
+    "license": "MIT",
+    "author": "The Babel Team (https://babel.dev/team)",
+    "source": "https://github.com/babel/babel.git",
+    "lock_key": "@babel/plugin-transform-react-jsx-source@7.29.7",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@babel/runtime",
+    "version": "7.29.10",
+    "license": "MIT",
+    "author": "The Babel Team (https://babel.dev/team)",
+    "source": "https://github.com/babel/babel.git",
+    "lock_key": "@babel/runtime@7.29.10",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@babel/runtime",
+    "version": "7.29.17",
+    "license": "MIT",
+    "author": "The Babel Team",
+    "source": "git+https://github.com/babel/babel.git",
+    "lock_key": "@babel/runtime@7.29.17",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@babel/template",
+    "version": "7.29.7",
+    "license": "MIT",
+    "author": "The Babel Team (https://babel.dev/team)",
+    "source": "https://github.com/babel/babel.git",
+    "lock_key": "@babel/template@7.29.7",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@babel/traverse",
+    "version": "7.29.10",
+    "license": "MIT",
+    "author": "The Babel Team (https://babel.dev/team)",
+    "source": "https://github.com/babel/babel.git",
+    "lock_key": "@babel/traverse@7.29.10",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@babel/types",
+    "version": "7.29.8",
+    "license": "MIT",
+    "author": "The Babel Team (https://babel.dev/team)",
+    "source": "https://github.com/babel/babel.git",
+    "lock_key": "@babel/types@7.29.8",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@cacheable/memory",
+    "version": "2.2.0",
+    "license": "MIT",
+    "author": "Jared Wray <me@jaredwray.com>",
+    "source": "git+https://github.com/jaredwray/cacheable.git",
+    "lock_key": "@cacheable/memory@2.2.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@cacheable/utils",
+    "version": "2.5.0",
+    "license": "MIT",
+    "author": "Jared Wray <me@jaredwray.com>",
+    "source": "git+https://github.com/jaredwray/cacheable.git",
+    "lock_key": "@cacheable/utils@2.5.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@electric-sql/pglite-age",
+    "version": "0.0.14",
+    "license": "Apache-2.0",
+    "author": "Electric DB Limited",
+    "source": "git+https://github.com/electric-sql/pglite.git",
+    "lock_key": "@electric-sql/pglite-age@0.0.14",
+    "direct_references": [],
+    "license_texts": [
+      "Apache-2.0.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@electric-sql/pglite-pg_hashids",
+    "version": "0.0.14",
+    "license": "Apache-2.0",
+    "author": "Electric DB Limited",
+    "source": "git+https://github.com/electric-sql/pglite.git",
+    "lock_key": "@electric-sql/pglite-pg_hashids@0.0.14",
+    "direct_references": [],
+    "license_texts": [
+      "Apache-2.0.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@electric-sql/pglite-pg_ivm",
+    "version": "0.0.14",
+    "license": "Apache-2.0",
+    "author": "Electric DB Limited",
+    "source": "git+https://github.com/electric-sql/pglite.git",
+    "lock_key": "@electric-sql/pglite-pg_ivm@0.0.14",
+    "direct_references": [],
+    "license_texts": [
+      "Apache-2.0.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@electric-sql/pglite-pg_textsearch",
+    "version": "0.0.15",
+    "license": "Apache-2.0",
+    "author": "Electric DB Limited",
+    "source": "git+https://github.com/electric-sql/pglite.git",
+    "lock_key": "@electric-sql/pglite-pg_textsearch@0.0.15",
+    "direct_references": [],
+    "license_texts": [
+      "Apache-2.0.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@electric-sql/pglite-pg_uuidv7",
+    "version": "0.0.14",
+    "license": "Apache-2.0",
+    "author": "Electric DB Limited",
+    "source": "git+https://github.com/electric-sql/pglite.git",
+    "lock_key": "@electric-sql/pglite-pg_uuidv7@0.0.14",
+    "direct_references": [],
+    "license_texts": [
+      "Apache-2.0.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@electric-sql/pglite-pgtap",
+    "version": "0.0.14",
+    "license": "Apache-2.0",
+    "author": "Electric DB Limited",
+    "source": "git+https://github.com/electric-sql/pglite.git",
+    "lock_key": "@electric-sql/pglite-pgtap@0.0.14",
+    "direct_references": [],
+    "license_texts": [
+      "Apache-2.0.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@electric-sql/pglite-pgvector",
+    "version": "0.0.14",
+    "license": "Apache-2.0",
+    "author": "Electric DB Limited",
+    "source": "git+https://github.com/electric-sql/pglite.git",
+    "lock_key": "@electric-sql/pglite-pgvector@0.0.14",
+    "direct_references": [],
+    "license_texts": [
+      "Apache-2.0.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@electric-sql/pglite-socket",
+    "version": "0.3.1",
+    "license": "Apache-2.0",
+    "author": "Electric DB Limited",
+    "source": "git+https://github.com/electric-sql/pglite.git",
+    "lock_key": "@electric-sql/pglite-socket@0.3.1",
+    "direct_references": [
+      {
+        "manifest": "services/api/package.json",
+        "kind": "devDependencies"
+      }
+    ],
+    "license_texts": [
+      "Apache-2.0.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@electric-sql/pglite",
+    "version": "0.5.13",
+    "license": "Apache-2.0",
+    "author": "Electric DB Limited",
+    "source": "git+https://github.com/electric-sql/pglite.git",
+    "lock_key": "@electric-sql/pglite@0.5.13",
+    "direct_references": [
+      {
+        "manifest": "services/api/package.json",
+        "kind": "devDependencies"
+      }
+    ],
+    "license_texts": [
+      "Apache-2.0.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@esbuild/aix-ppc64",
+    "version": "0.28.2",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/evanw/esbuild.git",
+    "lock_key": "@esbuild/aix-ppc64@0.28.2",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@esbuild/android-arm64",
+    "version": "0.28.2",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/evanw/esbuild.git",
+    "lock_key": "@esbuild/android-arm64@0.28.2",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@esbuild/android-arm",
+    "version": "0.28.2",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/evanw/esbuild.git",
+    "lock_key": "@esbuild/android-arm@0.28.2",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@esbuild/android-x64",
+    "version": "0.28.2",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/evanw/esbuild.git",
+    "lock_key": "@esbuild/android-x64@0.28.2",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@esbuild/darwin-arm64",
+    "version": "0.28.2",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/evanw/esbuild.git",
+    "lock_key": "@esbuild/darwin-arm64@0.28.2",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@esbuild/darwin-x64",
+    "version": "0.28.2",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/evanw/esbuild.git",
+    "lock_key": "@esbuild/darwin-x64@0.28.2",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@esbuild/freebsd-arm64",
+    "version": "0.28.2",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/evanw/esbuild.git",
+    "lock_key": "@esbuild/freebsd-arm64@0.28.2",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@esbuild/freebsd-x64",
+    "version": "0.28.2",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/evanw/esbuild.git",
+    "lock_key": "@esbuild/freebsd-x64@0.28.2",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@esbuild/linux-arm64",
+    "version": "0.28.2",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/evanw/esbuild.git",
+    "lock_key": "@esbuild/linux-arm64@0.28.2",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@esbuild/linux-arm",
+    "version": "0.28.2",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/evanw/esbuild.git",
+    "lock_key": "@esbuild/linux-arm@0.28.2",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@esbuild/linux-ia32",
+    "version": "0.28.2",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/evanw/esbuild.git",
+    "lock_key": "@esbuild/linux-ia32@0.28.2",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@esbuild/linux-loong64",
+    "version": "0.28.2",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/evanw/esbuild.git",
+    "lock_key": "@esbuild/linux-loong64@0.28.2",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@esbuild/linux-mips64el",
+    "version": "0.28.2",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/evanw/esbuild.git",
+    "lock_key": "@esbuild/linux-mips64el@0.28.2",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@esbuild/linux-ppc64",
+    "version": "0.28.2",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/evanw/esbuild.git",
+    "lock_key": "@esbuild/linux-ppc64@0.28.2",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@esbuild/linux-riscv64",
+    "version": "0.28.2",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/evanw/esbuild.git",
+    "lock_key": "@esbuild/linux-riscv64@0.28.2",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@esbuild/linux-s390x",
+    "version": "0.28.2",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/evanw/esbuild.git",
+    "lock_key": "@esbuild/linux-s390x@0.28.2",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@esbuild/linux-x64",
+    "version": "0.28.2",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/evanw/esbuild.git",
+    "lock_key": "@esbuild/linux-x64@0.28.2",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@esbuild/netbsd-arm64",
+    "version": "0.28.2",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/evanw/esbuild.git",
+    "lock_key": "@esbuild/netbsd-arm64@0.28.2",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@esbuild/netbsd-x64",
+    "version": "0.28.2",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/evanw/esbuild.git",
+    "lock_key": "@esbuild/netbsd-x64@0.28.2",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@esbuild/openbsd-arm64",
+    "version": "0.28.2",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/evanw/esbuild.git",
+    "lock_key": "@esbuild/openbsd-arm64@0.28.2",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@esbuild/openbsd-x64",
+    "version": "0.28.2",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/evanw/esbuild.git",
+    "lock_key": "@esbuild/openbsd-x64@0.28.2",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@esbuild/openharmony-arm64",
+    "version": "0.28.2",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/evanw/esbuild.git",
+    "lock_key": "@esbuild/openharmony-arm64@0.28.2",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@esbuild/sunos-x64",
+    "version": "0.28.2",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/evanw/esbuild.git",
+    "lock_key": "@esbuild/sunos-x64@0.28.2",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@esbuild/win32-arm64",
+    "version": "0.28.2",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/evanw/esbuild.git",
+    "lock_key": "@esbuild/win32-arm64@0.28.2",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@esbuild/win32-ia32",
+    "version": "0.28.2",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/evanw/esbuild.git",
+    "lock_key": "@esbuild/win32-ia32@0.28.2",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@esbuild/win32-x64",
+    "version": "0.28.2",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/evanw/esbuild.git",
+    "lock_key": "@esbuild/win32-x64@0.28.2",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@eslint-community/eslint-utils",
+    "version": "4.10.1",
+    "license": "MIT",
+    "author": "Toru Nagashima",
+    "source": "git+https://github.com/eslint-community/eslint-utils.git",
+    "lock_key": "@eslint-community/eslint-utils@4.10.1",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@eslint-community/regexpp",
+    "version": "4.12.2",
+    "license": "MIT",
+    "author": "Toru Nagashima",
+    "source": "git+https://github.com/eslint-community/regexpp.git",
+    "lock_key": "@eslint-community/regexpp@4.12.2",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@eslint-community/regexpp",
+    "version": "4.12.4",
+    "license": "MIT",
+    "author": "Toru Nagashima",
+    "source": "git+https://github.com/eslint-community/regexpp.git",
+    "lock_key": "@eslint-community/regexpp@4.12.4",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@eslint/config-array",
+    "version": "0.23.5",
+    "license": "Apache-2.0",
+    "author": "Nicholas C. Zakas",
+    "source": "git+https://github.com/eslint/rewrite.git",
+    "lock_key": "@eslint/config-array@0.23.5",
+    "direct_references": [],
+    "license_texts": [
+      "Apache-2.0.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@eslint/config-helpers",
+    "version": "0.7.0",
+    "license": "Apache-2.0",
+    "author": "",
+    "source": "git+https://github.com/eslint/rewrite.git",
+    "lock_key": "@eslint/config-helpers@0.7.0",
+    "direct_references": [],
+    "license_texts": [
+      "Apache-2.0.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@eslint/core",
+    "version": "1.2.1",
+    "license": "Apache-2.0",
+    "author": "Nicholas C. Zakas",
+    "source": "git+https://github.com/eslint/rewrite.git",
+    "lock_key": "@eslint/core@1.2.1",
+    "direct_references": [],
+    "license_texts": [
+      "Apache-2.0.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@eslint/js",
+    "version": "9.39.5",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/eslint/eslint.git",
+    "lock_key": "@eslint/js@9.39.5",
+    "direct_references": [
+      {
+        "manifest": "apps/desktop/package.json",
+        "kind": "devDependencies"
+      }
+    ],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@eslint/object-schema",
+    "version": "3.0.5",
+    "license": "Apache-2.0",
+    "author": "Nicholas C. Zakas",
+    "source": "git+https://github.com/eslint/rewrite.git",
+    "lock_key": "@eslint/object-schema@3.0.5",
+    "direct_references": [],
+    "license_texts": [
+      "Apache-2.0.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@eslint/plugin-kit",
+    "version": "0.7.3",
+    "license": "Apache-2.0",
+    "author": "Nicholas C. Zakas",
+    "source": "git+https://github.com/eslint/rewrite.git",
+    "lock_key": "@eslint/plugin-kit@0.7.3",
+    "direct_references": [],
+    "license_texts": [
+      "Apache-2.0.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@exodus/bytes",
+    "version": "1.16.0",
+    "license": "MIT",
+    "author": "Exodus Movement, Inc.",
+    "source": "git+https://github.com/ExodusOSS/bytes.git",
+    "lock_key": "@exodus/bytes@1.16.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@floating-ui/core",
+    "version": "1.8.0",
+    "license": "MIT",
+    "author": "atomiks",
+    "source": "git+https://github.com/floating-ui/floating-ui.git",
+    "lock_key": "@floating-ui/core@1.8.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@floating-ui/dom",
+    "version": "1.8.0",
+    "license": "MIT",
+    "author": "atomiks",
+    "source": "git+https://github.com/floating-ui/floating-ui.git",
+    "lock_key": "@floating-ui/dom@1.8.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@floating-ui/react-dom",
+    "version": "2.1.9",
+    "license": "MIT",
+    "author": "atomiks",
+    "source": "git+https://github.com/floating-ui/floating-ui.git",
+    "lock_key": "@floating-ui/react-dom@2.1.9",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@floating-ui/utils",
+    "version": "0.2.12",
+    "license": "MIT",
+    "author": "atomiks",
+    "source": "git+https://github.com/floating-ui/floating-ui.git",
+    "lock_key": "@floating-ui/utils@0.2.12",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@humanfs/core",
+    "version": "0.19.2",
+    "license": "Apache-2.0",
+    "author": "Nicholas C. Zakas",
+    "source": "git+https://github.com/humanwhocodes/humanfs.git",
+    "lock_key": "@humanfs/core@0.19.2",
+    "direct_references": [],
+    "license_texts": [
+      "Apache-2.0.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@humanfs/node",
+    "version": "0.16.8",
+    "license": "Apache-2.0",
+    "author": "Nicholas C. Zakas",
+    "source": "git+https://github.com/humanwhocodes/humanfs.git",
+    "lock_key": "@humanfs/node@0.16.8",
+    "direct_references": [],
+    "license_texts": [
+      "Apache-2.0.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@humanfs/types",
+    "version": "0.15.0",
+    "license": "Apache-2.0",
+    "author": "Nicholas C. Zakas",
+    "source": "git+https://github.com/humanwhocodes/humanfs.git",
+    "lock_key": "@humanfs/types@0.15.0",
+    "direct_references": [],
+    "license_texts": [
+      "Apache-2.0.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@humanwhocodes/module-importer",
+    "version": "1.0.1",
+    "license": "Apache-2.0",
+    "author": "Nicholas C. Zaks",
+    "source": "git+https://github.com/humanwhocodes/module-importer.git",
+    "lock_key": "@humanwhocodes/module-importer@1.0.1",
+    "direct_references": [],
+    "license_texts": [
+      "Apache-2.0.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@humanwhocodes/retry",
+    "version": "0.4.3",
+    "license": "Apache-2.0",
+    "author": "Nicholas C. Zaks",
+    "source": "git+https://github.com/humanwhocodes/retry.git",
+    "lock_key": "@humanwhocodes/retry@0.4.3",
+    "direct_references": [],
+    "license_texts": [
+      "Apache-2.0.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@isaacs/nonrecursive-glob-match",
+    "version": "1.1.0",
+    "license": "BlueOak-1.0.0",
+    "author": "",
+    "source": "https://www.npmjs.com/package/@isaacs/nonrecursive-glob-match/v/1.1.0",
+    "lock_key": "@isaacs/nonrecursive-glob-match@1.1.0",
+    "direct_references": [],
+    "license_texts": [
+      "BlueOak-1.0.0.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@jridgewell/gen-mapping",
+    "version": "0.3.13",
+    "license": "MIT",
+    "author": "Justin Ridgewell",
+    "source": "git+https://github.com/jridgewell/sourcemaps.git",
+    "lock_key": "@jridgewell/gen-mapping@0.3.13",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@jridgewell/remapping",
+    "version": "2.3.5",
+    "license": "MIT",
+    "author": "Justin Ridgewell",
+    "source": "git+https://github.com/jridgewell/sourcemaps.git",
+    "lock_key": "@jridgewell/remapping@2.3.5",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@jridgewell/resolve-uri",
+    "version": "3.1.2",
+    "license": "MIT",
+    "author": "Justin Ridgewell",
+    "source": "git+https://github.com/jridgewell/resolve-uri.git",
+    "lock_key": "@jridgewell/resolve-uri@3.1.2",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@jridgewell/sourcemap-codec",
+    "version": "1.6.0",
+    "license": "MIT",
+    "author": "Justin Ridgewell",
+    "source": "git+https://github.com/jridgewell/sourcemaps.git",
+    "lock_key": "@jridgewell/sourcemap-codec@1.6.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@jridgewell/trace-mapping",
+    "version": "0.3.31",
+    "license": "MIT",
+    "author": "Justin Ridgewell",
+    "source": "git+https://github.com/jridgewell/sourcemaps.git",
+    "lock_key": "@jridgewell/trace-mapping@0.3.31",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@keyv/bigmap",
+    "version": "1.3.1",
+    "license": "MIT",
+    "author": "Jared Wray",
+    "source": "git+https://github.com/jaredwray/keyv.git",
+    "lock_key": "@keyv/bigmap@1.3.1",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@keyv/serialize",
+    "version": "1.1.1",
+    "license": "MIT",
+    "author": "Jared Wray",
+    "source": "git+https://github.com/jaredwray/keyv.git",
+    "lock_key": "@keyv/serialize@1.1.1",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@monaco-editor/loader",
+    "version": "1.7.0",
+    "license": "MIT",
+    "author": "Suren Atoyan",
+    "source": "git+https://github.com/suren-atoyan/monaco-loader.git",
+    "lock_key": "@monaco-editor/loader@1.7.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@monaco-editor/react",
+    "version": "4.7.0",
+    "license": "MIT",
+    "author": "Suren Atoyan",
+    "source": "git+https://github.com/suren-atoyan/monaco-react.git",
+    "lock_key": "@monaco-editor/react@4.7.0",
+    "direct_references": [
+      {
+        "manifest": "apps/desktop/package.json",
+        "kind": "dependencies"
+      }
+    ],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@napi-rs/lzma-linux-x64-gnu",
+    "version": "1.5.1",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/Brooooooklyn/lzma.git",
+    "lock_key": "@napi-rs/lzma-linux-x64-gnu@1.5.1",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@paper-design/shaders-react",
+    "version": "0.0.82",
+    "license": "Apache-2.0",
+    "author": "",
+    "source": "https://www.npmjs.com/package/@paper-design/shaders-react/v/0.0.82",
+    "lock_key": "@paper-design/shaders-react@0.0.82",
+    "direct_references": [
+      {
+        "manifest": "apps/web/package.json",
+        "kind": "dependencies"
+      }
+    ],
+    "license_texts": [
+      "Apache-2.0.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@paper-design/shaders",
+    "version": "0.0.82",
+    "license": "Apache-2.0",
+    "author": "",
+    "source": "https://www.npmjs.com/package/@paper-design/shaders/v/0.0.82",
+    "lock_key": "@paper-design/shaders@0.0.82",
+    "direct_references": [],
+    "license_texts": [
+      "Apache-2.0.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@radix-ui/primitive",
+    "version": "1.2.0",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/radix-ui/primitives.git",
+    "lock_key": "@radix-ui/primitive@1.2.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@radix-ui/react-accordion",
+    "version": "1.3.1",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/radix-ui/primitives.git",
+    "lock_key": "@radix-ui/react-accordion@1.3.1",
+    "direct_references": [
+      {
+        "manifest": "apps/web/package.json",
+        "kind": "dependencies"
+      }
+    ],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@radix-ui/react-arrow",
+    "version": "1.1.17",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/radix-ui/primitives.git",
+    "lock_key": "@radix-ui/react-arrow@1.1.17",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@radix-ui/react-collapsible",
+    "version": "1.2.1",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/radix-ui/primitives.git",
+    "lock_key": "@radix-ui/react-collapsible@1.2.1",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@radix-ui/react-collection",
+    "version": "1.2.0",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/radix-ui/primitives.git",
+    "lock_key": "@radix-ui/react-collection@1.2.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@radix-ui/react-compose-refs",
+    "version": "1.1.5",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/radix-ui/primitives.git",
+    "lock_key": "@radix-ui/react-compose-refs@1.1.5",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@radix-ui/react-context",
+    "version": "1.3.0",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/radix-ui/primitives.git",
+    "lock_key": "@radix-ui/react-context@1.3.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@radix-ui/react-dialog",
+    "version": "1.3.1",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/radix-ui/primitives.git",
+    "lock_key": "@radix-ui/react-dialog@1.3.1",
+    "direct_references": [
+      {
+        "manifest": "apps/desktop/package.json",
+        "kind": "dependencies"
+      }
+    ],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@radix-ui/react-direction",
+    "version": "1.2.0",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/radix-ui/primitives.git",
+    "lock_key": "@radix-ui/react-direction@1.2.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@radix-ui/react-dismissable-layer",
+    "version": "1.2.1",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/radix-ui/primitives.git",
+    "lock_key": "@radix-ui/react-dismissable-layer@1.2.1",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@radix-ui/react-focus-guards",
+    "version": "1.2.0",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/radix-ui/primitives.git",
+    "lock_key": "@radix-ui/react-focus-guards@1.2.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@radix-ui/react-focus-scope",
+    "version": "1.3.1",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/radix-ui/primitives.git",
+    "lock_key": "@radix-ui/react-focus-scope@1.3.1",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@radix-ui/react-id",
+    "version": "1.1.4",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/radix-ui/primitives.git",
+    "lock_key": "@radix-ui/react-id@1.1.4",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@radix-ui/react-popper",
+    "version": "1.4.0",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/radix-ui/primitives.git",
+    "lock_key": "@radix-ui/react-popper@1.4.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@radix-ui/react-portal",
+    "version": "1.2.0",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/radix-ui/primitives.git",
+    "lock_key": "@radix-ui/react-portal@1.2.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@radix-ui/react-presence",
+    "version": "1.1.11",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/radix-ui/primitives.git",
+    "lock_key": "@radix-ui/react-presence@1.1.11",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@radix-ui/react-primitive",
+    "version": "2.2.0",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/radix-ui/primitives.git",
+    "lock_key": "@radix-ui/react-primitive@2.2.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@radix-ui/react-slot",
+    "version": "1.5.0",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/radix-ui/primitives.git",
+    "lock_key": "@radix-ui/react-slot@1.5.0",
+    "direct_references": [
+      {
+        "manifest": "apps/web/package.json",
+        "kind": "dependencies"
+      }
+    ],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@radix-ui/react-tooltip",
+    "version": "1.4.1",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/radix-ui/primitives.git",
+    "lock_key": "@radix-ui/react-tooltip@1.4.1",
+    "direct_references": [
+      {
+        "manifest": "apps/desktop/package.json",
+        "kind": "dependencies"
+      }
+    ],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@radix-ui/react-use-callback-ref",
+    "version": "1.1.5",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/radix-ui/primitives.git",
+    "lock_key": "@radix-ui/react-use-callback-ref@1.1.5",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@radix-ui/react-use-controllable-state",
+    "version": "1.3.0",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/radix-ui/primitives.git",
+    "lock_key": "@radix-ui/react-use-controllable-state@1.3.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@radix-ui/react-use-effect-event",
+    "version": "0.0.5",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/radix-ui/primitives.git",
+    "lock_key": "@radix-ui/react-use-effect-event@0.0.5",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@radix-ui/react-use-layout-effect",
+    "version": "1.1.4",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/radix-ui/primitives.git",
+    "lock_key": "@radix-ui/react-use-layout-effect@1.1.4",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@radix-ui/react-use-rect",
+    "version": "1.1.4",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/radix-ui/primitives.git",
+    "lock_key": "@radix-ui/react-use-rect@1.1.4",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@radix-ui/react-use-size",
+    "version": "1.1.5",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/radix-ui/primitives.git",
+    "lock_key": "@radix-ui/react-use-size@1.1.5",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@radix-ui/react-visually-hidden",
+    "version": "1.2.13",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/radix-ui/primitives.git",
+    "lock_key": "@radix-ui/react-visually-hidden@1.2.13",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@radix-ui/rect",
+    "version": "1.1.3",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/radix-ui/primitives.git",
+    "lock_key": "@radix-ui/rect@1.1.3",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@rolldown/pluginutils",
+    "version": "1.0.0-rc.3",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/rolldown/rolldown.git",
+    "lock_key": "@rolldown/pluginutils@1.0.0-rc.3",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@rollup/rollup-android-arm-eabi",
+    "version": "4.65.0",
+    "license": "MIT",
+    "author": "Lukas Taegert-Atkinson",
+    "source": "git+https://github.com/rollup/rollup.git",
+    "lock_key": "@rollup/rollup-android-arm-eabi@4.65.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@rollup/rollup-android-arm64",
+    "version": "4.65.0",
+    "license": "MIT",
+    "author": "Lukas Taegert-Atkinson",
+    "source": "git+https://github.com/rollup/rollup.git",
+    "lock_key": "@rollup/rollup-android-arm64@4.65.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@rollup/rollup-darwin-arm64",
+    "version": "4.65.0",
+    "license": "MIT",
+    "author": "Lukas Taegert-Atkinson",
+    "source": "git+https://github.com/rollup/rollup.git",
+    "lock_key": "@rollup/rollup-darwin-arm64@4.65.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@rollup/rollup-darwin-x64",
+    "version": "4.65.0",
+    "license": "MIT",
+    "author": "Lukas Taegert-Atkinson",
+    "source": "git+https://github.com/rollup/rollup.git",
+    "lock_key": "@rollup/rollup-darwin-x64@4.65.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@rollup/rollup-freebsd-arm64",
+    "version": "4.65.0",
+    "license": "MIT",
+    "author": "Lukas Taegert-Atkinson",
+    "source": "git+https://github.com/rollup/rollup.git",
+    "lock_key": "@rollup/rollup-freebsd-arm64@4.65.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@rollup/rollup-freebsd-x64",
+    "version": "4.65.0",
+    "license": "MIT",
+    "author": "Lukas Taegert-Atkinson",
+    "source": "git+https://github.com/rollup/rollup.git",
+    "lock_key": "@rollup/rollup-freebsd-x64@4.65.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@rollup/rollup-linux-arm-gnueabihf",
+    "version": "4.65.0",
+    "license": "MIT",
+    "author": "Lukas Taegert-Atkinson",
+    "source": "git+https://github.com/rollup/rollup.git",
+    "lock_key": "@rollup/rollup-linux-arm-gnueabihf@4.65.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@rollup/rollup-linux-arm-musleabihf",
+    "version": "4.65.0",
+    "license": "MIT",
+    "author": "Lukas Taegert-Atkinson",
+    "source": "git+https://github.com/rollup/rollup.git",
+    "lock_key": "@rollup/rollup-linux-arm-musleabihf@4.65.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@rollup/rollup-linux-arm64-gnu",
+    "version": "4.65.0",
+    "license": "MIT",
+    "author": "Lukas Taegert-Atkinson",
+    "source": "git+https://github.com/rollup/rollup.git",
+    "lock_key": "@rollup/rollup-linux-arm64-gnu@4.65.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@rollup/rollup-linux-arm64-musl",
+    "version": "4.65.0",
+    "license": "MIT",
+    "author": "Lukas Taegert-Atkinson",
+    "source": "git+https://github.com/rollup/rollup.git",
+    "lock_key": "@rollup/rollup-linux-arm64-musl@4.65.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@rollup/rollup-linux-loong64-gnu",
+    "version": "4.65.0",
+    "license": "MIT",
+    "author": "Lukas Taegert-Atkinson",
+    "source": "git+https://github.com/rollup/rollup.git",
+    "lock_key": "@rollup/rollup-linux-loong64-gnu@4.65.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@rollup/rollup-linux-loong64-musl",
+    "version": "4.65.0",
+    "license": "MIT",
+    "author": "Lukas Taegert-Atkinson",
+    "source": "git+https://github.com/rollup/rollup.git",
+    "lock_key": "@rollup/rollup-linux-loong64-musl@4.65.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@rollup/rollup-linux-ppc64-gnu",
+    "version": "4.65.0",
+    "license": "MIT",
+    "author": "Lukas Taegert-Atkinson",
+    "source": "git+https://github.com/rollup/rollup.git",
+    "lock_key": "@rollup/rollup-linux-ppc64-gnu@4.65.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@rollup/rollup-linux-ppc64-musl",
+    "version": "4.65.0",
+    "license": "MIT",
+    "author": "Lukas Taegert-Atkinson",
+    "source": "git+https://github.com/rollup/rollup.git",
+    "lock_key": "@rollup/rollup-linux-ppc64-musl@4.65.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@rollup/rollup-linux-riscv64-gnu",
+    "version": "4.65.0",
+    "license": "MIT",
+    "author": "Lukas Taegert-Atkinson",
+    "source": "git+https://github.com/rollup/rollup.git",
+    "lock_key": "@rollup/rollup-linux-riscv64-gnu@4.65.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@rollup/rollup-linux-riscv64-musl",
+    "version": "4.65.0",
+    "license": "MIT",
+    "author": "Lukas Taegert-Atkinson",
+    "source": "git+https://github.com/rollup/rollup.git",
+    "lock_key": "@rollup/rollup-linux-riscv64-musl@4.65.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@rollup/rollup-linux-s390x-gnu",
+    "version": "4.65.0",
+    "license": "MIT",
+    "author": "Lukas Taegert-Atkinson",
+    "source": "git+https://github.com/rollup/rollup.git",
+    "lock_key": "@rollup/rollup-linux-s390x-gnu@4.65.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@rollup/rollup-linux-x64-gnu",
+    "version": "4.65.0",
+    "license": "MIT",
+    "author": "Lukas Taegert-Atkinson",
+    "source": "git+https://github.com/rollup/rollup.git",
+    "lock_key": "@rollup/rollup-linux-x64-gnu@4.65.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@rollup/rollup-linux-x64-musl",
+    "version": "4.65.0",
+    "license": "MIT",
+    "author": "Lukas Taegert-Atkinson",
+    "source": "git+https://github.com/rollup/rollup.git",
+    "lock_key": "@rollup/rollup-linux-x64-musl@4.65.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@rollup/rollup-openbsd-x64",
+    "version": "4.65.0",
+    "license": "MIT",
+    "author": "Lukas Taegert-Atkinson",
+    "source": "git+https://github.com/rollup/rollup.git",
+    "lock_key": "@rollup/rollup-openbsd-x64@4.65.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@rollup/rollup-openharmony-arm64",
+    "version": "4.65.0",
+    "license": "MIT",
+    "author": "Lukas Taegert-Atkinson",
+    "source": "git+https://github.com/rollup/rollup.git",
+    "lock_key": "@rollup/rollup-openharmony-arm64@4.65.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@rollup/rollup-win32-arm64-msvc",
+    "version": "4.65.0",
+    "license": "MIT",
+    "author": "Lukas Taegert-Atkinson",
+    "source": "git+https://github.com/rollup/rollup.git",
+    "lock_key": "@rollup/rollup-win32-arm64-msvc@4.65.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@rollup/rollup-win32-ia32-msvc",
+    "version": "4.65.0",
+    "license": "MIT",
+    "author": "Lukas Taegert-Atkinson",
+    "source": "git+https://github.com/rollup/rollup.git",
+    "lock_key": "@rollup/rollup-win32-ia32-msvc@4.65.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@rollup/rollup-win32-x64-gnu",
+    "version": "4.65.0",
+    "license": "MIT",
+    "author": "Lukas Taegert-Atkinson",
+    "source": "git+https://github.com/rollup/rollup.git",
+    "lock_key": "@rollup/rollup-win32-x64-gnu@4.65.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@rollup/rollup-win32-x64-msvc",
+    "version": "4.65.0",
+    "license": "MIT",
+    "author": "Lukas Taegert-Atkinson",
+    "source": "git+https://github.com/rollup/rollup.git",
+    "lock_key": "@rollup/rollup-win32-x64-msvc@4.65.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@standard-schema/spec",
+    "version": "1.1.0",
+    "license": "MIT",
+    "author": "Colin McDonnell",
+    "source": "git+https://github.com/standard-schema/standard-schema.git",
+    "lock_key": "@standard-schema/spec@1.1.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@tailwindcss/node",
+    "version": "4.3.3",
+    "license": "MIT",
+    "author": "",
+    "source": "https://github.com/tailwindlabs/tailwindcss.git",
+    "lock_key": "@tailwindcss/node@4.3.3",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@tailwindcss/oxide-android-arm64",
+    "version": "4.3.3",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/tailwindlabs/tailwindcss.git",
+    "lock_key": "@tailwindcss/oxide-android-arm64@4.3.3",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@tailwindcss/oxide-darwin-arm64",
+    "version": "4.3.3",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/tailwindlabs/tailwindcss.git",
+    "lock_key": "@tailwindcss/oxide-darwin-arm64@4.3.3",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@tailwindcss/oxide-darwin-x64",
+    "version": "4.3.3",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/tailwindlabs/tailwindcss.git",
+    "lock_key": "@tailwindcss/oxide-darwin-x64@4.3.3",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@tailwindcss/oxide-freebsd-x64",
+    "version": "4.3.3",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/tailwindlabs/tailwindcss.git",
+    "lock_key": "@tailwindcss/oxide-freebsd-x64@4.3.3",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@tailwindcss/oxide-linux-arm-gnueabihf",
+    "version": "4.3.3",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/tailwindlabs/tailwindcss.git",
+    "lock_key": "@tailwindcss/oxide-linux-arm-gnueabihf@4.3.3",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@tailwindcss/oxide-linux-arm64-gnu",
+    "version": "4.3.3",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/tailwindlabs/tailwindcss.git",
+    "lock_key": "@tailwindcss/oxide-linux-arm64-gnu@4.3.3",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@tailwindcss/oxide-linux-arm64-musl",
+    "version": "4.3.3",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/tailwindlabs/tailwindcss.git",
+    "lock_key": "@tailwindcss/oxide-linux-arm64-musl@4.3.3",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@tailwindcss/oxide-linux-x64-gnu",
+    "version": "4.3.3",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/tailwindlabs/tailwindcss.git",
+    "lock_key": "@tailwindcss/oxide-linux-x64-gnu@4.3.3",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@tailwindcss/oxide-linux-x64-musl",
+    "version": "4.3.3",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/tailwindlabs/tailwindcss.git",
+    "lock_key": "@tailwindcss/oxide-linux-x64-musl@4.3.3",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@tailwindcss/oxide-wasm32-wasi",
+    "version": "4.3.3",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/tailwindlabs/tailwindcss.git",
+    "lock_key": "@tailwindcss/oxide-wasm32-wasi@4.3.3",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@tailwindcss/oxide-win32-arm64-msvc",
+    "version": "4.3.3",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/tailwindlabs/tailwindcss.git",
+    "lock_key": "@tailwindcss/oxide-win32-arm64-msvc@4.3.3",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@tailwindcss/oxide-win32-x64-msvc",
+    "version": "4.3.3",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/tailwindlabs/tailwindcss.git",
+    "lock_key": "@tailwindcss/oxide-win32-x64-msvc@4.3.3",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@tailwindcss/oxide",
+    "version": "4.3.3",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/tailwindlabs/tailwindcss.git",
+    "lock_key": "@tailwindcss/oxide@4.3.3",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@tailwindcss/vite",
+    "version": "4.3.3",
+    "license": "MIT",
+    "author": "",
+    "source": "https://github.com/tailwindlabs/tailwindcss.git",
+    "lock_key": "@tailwindcss/vite@4.3.3",
+    "direct_references": [
+      {
+        "manifest": "apps/web/package.json",
+        "kind": "dependencies"
+      }
+    ],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@tanstack/query-core",
+    "version": "5.104.5",
+    "license": "MIT",
+    "author": "tannerlinsley",
+    "source": "git+https://github.com/TanStack/query.git",
+    "lock_key": "@tanstack/query-core@5.104.5",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@tanstack/react-query",
+    "version": "5.104.5",
+    "license": "MIT",
+    "author": "tannerlinsley",
+    "source": "git+https://github.com/TanStack/query.git",
+    "lock_key": "@tanstack/react-query@5.104.5",
+    "direct_references": [
+      {
+        "manifest": "apps/desktop/package.json",
+        "kind": "dependencies"
+      }
+    ],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@tauri-apps/api",
+    "version": "2.12.4",
+    "license": "Apache-2.0 OR MIT",
+    "author": "",
+    "source": "git+https://github.com/tauri-apps/tauri.git",
+    "lock_key": "@tauri-apps/api@2.12.4",
+    "direct_references": [
+      {
+        "manifest": "apps/desktop/package.json",
+        "kind": "dependencies"
+      }
+    ],
+    "license_texts": [
+      "Apache-2.0.txt",
+      "MIT.txt"
+    ],
+    "license_review_status": "declared_expression; distribution option not selected"
+  },
+  {
+    "name": "@tauri-apps/cli-darwin-arm64",
+    "version": "2.12.4",
+    "license": "Apache-2.0 OR MIT",
+    "author": "",
+    "source": "git+https://github.com/tauri-apps/tauri.git",
+    "lock_key": "@tauri-apps/cli-darwin-arm64@2.12.4",
+    "direct_references": [],
+    "license_texts": [
+      "Apache-2.0.txt",
+      "MIT.txt"
+    ],
+    "license_review_status": "declared_expression; distribution option not selected"
+  },
+  {
+    "name": "@tauri-apps/cli-darwin-x64",
+    "version": "2.12.4",
+    "license": "Apache-2.0 OR MIT",
+    "author": "",
+    "source": "git+https://github.com/tauri-apps/tauri.git",
+    "lock_key": "@tauri-apps/cli-darwin-x64@2.12.4",
+    "direct_references": [],
+    "license_texts": [
+      "Apache-2.0.txt",
+      "MIT.txt"
+    ],
+    "license_review_status": "declared_expression; distribution option not selected"
+  },
+  {
+    "name": "@tauri-apps/cli-linux-arm-gnueabihf",
+    "version": "2.12.4",
+    "license": "Apache-2.0 OR MIT",
+    "author": "",
+    "source": "git+https://github.com/tauri-apps/tauri.git",
+    "lock_key": "@tauri-apps/cli-linux-arm-gnueabihf@2.12.4",
+    "direct_references": [],
+    "license_texts": [
+      "Apache-2.0.txt",
+      "MIT.txt"
+    ],
+    "license_review_status": "declared_expression; distribution option not selected"
+  },
+  {
+    "name": "@tauri-apps/cli-linux-arm64-gnu",
+    "version": "2.12.4",
+    "license": "Apache-2.0 OR MIT",
+    "author": "",
+    "source": "git+https://github.com/tauri-apps/tauri.git",
+    "lock_key": "@tauri-apps/cli-linux-arm64-gnu@2.12.4",
+    "direct_references": [],
+    "license_texts": [
+      "Apache-2.0.txt",
+      "MIT.txt"
+    ],
+    "license_review_status": "declared_expression; distribution option not selected"
+  },
+  {
+    "name": "@tauri-apps/cli-linux-arm64-musl",
+    "version": "2.12.4",
+    "license": "Apache-2.0 OR MIT",
+    "author": "",
+    "source": "git+https://github.com/tauri-apps/tauri.git",
+    "lock_key": "@tauri-apps/cli-linux-arm64-musl@2.12.4",
+    "direct_references": [],
+    "license_texts": [
+      "Apache-2.0.txt",
+      "MIT.txt"
+    ],
+    "license_review_status": "declared_expression; distribution option not selected"
+  },
+  {
+    "name": "@tauri-apps/cli-linux-riscv64-gnu",
+    "version": "2.12.4",
+    "license": "Apache-2.0 OR MIT",
+    "author": "",
+    "source": "git+https://github.com/tauri-apps/tauri.git",
+    "lock_key": "@tauri-apps/cli-linux-riscv64-gnu@2.12.4",
+    "direct_references": [],
+    "license_texts": [
+      "Apache-2.0.txt",
+      "MIT.txt"
+    ],
+    "license_review_status": "declared_expression; distribution option not selected"
+  },
+  {
+    "name": "@tauri-apps/cli-linux-x64-gnu",
+    "version": "2.12.4",
+    "license": "Apache-2.0 OR MIT",
+    "author": "",
+    "source": "git+https://github.com/tauri-apps/tauri.git",
+    "lock_key": "@tauri-apps/cli-linux-x64-gnu@2.12.4",
+    "direct_references": [],
+    "license_texts": [
+      "Apache-2.0.txt",
+      "MIT.txt"
+    ],
+    "license_review_status": "declared_expression; distribution option not selected"
+  },
+  {
+    "name": "@tauri-apps/cli-linux-x64-musl",
+    "version": "2.12.4",
+    "license": "Apache-2.0 OR MIT",
+    "author": "",
+    "source": "git+https://github.com/tauri-apps/tauri.git",
+    "lock_key": "@tauri-apps/cli-linux-x64-musl@2.12.4",
+    "direct_references": [],
+    "license_texts": [
+      "Apache-2.0.txt",
+      "MIT.txt"
+    ],
+    "license_review_status": "declared_expression; distribution option not selected"
+  },
+  {
+    "name": "@tauri-apps/cli-win32-arm64-msvc",
+    "version": "2.12.4",
+    "license": "Apache-2.0 OR MIT",
+    "author": "",
+    "source": "git+https://github.com/tauri-apps/tauri.git",
+    "lock_key": "@tauri-apps/cli-win32-arm64-msvc@2.12.4",
+    "direct_references": [],
+    "license_texts": [
+      "Apache-2.0.txt",
+      "MIT.txt"
+    ],
+    "license_review_status": "declared_expression; distribution option not selected"
+  },
+  {
+    "name": "@tauri-apps/cli-win32-ia32-msvc",
+    "version": "2.12.4",
+    "license": "Apache-2.0 OR MIT",
+    "author": "",
+    "source": "git+https://github.com/tauri-apps/tauri.git",
+    "lock_key": "@tauri-apps/cli-win32-ia32-msvc@2.12.4",
+    "direct_references": [],
+    "license_texts": [
+      "Apache-2.0.txt",
+      "MIT.txt"
+    ],
+    "license_review_status": "declared_expression; distribution option not selected"
+  },
+  {
+    "name": "@tauri-apps/cli-win32-x64-msvc",
+    "version": "2.12.4",
+    "license": "Apache-2.0 OR MIT",
+    "author": "",
+    "source": "git+https://github.com/tauri-apps/tauri.git",
+    "lock_key": "@tauri-apps/cli-win32-x64-msvc@2.12.4",
+    "direct_references": [],
+    "license_texts": [
+      "Apache-2.0.txt",
+      "MIT.txt"
+    ],
+    "license_review_status": "declared_expression; distribution option not selected"
+  },
+  {
+    "name": "@tauri-apps/cli",
+    "version": "2.12.4",
+    "license": "Apache-2.0 OR MIT",
+    "author": "",
+    "source": "git+https://github.com/tauri-apps/tauri.git",
+    "lock_key": "@tauri-apps/cli@2.12.4",
+    "direct_references": [
+      {
+        "manifest": "apps/desktop/package.json",
+        "kind": "devDependencies"
+      }
+    ],
+    "license_texts": [
+      "Apache-2.0.txt",
+      "MIT.txt"
+    ],
+    "license_review_status": "declared_expression; distribution option not selected"
+  },
+  {
+    "name": "@tauri-apps/plugin-dialog",
+    "version": "2.8.3",
+    "license": "MIT OR Apache-2.0",
+    "author": "",
+    "source": "git+https://github.com/tauri-apps/plugins-workspace.git",
+    "lock_key": "@tauri-apps/plugin-dialog@2.8.3",
+    "direct_references": [
+      {
+        "manifest": "apps/desktop/package.json",
+        "kind": "dependencies"
+      }
+    ],
+    "license_texts": [
+      "Apache-2.0.txt",
+      "MIT.txt"
+    ],
+    "license_review_status": "declared_expression; distribution option not selected"
+  },
+  {
+    "name": "@tauri-apps/plugin-process",
+    "version": "2.4.0",
+    "license": "MIT OR Apache-2.0",
+    "author": "",
+    "source": "git+https://github.com/tauri-apps/plugins-workspace.git",
+    "lock_key": "@tauri-apps/plugin-process@2.4.0",
+    "direct_references": [
+      {
+        "manifest": "apps/desktop/package.json",
+        "kind": "dependencies"
+      }
+    ],
+    "license_texts": [
+      "Apache-2.0.txt",
+      "MIT.txt"
+    ],
+    "license_review_status": "declared_expression; distribution option not selected"
+  },
+  {
+    "name": "@tauri-apps/plugin-shell",
+    "version": "2.6.0",
+    "license": "MIT OR Apache-2.0",
+    "author": "",
+    "source": "git+https://github.com/tauri-apps/plugins-workspace.git",
+    "lock_key": "@tauri-apps/plugin-shell@2.6.0",
+    "direct_references": [
+      {
+        "manifest": "apps/desktop/package.json",
+        "kind": "dependencies"
+      }
+    ],
+    "license_texts": [
+      "Apache-2.0.txt",
+      "MIT.txt"
+    ],
+    "license_review_status": "declared_expression; distribution option not selected"
+  },
+  {
+    "name": "@tauri-apps/plugin-updater",
+    "version": "2.14.0",
+    "license": "MIT OR Apache-2.0",
+    "author": "",
+    "source": "git+https://github.com/tauri-apps/plugins-workspace.git",
+    "lock_key": "@tauri-apps/plugin-updater@2.14.0",
+    "direct_references": [
+      {
+        "manifest": "apps/desktop/package.json",
+        "kind": "dependencies"
+      }
+    ],
+    "license_texts": [
+      "Apache-2.0.txt",
+      "MIT.txt"
+    ],
+    "license_review_status": "declared_expression; distribution option not selected"
+  },
+  {
+    "name": "@testing-library/dom",
+    "version": "10.4.2",
+    "license": "MIT",
+    "author": "Kent C. Dodds",
+    "source": "git+https://github.com/testing-library/dom-testing-library.git",
+    "lock_key": "@testing-library/dom@10.4.2",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@testing-library/jest-dom",
+    "version": "6.10.0",
+    "license": "MIT",
+    "author": "Ernesto Garcia",
+    "source": "git+https://github.com/testing-library/jest-dom.git",
+    "lock_key": "@testing-library/jest-dom@6.10.0",
+    "direct_references": [
+      {
+        "manifest": "apps/desktop/package.json",
+        "kind": "devDependencies"
+      }
+    ],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@testing-library/react",
+    "version": "16.3.3",
+    "license": "MIT",
+    "author": "Kent C. Dodds",
+    "source": "git+https://github.com/testing-library/react-testing-library.git",
+    "lock_key": "@testing-library/react@16.3.3",
+    "direct_references": [
+      {
+        "manifest": "apps/desktop/package.json",
+        "kind": "devDependencies"
+      }
+    ],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@types/aria-query",
+    "version": "5.0.4",
+    "license": "MIT",
+    "author": "",
+    "source": "https://github.com/DefinitelyTyped/DefinitelyTyped.git",
+    "lock_key": "@types/aria-query@5.0.4",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@types/babel__core",
+    "version": "7.20.5",
+    "license": "MIT",
+    "author": "",
+    "source": "https://github.com/DefinitelyTyped/DefinitelyTyped.git",
+    "lock_key": "@types/babel__core@7.20.5",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@types/babel__generator",
+    "version": "7.27.0",
+    "license": "MIT",
+    "author": "",
+    "source": "https://github.com/DefinitelyTyped/DefinitelyTyped.git",
+    "lock_key": "@types/babel__generator@7.27.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@types/babel__template",
+    "version": "7.4.4",
+    "license": "MIT",
+    "author": "",
+    "source": "https://github.com/DefinitelyTyped/DefinitelyTyped.git",
+    "lock_key": "@types/babel__template@7.4.4",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@types/babel__traverse",
+    "version": "7.28.0",
+    "license": "MIT",
+    "author": "",
+    "source": "https://github.com/DefinitelyTyped/DefinitelyTyped.git",
+    "lock_key": "@types/babel__traverse@7.28.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@types/chai",
+    "version": "5.2.3",
+    "license": "MIT",
+    "author": "",
+    "source": "https://github.com/DefinitelyTyped/DefinitelyTyped.git",
+    "lock_key": "@types/chai@5.2.3",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@types/d3-color",
+    "version": "3.1.3",
+    "license": "MIT",
+    "author": "",
+    "source": "https://github.com/DefinitelyTyped/DefinitelyTyped.git",
+    "lock_key": "@types/d3-color@3.1.3",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@types/d3-drag",
+    "version": "3.0.7",
+    "license": "MIT",
+    "author": "",
+    "source": "https://github.com/DefinitelyTyped/DefinitelyTyped.git",
+    "lock_key": "@types/d3-drag@3.0.7",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@types/d3-interpolate",
+    "version": "3.0.4",
+    "license": "MIT",
+    "author": "",
+    "source": "https://github.com/DefinitelyTyped/DefinitelyTyped.git",
+    "lock_key": "@types/d3-interpolate@3.0.4",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@types/d3-selection",
+    "version": "3.0.12",
+    "license": "MIT",
+    "author": "",
+    "source": "https://github.com/DefinitelyTyped/DefinitelyTyped.git",
+    "lock_key": "@types/d3-selection@3.0.12",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@types/d3-transition",
+    "version": "3.0.9",
+    "license": "MIT",
+    "author": "",
+    "source": "https://github.com/DefinitelyTyped/DefinitelyTyped.git",
+    "lock_key": "@types/d3-transition@3.0.9",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@types/d3-zoom",
+    "version": "3.0.9",
+    "license": "MIT",
+    "author": "",
+    "source": "https://github.com/DefinitelyTyped/DefinitelyTyped.git",
+    "lock_key": "@types/d3-zoom@3.0.9",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@types/deep-eql",
+    "version": "4.0.2",
+    "license": "MIT",
+    "author": "",
+    "source": "https://github.com/DefinitelyTyped/DefinitelyTyped.git",
+    "lock_key": "@types/deep-eql@4.0.2",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@types/esrecurse",
+    "version": "4.3.1",
+    "license": "MIT",
+    "author": "",
+    "source": "https://github.com/DefinitelyTyped/DefinitelyTyped.git",
+    "lock_key": "@types/esrecurse@4.3.1",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@types/estree",
+    "version": "1.0.11",
+    "license": "MIT",
+    "author": "",
+    "source": "https://github.com/DefinitelyTyped/DefinitelyTyped.git",
+    "lock_key": "@types/estree@1.0.11",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@types/estree",
+    "version": "1.0.9",
+    "license": "MIT",
+    "author": "",
+    "source": "https://github.com/DefinitelyTyped/DefinitelyTyped.git",
+    "lock_key": "@types/estree@1.0.9",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@types/json-schema",
+    "version": "7.0.15",
+    "license": "MIT",
+    "author": "",
+    "source": "https://github.com/DefinitelyTyped/DefinitelyTyped.git",
+    "lock_key": "@types/json-schema@7.0.15",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@types/react-dom",
+    "version": "19.3.0",
+    "license": "MIT",
+    "author": "",
+    "source": "https://github.com/DefinitelyTyped/DefinitelyTyped.git",
+    "lock_key": "@types/react-dom@19.3.0",
+    "direct_references": [
+      {
+        "manifest": "apps/web/package.json",
+        "kind": "devDependencies"
+      },
+      {
+        "manifest": "apps/desktop/package.json",
+        "kind": "devDependencies"
+      }
+    ],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@types/react",
+    "version": "19.3.0",
+    "license": "MIT",
+    "author": "",
+    "source": "https://github.com/DefinitelyTyped/DefinitelyTyped.git",
+    "lock_key": "@types/react@19.3.0",
+    "direct_references": [
+      {
+        "manifest": "apps/web/package.json",
+        "kind": "devDependencies"
+      },
+      {
+        "manifest": "apps/desktop/package.json",
+        "kind": "devDependencies"
+      }
+    ],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@types/trusted-types",
+    "version": "2.0.7",
+    "license": "MIT",
+    "author": "",
+    "source": "https://github.com/DefinitelyTyped/DefinitelyTyped.git",
+    "lock_key": "@types/trusted-types@2.0.7",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@typescript-eslint/eslint-plugin",
+    "version": "8.74.0",
+    "license": "MIT",
+    "author": "",
+    "source": "https://github.com/typescript-eslint/typescript-eslint.git",
+    "lock_key": "@typescript-eslint/eslint-plugin@8.74.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@typescript-eslint/parser",
+    "version": "8.74.0",
+    "license": "MIT",
+    "author": "",
+    "source": "https://github.com/typescript-eslint/typescript-eslint.git",
+    "lock_key": "@typescript-eslint/parser@8.74.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@typescript-eslint/project-service",
+    "version": "8.74.0",
+    "license": "MIT",
+    "author": "",
+    "source": "https://github.com/typescript-eslint/typescript-eslint.git",
+    "lock_key": "@typescript-eslint/project-service@8.74.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@typescript-eslint/scope-manager",
+    "version": "8.74.0",
+    "license": "MIT",
+    "author": "",
+    "source": "https://github.com/typescript-eslint/typescript-eslint.git",
+    "lock_key": "@typescript-eslint/scope-manager@8.74.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@typescript-eslint/tsconfig-utils",
+    "version": "8.74.0",
+    "license": "MIT",
+    "author": "",
+    "source": "https://github.com/typescript-eslint/typescript-eslint.git",
+    "lock_key": "@typescript-eslint/tsconfig-utils@8.74.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@typescript-eslint/type-utils",
+    "version": "8.74.0",
+    "license": "MIT",
+    "author": "",
+    "source": "https://github.com/typescript-eslint/typescript-eslint.git",
+    "lock_key": "@typescript-eslint/type-utils@8.74.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@typescript-eslint/types",
+    "version": "8.74.0",
+    "license": "MIT",
+    "author": "",
+    "source": "https://github.com/typescript-eslint/typescript-eslint.git",
+    "lock_key": "@typescript-eslint/types@8.74.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@typescript-eslint/typescript-estree",
+    "version": "8.74.0",
+    "license": "MIT",
+    "author": "",
+    "source": "https://github.com/typescript-eslint/typescript-eslint.git",
+    "lock_key": "@typescript-eslint/typescript-estree@8.74.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@typescript-eslint/utils",
+    "version": "8.74.0",
+    "license": "MIT",
+    "author": "",
+    "source": "https://github.com/typescript-eslint/typescript-eslint.git",
+    "lock_key": "@typescript-eslint/utils@8.74.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@typescript-eslint/visitor-keys",
+    "version": "8.74.0",
+    "license": "MIT",
+    "author": "",
+    "source": "https://github.com/typescript-eslint/typescript-eslint.git",
+    "lock_key": "@typescript-eslint/visitor-keys@8.74.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@vitejs/plugin-react",
+    "version": "5.2.0",
+    "license": "MIT",
+    "author": "Evan You",
+    "source": "git+https://github.com/vitejs/vite-plugin-react.git",
+    "lock_key": "@vitejs/plugin-react@5.2.0",
+    "direct_references": [
+      {
+        "manifest": "apps/web/package.json",
+        "kind": "devDependencies"
+      },
+      {
+        "manifest": "apps/desktop/package.json",
+        "kind": "devDependencies"
+      }
+    ],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@vitest/expect",
+    "version": "4.1.11",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/vitest-dev/vitest.git",
+    "lock_key": "@vitest/expect@4.1.11",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@vitest/mocker",
+    "version": "4.1.11",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/vitest-dev/vitest.git",
+    "lock_key": "@vitest/mocker@4.1.11",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@vitest/pretty-format",
+    "version": "4.1.11",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/vitest-dev/vitest.git",
+    "lock_key": "@vitest/pretty-format@4.1.11",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@vitest/runner",
+    "version": "4.1.11",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/vitest-dev/vitest.git",
+    "lock_key": "@vitest/runner@4.1.11",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@vitest/snapshot",
+    "version": "4.1.11",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/vitest-dev/vitest.git",
+    "lock_key": "@vitest/snapshot@4.1.11",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@vitest/spy",
+    "version": "4.1.11",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/vitest-dev/vitest.git",
+    "lock_key": "@vitest/spy@4.1.11",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@vitest/utils",
+    "version": "4.1.11",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/vitest-dev/vitest.git",
+    "lock_key": "@vitest/utils@4.1.11",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@xterm/addon-fit",
+    "version": "0.11.0",
+    "license": "MIT",
+    "author": "The xterm.js authors",
+    "source": "git+https://github.com/xtermjs/xterm.js.git#master",
+    "lock_key": "@xterm/addon-fit@0.11.0",
+    "direct_references": [
+      {
+        "manifest": "apps/desktop/package.json",
+        "kind": "dependencies"
+      }
+    ],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@xterm/addon-webgl",
+    "version": "0.19.0",
+    "license": "MIT",
+    "author": "The xterm.js authors",
+    "source": "git+https://github.com/xtermjs/xterm.js.git#master",
+    "lock_key": "@xterm/addon-webgl@0.19.0",
+    "direct_references": [
+      {
+        "manifest": "apps/desktop/package.json",
+        "kind": "dependencies"
+      }
+    ],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@xterm/xterm",
+    "version": "6.0.0",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/xtermjs/xterm.js.git",
+    "lock_key": "@xterm/xterm@6.0.0",
+    "direct_references": [
+      {
+        "manifest": "apps/desktop/package.json",
+        "kind": "dependencies"
+      }
+    ],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@xyflow/react",
+    "version": "12.12.0",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/xyflow/xyflow.git",
+    "lock_key": "@xyflow/react@12.12.0",
+    "direct_references": [
+      {
+        "manifest": "apps/desktop/package.json",
+        "kind": "dependencies"
+      }
+    ],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "@xyflow/system",
+    "version": "0.0.83",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/xyflow/xyflow.git",
+    "lock_key": "@xyflow/system@0.0.83",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "acorn-jsx",
+    "version": "5.3.2",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/acornjs/acorn-jsx.git",
+    "lock_key": "acorn-jsx@5.3.2",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "acorn",
+    "version": "8.19.0",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/acornjs/acorn.git",
+    "lock_key": "acorn@8.19.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "ajv",
+    "version": "6.15.0",
+    "license": "MIT",
+    "author": "Evgeny Poberezkin",
+    "source": "git+https://github.com/ajv-validator/ajv.git",
+    "lock_key": "ajv@6.15.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "ansi-regex",
+    "version": "5.0.1",
+    "license": "MIT",
+    "author": "Sindre Sorhus",
+    "source": "git+https://github.com/chalk/ansi-regex.git",
+    "lock_key": "ansi-regex@5.0.1",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "ansi-styles",
+    "version": "5.2.0",
+    "license": "MIT",
+    "author": "Sindre Sorhus",
+    "source": "git+https://github.com/chalk/ansi-styles.git",
+    "lock_key": "ansi-styles@5.2.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "aria-hidden",
+    "version": "1.2.6",
+    "license": "MIT",
+    "author": "Anton Korzunov",
+    "source": "git+https://github.com/theKashey/aria-hidden.git",
+    "lock_key": "aria-hidden@1.2.6",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "aria-query",
+    "version": "5.3.0",
+    "license": "Apache-2.0",
+    "author": "Jesse Beach",
+    "source": "git+https://github.com/A11yance/aria-query.git",
+    "lock_key": "aria-query@5.3.0",
+    "direct_references": [],
+    "license_texts": [
+      "Apache-2.0.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "aria-query",
+    "version": "5.3.2",
+    "license": "Apache-2.0",
+    "author": "Jesse Beach",
+    "source": "git+https://github.com/A11yance/aria-query.git",
+    "lock_key": "aria-query@5.3.2",
+    "direct_references": [],
+    "license_texts": [
+      "Apache-2.0.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "assertion-error",
+    "version": "2.0.1",
+    "license": "MIT",
+    "author": "Jake Luer",
+    "source": "git+ssh://git@github.com/chaijs/assertion-error.git",
+    "lock_key": "assertion-error@2.0.1",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "balanced-match",
+    "version": "4.0.4",
+    "license": "MIT",
+    "author": "",
+    "source": "git://github.com/juliangruber/balanced-match.git",
+    "lock_key": "balanced-match@4.0.4",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "baseline-browser-mapping",
+    "version": "2.11.31",
+    "license": "Apache-2.0",
+    "author": "",
+    "source": "git+https://github.com/web-platform-dx/baseline-browser-mapping.git",
+    "lock_key": "baseline-browser-mapping@2.11.31",
+    "direct_references": [],
+    "license_texts": [
+      "Apache-2.0.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "bcp-47-match",
+    "version": "2.0.3",
+    "license": "MIT",
+    "author": "Titus Wormer",
+    "source": "git+https://github.com/wooorm/bcp-47-match.git",
+    "lock_key": "bcp-47-match@2.0.3",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "bcp-47",
+    "version": "2.1.2",
+    "license": "MIT",
+    "author": "Titus Wormer",
+    "source": "git+https://github.com/wooorm/bcp-47.git",
+    "lock_key": "bcp-47@2.1.2",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "brace-expansion",
+    "version": "5.0.12",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/juliangruber/brace-expansion.git",
+    "lock_key": "brace-expansion@5.0.12",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "brace-expansion",
+    "version": "5.1.0",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/juliangruber/brace-expansion.git",
+    "lock_key": "brace-expansion@5.1.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "browserslist",
+    "version": "4.29.4",
+    "license": "MIT",
+    "author": "Andrey Sitnik",
+    "source": "git+https://github.com/browserslist/browserslist.git",
+    "lock_key": "browserslist@4.29.4",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "cacheable",
+    "version": "2.5.0",
+    "license": "MIT",
+    "author": "Jared Wray <me@jaredwray.com>",
+    "source": "git+https://github.com/jaredwray/cacheable.git",
+    "lock_key": "cacheable@2.5.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "caniuse-lite",
+    "version": "1.0.30001819",
+    "license": "CC-BY-4.0",
+    "author": "Ben Briggs",
+    "source": "git+https://github.com/browserslist/caniuse-lite.git",
+    "lock_key": "caniuse-lite@1.0.30001819",
+    "direct_references": [],
+    "license_texts": [
+      "CC-BY-4.0.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "chai",
+    "version": "6.3.0",
+    "license": "MIT",
+    "author": "Jake Luer",
+    "source": "git+https://github.com/chaijs/chai.git",
+    "lock_key": "chai@6.3.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "class-variance-authority",
+    "version": "0.7.1",
+    "license": "Apache-2.0",
+    "author": "Joe Bell",
+    "source": "git+https://github.com/joe-bell/cva.git",
+    "lock_key": "class-variance-authority@0.7.1",
+    "direct_references": [
+      {
+        "manifest": "apps/web/package.json",
+        "kind": "dependencies"
+      }
+    ],
+    "license_texts": [
+      "Apache-2.0.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "classcat",
+    "version": "5.0.5",
+    "license": "MIT",
+    "author": "Jorge Bucaran",
+    "source": "git+https://github.com/jorgebucaran/classcat.git",
+    "lock_key": "classcat@5.0.5",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "clsx",
+    "version": "2.1.1",
+    "license": "MIT",
+    "author": "Luke Edwards",
+    "source": "git+https://github.com/lukeed/clsx.git",
+    "lock_key": "clsx@2.1.1",
+    "direct_references": [
+      {
+        "manifest": "apps/web/package.json",
+        "kind": "dependencies"
+      }
+    ],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "convert-source-map",
+    "version": "2.0.0",
+    "license": "MIT",
+    "author": "Thorsten Lorenz",
+    "source": "git://github.com/thlorenz/convert-source-map.git",
+    "lock_key": "convert-source-map@2.0.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "cross-spawn",
+    "version": "7.0.6",
+    "license": "MIT",
+    "author": "André Cruz",
+    "source": "git+ssh://git@github.com/moxystudio/node-cross-spawn.git",
+    "lock_key": "cross-spawn@7.0.6",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "css.escape",
+    "version": "1.5.1",
+    "license": "MIT",
+    "author": "Mathias Bynens",
+    "source": "git+https://github.com/mathiasbynens/CSS.escape.git",
+    "lock_key": "css.escape@1.5.1",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "csstype",
+    "version": "3.2.3",
+    "license": "MIT",
+    "author": "Fredrik Nicol",
+    "source": "git+https://github.com/frenic/csstype.git",
+    "lock_key": "csstype@3.2.3",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "d3-color",
+    "version": "3.1.0",
+    "license": "ISC",
+    "author": "Mike Bostock",
+    "source": "git+https://github.com/d3/d3-color.git",
+    "lock_key": "d3-color@3.1.0",
+    "direct_references": [],
+    "license_texts": [
+      "ISC.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "d3-dispatch",
+    "version": "3.0.1",
+    "license": "ISC",
+    "author": "Mike Bostock",
+    "source": "git+https://github.com/d3/d3-dispatch.git",
+    "lock_key": "d3-dispatch@3.0.1",
+    "direct_references": [],
+    "license_texts": [
+      "ISC.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "d3-drag",
+    "version": "3.0.0",
+    "license": "ISC",
+    "author": "Mike Bostock",
+    "source": "git+https://github.com/d3/d3-drag.git",
+    "lock_key": "d3-drag@3.0.0",
+    "direct_references": [],
+    "license_texts": [
+      "ISC.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "d3-ease",
+    "version": "3.0.1",
+    "license": "BSD-3-Clause",
+    "author": "Mike Bostock",
+    "source": "git+https://github.com/d3/d3-ease.git",
+    "lock_key": "d3-ease@3.0.1",
+    "direct_references": [],
+    "license_texts": [
+      "BSD-3-Clause.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "d3-interpolate",
+    "version": "3.0.1",
+    "license": "ISC",
+    "author": "Mike Bostock",
+    "source": "git+https://github.com/d3/d3-interpolate.git",
+    "lock_key": "d3-interpolate@3.0.1",
+    "direct_references": [],
+    "license_texts": [
+      "ISC.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "d3-selection",
+    "version": "3.0.0",
+    "license": "ISC",
+    "author": "Mike Bostock",
+    "source": "git+https://github.com/d3/d3-selection.git",
+    "lock_key": "d3-selection@3.0.0",
+    "direct_references": [],
+    "license_texts": [
+      "ISC.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "d3-timer",
+    "version": "3.0.1",
+    "license": "ISC",
+    "author": "Mike Bostock",
+    "source": "git+https://github.com/d3/d3-timer.git",
+    "lock_key": "d3-timer@3.0.1",
+    "direct_references": [],
+    "license_texts": [
+      "ISC.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "d3-transition",
+    "version": "3.0.1",
+    "license": "ISC",
+    "author": "Mike Bostock",
+    "source": "git+https://github.com/d3/d3-transition.git",
+    "lock_key": "d3-transition@3.0.1",
+    "direct_references": [],
+    "license_texts": [
+      "ISC.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "d3-zoom",
+    "version": "3.0.0",
+    "license": "ISC",
+    "author": "Mike Bostock",
+    "source": "git+https://github.com/d3/d3-zoom.git",
+    "lock_key": "d3-zoom@3.0.0",
+    "direct_references": [],
+    "license_texts": [
+      "ISC.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "data-urls",
+    "version": "8.0.0",
+    "license": "MIT",
+    "author": "Domenic Denicola",
+    "source": "git+https://github.com/jsdom/data-urls.git",
+    "lock_key": "data-urls@8.0.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "debug",
+    "version": "4.4.3",
+    "license": "MIT",
+    "author": "Josh Junon",
+    "source": "git://github.com/debug-js/debug.git",
+    "lock_key": "debug@4.4.3",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "decimal.js",
+    "version": "10.6.0",
+    "license": "MIT",
+    "author": "Michael Mclaughlin",
+    "source": "git+https://github.com/MikeMcl/decimal.js.git",
+    "lock_key": "decimal.js@10.6.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "deep-is",
+    "version": "0.1.4",
+    "license": "MIT",
+    "author": "Thorsten Lorenz",
+    "source": "git+ssh://git@github.com/thlorenz/deep-is.git",
+    "lock_key": "deep-is@0.1.4",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "dequal",
+    "version": "2.0.3",
+    "license": "MIT",
+    "author": "Luke Edwards",
+    "source": "git+https://github.com/lukeed/dequal.git",
+    "lock_key": "dequal@2.0.3",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "detect-libc",
+    "version": "2.1.2",
+    "license": "Apache-2.0",
+    "author": "Lovell Fuller",
+    "source": "git://github.com/lovell/detect-libc.git",
+    "lock_key": "detect-libc@2.1.2",
+    "direct_references": [],
+    "license_texts": [
+      "Apache-2.0.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "detect-node-es",
+    "version": "1.1.0",
+    "license": "MIT",
+    "author": "Ilya Kantor",
+    "source": "git+https://github.com/thekashey/detect-node.git",
+    "lock_key": "detect-node-es@1.1.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "dom-accessibility-api",
+    "version": "0.5.16",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/eps1lon/dom-accessibility-api.git",
+    "lock_key": "dom-accessibility-api@0.5.16",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "dom-accessibility-api",
+    "version": "0.6.3",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/eps1lon/dom-accessibility-api.git",
+    "lock_key": "dom-accessibility-api@0.6.3",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "dompurify",
+    "version": "3.4.17",
+    "license": "(MPL-2.0 OR Apache-2.0)",
+    "author": "Dr.-Ing. Mario Heiderich, Cure53",
+    "source": "git://github.com/cure53/DOMPurify.git",
+    "lock_key": "dompurify@3.4.17",
+    "direct_references": [],
+    "license_texts": [
+      "Apache-2.0.txt",
+      "MPL-2.0.txt"
+    ],
+    "license_review_status": "declared_expression; distribution option not selected"
+  },
+  {
+    "name": "electron-to-chromium",
+    "version": "1.5.463",
+    "license": "ISC",
+    "author": "Kilian Valkhof",
+    "source": "git+https://github.com/Kilian/electron-to-chromium.git",
+    "lock_key": "electron-to-chromium@1.5.463",
+    "direct_references": [],
+    "license_texts": [
+      "ISC.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "enhanced-resolve",
+    "version": "5.26.0",
+    "license": "MIT",
+    "author": "Tobias Koppers @sokra",
+    "source": "git+https://github.com/webpack/enhanced-resolve.git",
+    "lock_key": "enhanced-resolve@5.26.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "entities",
+    "version": "9.0.0",
+    "license": "BSD-2-Clause",
+    "author": "Felix Boehm",
+    "source": "git+https://github.com/fb55/entities.git",
+    "lock_key": "entities@9.0.0",
+    "direct_references": [],
+    "license_texts": [
+      "BSD-2-Clause.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "es-module-lexer",
+    "version": "2.3.2",
+    "license": "MIT",
+    "author": "Guy Bedford",
+    "source": "git+https://github.com/guybedford/es-module-lexer.git",
+    "lock_key": "es-module-lexer@2.3.2",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "esbuild",
+    "version": "0.28.2",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/evanw/esbuild.git",
+    "lock_key": "esbuild@0.28.2",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "escalade",
+    "version": "3.2.0",
+    "license": "MIT",
+    "author": "Luke Edwards",
+    "source": "git+https://github.com/lukeed/escalade.git",
+    "lock_key": "escalade@3.2.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "escape-string-regexp",
+    "version": "4.0.0",
+    "license": "MIT",
+    "author": "Sindre Sorhus",
+    "source": "git+https://github.com/sindresorhus/escape-string-regexp.git",
+    "lock_key": "escape-string-regexp@4.0.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "eslint-plugin-react-hooks",
+    "version": "6.1.1",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/facebook/react.git",
+    "lock_key": "eslint-plugin-react-hooks@6.1.1",
+    "direct_references": [
+      {
+        "manifest": "apps/desktop/package.json",
+        "kind": "devDependencies"
+      }
+    ],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "eslint-scope",
+    "version": "9.1.2",
+    "license": "BSD-2-Clause",
+    "author": "",
+    "source": "git+https://github.com/eslint/js.git",
+    "lock_key": "eslint-scope@9.1.2",
+    "direct_references": [],
+    "license_texts": [
+      "BSD-2-Clause.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "eslint-visitor-keys",
+    "version": "3.4.3",
+    "license": "Apache-2.0",
+    "author": "Toru Nagashima",
+    "source": "git+https://github.com/eslint/eslint-visitor-keys.git",
+    "lock_key": "eslint-visitor-keys@3.4.3",
+    "direct_references": [],
+    "license_texts": [
+      "Apache-2.0.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "eslint-visitor-keys",
+    "version": "5.0.1",
+    "license": "Apache-2.0",
+    "author": "Toru Nagashima",
+    "source": "git+https://github.com/eslint/js.git",
+    "lock_key": "eslint-visitor-keys@5.0.1",
+    "direct_references": [],
+    "license_texts": [
+      "Apache-2.0.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "eslint",
+    "version": "10.14.0",
+    "license": "MIT",
+    "author": "Nicholas C. Zakas",
+    "source": "git+https://github.com/eslint/eslint.git",
+    "lock_key": "eslint@10.14.0",
+    "direct_references": [
+      {
+        "manifest": "apps/desktop/package.json",
+        "kind": "devDependencies"
+      }
+    ],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "espree",
+    "version": "11.2.0",
+    "license": "BSD-2-Clause",
+    "author": "Nicholas C. Zakas",
+    "source": "git+https://github.com/eslint/js.git",
+    "lock_key": "espree@11.2.0",
+    "direct_references": [],
+    "license_texts": [
+      "BSD-2-Clause.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "esquery",
+    "version": "1.7.0",
+    "license": "BSD-3-Clause",
+    "author": "Joel Feenstra",
+    "source": "git+https://github.com/estools/esquery.git",
+    "lock_key": "esquery@1.7.0",
+    "direct_references": [],
+    "license_texts": [
+      "BSD-3-Clause.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "esrecurse",
+    "version": "4.3.0",
+    "license": "BSD-2-Clause",
+    "author": "",
+    "source": "git+https://github.com/estools/esrecurse.git",
+    "lock_key": "esrecurse@4.3.0",
+    "direct_references": [],
+    "license_texts": [
+      "BSD-2-Clause.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "estraverse",
+    "version": "5.3.0",
+    "license": "BSD-2-Clause",
+    "author": "",
+    "source": "git+ssh://git@github.com/estools/estraverse.git",
+    "lock_key": "estraverse@5.3.0",
+    "direct_references": [],
+    "license_texts": [
+      "BSD-2-Clause.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "estree-walker",
+    "version": "3.0.3",
+    "license": "MIT",
+    "author": "Rich Harris",
+    "source": "git+https://github.com/Rich-Harris/estree-walker.git",
+    "lock_key": "estree-walker@3.0.3",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "esutils",
+    "version": "2.0.3",
+    "license": "BSD-2-Clause",
+    "author": "",
+    "source": "git+ssh://git@github.com/estools/esutils.git",
+    "lock_key": "esutils@2.0.3",
+    "direct_references": [],
+    "license_texts": [
+      "BSD-2-Clause.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "expect-type",
+    "version": "1.4.0",
+    "license": "Apache-2.0",
+    "author": "",
+    "source": "git+https://github.com/mmkal/expect-type.git",
+    "lock_key": "expect-type@1.4.0",
+    "direct_references": [],
+    "license_texts": [
+      "Apache-2.0.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "fast-deep-equal",
+    "version": "3.1.3",
+    "license": "MIT",
+    "author": "Evgeny Poberezkin",
+    "source": "git+https://github.com/epoberezkin/fast-deep-equal.git",
+    "lock_key": "fast-deep-equal@3.1.3",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "fast-json-stable-stringify",
+    "version": "2.1.0",
+    "license": "MIT",
+    "author": "James Halliday",
+    "source": "git://github.com/epoberezkin/fast-json-stable-stringify.git",
+    "lock_key": "fast-json-stable-stringify@2.1.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "fast-levenshtein",
+    "version": "2.0.6",
+    "license": "MIT",
+    "author": "Ramesh Nair",
+    "source": "git+https://github.com/hiddentao/fast-levenshtein.git",
+    "lock_key": "fast-levenshtein@2.0.6",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "fdir",
+    "version": "6.5.0",
+    "license": "MIT",
+    "author": "thecodrr",
+    "source": "git+https://github.com/thecodrr/fdir.git",
+    "lock_key": "fdir@6.5.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "file-entry-cache",
+    "version": "11.1.5",
+    "license": "MIT",
+    "author": "Jared Wray <me@jaredwray.com>",
+    "source": "git+https://github.com/jaredwray/cacheable.git",
+    "lock_key": "file-entry-cache@11.1.5",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "find-up",
+    "version": "5.0.0",
+    "license": "MIT",
+    "author": "Sindre Sorhus",
+    "source": "git+https://github.com/sindresorhus/find-up.git",
+    "lock_key": "find-up@5.0.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "flat-cache",
+    "version": "6.1.23",
+    "license": "MIT",
+    "author": "Jared Wray <me@jaredwray.com>",
+    "source": "git+https://github.com/jaredwray/cacheable.git",
+    "lock_key": "flat-cache@6.1.23",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "flatted",
+    "version": "3.4.4",
+    "license": "ISC",
+    "author": "Andrea Giammarchi",
+    "source": "git+https://github.com/WebReflection/flatted.git",
+    "lock_key": "flatted@3.4.4",
+    "direct_references": [],
+    "license_texts": [
+      "ISC.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "framer-motion",
+    "version": "14.10.1",
+    "license": "MIT",
+    "author": "Matt Perry",
+    "source": "git+https://github.com/motiondivision/motion.git",
+    "lock_key": "framer-motion@14.10.1",
+    "direct_references": [
+      {
+        "manifest": "apps/web/package.json",
+        "kind": "dependencies"
+      }
+    ],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "fsevents",
+    "version": "2.3.3",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/fsevents/fsevents.git",
+    "lock_key": "fsevents@2.3.3",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "gensync",
+    "version": "1.0.0-beta.2",
+    "license": "MIT",
+    "author": "Logan Smyth",
+    "source": "git+https://github.com/loganfsmyth/gensync.git",
+    "lock_key": "gensync@1.0.0-beta.2",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "get-nonce",
+    "version": "1.0.1",
+    "license": "MIT",
+    "author": "Anton Korzunov",
+    "source": "git+ssh://git@github.com/theKashey/get-nonce.git",
+    "lock_key": "get-nonce@1.0.1",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "glob-parent",
+    "version": "6.0.2",
+    "license": "ISC",
+    "author": "Gulp Team",
+    "source": "git+https://github.com/gulpjs/glob-parent.git",
+    "lock_key": "glob-parent@6.0.2",
+    "direct_references": [],
+    "license_texts": [
+      "ISC.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "graceful-fs",
+    "version": "4.2.11",
+    "license": "ISC",
+    "author": "",
+    "source": "git+https://github.com/isaacs/node-graceful-fs.git",
+    "lock_key": "graceful-fs@4.2.11",
+    "direct_references": [],
+    "license_texts": [
+      "ISC.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "gsap",
+    "version": "3.15.1",
+    "license": "Standard 'no charge' license: https://gsap.com/standard-license.",
+    "author": "",
+    "source": "git+https://github.com/greensock/GSAP.git",
+    "lock_key": "gsap@3.15.1",
+    "direct_references": [
+      {
+        "manifest": "apps/web/package.json",
+        "kind": "dependencies"
+      }
+    ],
+    "license_texts": [],
+    "license_review_status": "non_spdx_restricted_license; proprietary terms, review required"
+  },
+  {
+    "name": "hashery",
+    "version": "1.5.1",
+    "license": "MIT",
+    "author": "Jared Wray",
+    "source": "git+https://github.com/jaredwray/hashery.git",
+    "lock_key": "hashery@1.5.1",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "hookified",
+    "version": "1.15.1",
+    "license": "MIT",
+    "author": "Jared Wray",
+    "source": "git+https://github.com/jaredwray/hookified.git",
+    "lock_key": "hookified@1.15.1",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "hookified",
+    "version": "2.2.0",
+    "license": "MIT",
+    "author": "Jared Wray",
+    "source": "git+https://github.com/jaredwray/hookified.git",
+    "lock_key": "hookified@2.2.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "html-encoding-sniffer",
+    "version": "7.0.0",
+    "license": "MIT",
+    "author": "Domenic Denicola",
+    "source": "git+https://github.com/jsdom/html-encoding-sniffer.git",
+    "lock_key": "html-encoding-sniffer@7.0.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "ignore",
+    "version": "5.3.2",
+    "license": "MIT",
+    "author": "kael",
+    "source": "git+ssh://git@github.com/kaelzhang/node-ignore.git",
+    "lock_key": "ignore@5.3.2",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "ignore",
+    "version": "7.0.17",
+    "license": "MIT",
+    "author": "kael",
+    "source": "git+https://github.com/kaelzhang/node-ignore.git",
+    "lock_key": "ignore@7.0.17",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "imurmurhash",
+    "version": "0.1.4",
+    "license": "MIT",
+    "author": "Jens Taylor",
+    "source": "https://github.com/jensyt/imurmurhash-js",
+    "lock_key": "imurmurhash@0.1.4",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "indent-string",
+    "version": "4.0.0",
+    "license": "MIT",
+    "author": "Sindre Sorhus",
+    "source": "git+https://github.com/sindresorhus/indent-string.git",
+    "lock_key": "indent-string@4.0.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "is-alphabetical",
+    "version": "2.0.1",
+    "license": "MIT",
+    "author": "Titus Wormer",
+    "source": "git+https://github.com/wooorm/is-alphabetical.git",
+    "lock_key": "is-alphabetical@2.0.1",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "is-alphanumerical",
+    "version": "2.0.1",
+    "license": "MIT",
+    "author": "Titus Wormer",
+    "source": "git+https://github.com/wooorm/is-alphanumerical.git",
+    "lock_key": "is-alphanumerical@2.0.1",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "is-decimal",
+    "version": "2.0.1",
+    "license": "MIT",
+    "author": "Titus Wormer",
+    "source": "git+https://github.com/wooorm/is-decimal.git",
+    "lock_key": "is-decimal@2.0.1",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "is-extglob",
+    "version": "2.1.1",
+    "license": "MIT",
+    "author": "Jon Schlinkert",
+    "source": "git+https://github.com/jonschlinkert/is-extglob.git",
+    "lock_key": "is-extglob@2.1.1",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "is-glob",
+    "version": "4.0.3",
+    "license": "MIT",
+    "author": "Jon Schlinkert",
+    "source": "git+https://github.com/micromatch/is-glob.git",
+    "lock_key": "is-glob@4.0.3",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "is-potential-custom-element-name",
+    "version": "1.0.1",
+    "license": "MIT",
+    "author": "Mathias Bynens",
+    "source": "git+https://github.com/mathiasbynens/is-potential-custom-element-name.git",
+    "lock_key": "is-potential-custom-element-name@1.0.1",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "isexe",
+    "version": "2.0.0",
+    "license": "ISC",
+    "author": "Isaac Z. Schlueter",
+    "source": "git+https://github.com/isaacs/isexe.git",
+    "lock_key": "isexe@2.0.0",
+    "direct_references": [],
+    "license_texts": [
+      "ISC.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "jiti",
+    "version": "2.7.0",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/unjs/jiti.git",
+    "lock_key": "jiti@2.7.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "js-tokens",
+    "version": "4.0.0",
+    "license": "MIT",
+    "author": "Simon Lydell",
+    "source": "git+https://github.com/lydell/js-tokens.git",
+    "lock_key": "js-tokens@4.0.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "jsdom",
+    "version": "31.0.0",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/jsdom/jsdom.git",
+    "lock_key": "jsdom@31.0.0",
+    "direct_references": [
+      {
+        "manifest": "apps/desktop/package.json",
+        "kind": "devDependencies"
+      }
+    ],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "jsesc",
+    "version": "3.1.0",
+    "license": "MIT",
+    "author": "Mathias Bynens",
+    "source": "git+https://github.com/mathiasbynens/jsesc.git",
+    "lock_key": "jsesc@3.1.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "json-schema-traverse",
+    "version": "0.4.1",
+    "license": "MIT",
+    "author": "Evgeny Poberezkin",
+    "source": "git+https://github.com/epoberezkin/json-schema-traverse.git",
+    "lock_key": "json-schema-traverse@0.4.1",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "json-stable-stringify-without-jsonify",
+    "version": "1.0.1",
+    "license": "MIT",
+    "author": "James Halliday",
+    "source": "git://github.com/samn/json-stable-stringify.git",
+    "lock_key": "json-stable-stringify-without-jsonify@1.0.1",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "json5",
+    "version": "2.2.3",
+    "license": "MIT",
+    "author": "Aseem Kishore",
+    "source": "git+https://github.com/json5/json5.git",
+    "lock_key": "json5@2.2.3",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "keyv",
+    "version": "5.6.0",
+    "license": "MIT",
+    "author": "Jared Wray",
+    "source": "git+https://github.com/jaredwray/keyv.git",
+    "lock_key": "keyv@5.6.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "levn",
+    "version": "0.4.1",
+    "license": "MIT",
+    "author": "George Zahariev",
+    "source": "git://github.com/gkz/levn.git",
+    "lock_key": "levn@0.4.1",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "lightningcss-android-arm64",
+    "version": "1.32.0",
+    "license": "MPL-2.0",
+    "author": "",
+    "source": "git+https://github.com/parcel-bundler/lightningcss.git",
+    "lock_key": "lightningcss-android-arm64@1.32.0",
+    "direct_references": [],
+    "license_texts": [
+      "MPL-2.0.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "lightningcss-darwin-arm64",
+    "version": "1.32.0",
+    "license": "MPL-2.0",
+    "author": "",
+    "source": "git+https://github.com/parcel-bundler/lightningcss.git",
+    "lock_key": "lightningcss-darwin-arm64@1.32.0",
+    "direct_references": [],
+    "license_texts": [
+      "MPL-2.0.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "lightningcss-darwin-x64",
+    "version": "1.32.0",
+    "license": "MPL-2.0",
+    "author": "",
+    "source": "git+https://github.com/parcel-bundler/lightningcss.git",
+    "lock_key": "lightningcss-darwin-x64@1.32.0",
+    "direct_references": [],
+    "license_texts": [
+      "MPL-2.0.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "lightningcss-freebsd-x64",
+    "version": "1.32.0",
+    "license": "MPL-2.0",
+    "author": "",
+    "source": "git+https://github.com/parcel-bundler/lightningcss.git",
+    "lock_key": "lightningcss-freebsd-x64@1.32.0",
+    "direct_references": [],
+    "license_texts": [
+      "MPL-2.0.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "lightningcss-linux-arm-gnueabihf",
+    "version": "1.32.0",
+    "license": "MPL-2.0",
+    "author": "",
+    "source": "git+https://github.com/parcel-bundler/lightningcss.git",
+    "lock_key": "lightningcss-linux-arm-gnueabihf@1.32.0",
+    "direct_references": [],
+    "license_texts": [
+      "MPL-2.0.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "lightningcss-linux-arm64-gnu",
+    "version": "1.32.0",
+    "license": "MPL-2.0",
+    "author": "",
+    "source": "git+https://github.com/parcel-bundler/lightningcss.git",
+    "lock_key": "lightningcss-linux-arm64-gnu@1.32.0",
+    "direct_references": [],
+    "license_texts": [
+      "MPL-2.0.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "lightningcss-linux-arm64-musl",
+    "version": "1.32.0",
+    "license": "MPL-2.0",
+    "author": "",
+    "source": "git+https://github.com/parcel-bundler/lightningcss.git",
+    "lock_key": "lightningcss-linux-arm64-musl@1.32.0",
+    "direct_references": [],
+    "license_texts": [
+      "MPL-2.0.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "lightningcss-linux-x64-gnu",
+    "version": "1.32.0",
+    "license": "MPL-2.0",
+    "author": "",
+    "source": "git+https://github.com/parcel-bundler/lightningcss.git",
+    "lock_key": "lightningcss-linux-x64-gnu@1.32.0",
+    "direct_references": [],
+    "license_texts": [
+      "MPL-2.0.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "lightningcss-linux-x64-musl",
+    "version": "1.32.0",
+    "license": "MPL-2.0",
+    "author": "",
+    "source": "git+https://github.com/parcel-bundler/lightningcss.git",
+    "lock_key": "lightningcss-linux-x64-musl@1.32.0",
+    "direct_references": [],
+    "license_texts": [
+      "MPL-2.0.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "lightningcss-win32-arm64-msvc",
+    "version": "1.32.0",
+    "license": "MPL-2.0",
+    "author": "",
+    "source": "git+https://github.com/parcel-bundler/lightningcss.git",
+    "lock_key": "lightningcss-win32-arm64-msvc@1.32.0",
+    "direct_references": [],
+    "license_texts": [
+      "MPL-2.0.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "lightningcss-win32-x64-msvc",
+    "version": "1.32.0",
+    "license": "MPL-2.0",
+    "author": "",
+    "source": "git+https://github.com/parcel-bundler/lightningcss.git",
+    "lock_key": "lightningcss-win32-x64-msvc@1.32.0",
+    "direct_references": [],
+    "license_texts": [
+      "MPL-2.0.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "lightningcss",
+    "version": "1.32.0",
+    "license": "MPL-2.0",
+    "author": "",
+    "source": "git+https://github.com/parcel-bundler/lightningcss.git",
+    "lock_key": "lightningcss@1.32.0",
+    "direct_references": [],
+    "license_texts": [
+      "MPL-2.0.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "locate-path",
+    "version": "6.0.0",
+    "license": "MIT",
+    "author": "Sindre Sorhus",
+    "source": "git+https://github.com/sindresorhus/locate-path.git",
+    "lock_key": "locate-path@6.0.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "lru-cache",
+    "version": "11.5.3",
+    "license": "BlueOak-1.0.0",
+    "author": "Isaac Z. Schlueter",
+    "source": "git+ssh://git@github.com/isaacs/node-lru-cache.git",
+    "lock_key": "lru-cache@11.5.3",
+    "direct_references": [],
+    "license_texts": [
+      "BlueOak-1.0.0.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "lru-cache",
+    "version": "5.1.1",
+    "license": "ISC",
+    "author": "Isaac Z. Schlueter",
+    "source": "git://github.com/isaacs/node-lru-cache.git",
+    "lock_key": "lru-cache@5.1.1",
+    "direct_references": [],
+    "license_texts": [
+      "ISC.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "lucide-react",
+    "version": "0.546.0",
+    "license": "ISC",
+    "author": "Eric Fennis",
+    "source": "git+https://github.com/lucide-icons/lucide.git",
+    "lock_key": "lucide-react@0.546.0",
+    "direct_references": [
+      {
+        "manifest": "apps/web/package.json",
+        "kind": "dependencies"
+      },
+      {
+        "manifest": "apps/desktop/package.json",
+        "kind": "dependencies"
+      }
+    ],
+    "license_texts": [
+      "ISC.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "lucide-react",
+    "version": "1.63.0",
+    "license": "ISC",
+    "author": "Eric Fennis",
+    "source": "https://github.com/lucide-icons/lucide.git",
+    "lock_key": "lucide-react@1.63.0",
+    "direct_references": [
+      {
+        "manifest": "apps/web/package.json",
+        "kind": "dependencies"
+      },
+      {
+        "manifest": "apps/desktop/package.json",
+        "kind": "dependencies"
+      }
+    ],
+    "license_texts": [
+      "ISC.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "lz-string",
+    "version": "1.5.0",
+    "license": "MIT",
+    "author": "pieroxy",
+    "source": "git+https://github.com/pieroxy/lz-string.git",
+    "lock_key": "lz-string@1.5.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "magic-string",
+    "version": "0.30.21",
+    "license": "MIT",
+    "author": "Rich Harris",
+    "source": "git+https://github.com/Rich-Harris/magic-string.git",
+    "lock_key": "magic-string@0.30.21",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "marked",
+    "version": "14.0.0",
+    "license": "MIT",
+    "author": "Christopher Jeffrey",
+    "source": "git://github.com/markedjs/marked.git",
+    "lock_key": "marked@14.0.0",
+    "direct_references": [
+      {
+        "manifest": "apps/web/package.json",
+        "kind": "dependencies"
+      }
+    ],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "marked",
+    "version": "15.0.12",
+    "license": "MIT",
+    "author": "Christopher Jeffrey",
+    "source": "git://github.com/markedjs/marked.git",
+    "lock_key": "marked@15.0.12",
+    "direct_references": [
+      {
+        "manifest": "apps/web/package.json",
+        "kind": "dependencies"
+      }
+    ],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "min-indent",
+    "version": "1.0.1",
+    "license": "MIT",
+    "author": "James Kyle",
+    "source": "git+https://github.com/thejameskyle/min-indent.git",
+    "lock_key": "min-indent@1.0.1",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "minimatch",
+    "version": "10.2.6",
+    "license": "BlueOak-1.0.0",
+    "author": "Isaac Z. Schlueter",
+    "source": "git+ssh://git@github.com/isaacs/minimatch.git",
+    "lock_key": "minimatch@10.2.6",
+    "direct_references": [],
+    "license_texts": [
+      "BlueOak-1.0.0.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "minimatch",
+    "version": "11.0.9",
+    "license": "BlueOak-1.0.0",
+    "author": "Isaac Z. Schlueter",
+    "source": "git+ssh://git@github.com/isaacs/minimatch.git",
+    "lock_key": "minimatch@11.0.9",
+    "direct_references": [],
+    "license_texts": [
+      "BlueOak-1.0.0.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "monaco-editor",
+    "version": "0.57.0",
+    "license": "MIT",
+    "author": "Microsoft Corporation",
+    "source": "git+https://github.com/microsoft/monaco-editor.git",
+    "lock_key": "monaco-editor@0.57.0",
+    "direct_references": [
+      {
+        "manifest": "apps/desktop/package.json",
+        "kind": "dependencies"
+      }
+    ],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "motion-dom",
+    "version": "14.10.1",
+    "license": "MIT",
+    "author": "Matt Perry",
+    "source": "git+https://github.com/motiondivision/motion.git",
+    "lock_key": "motion-dom@14.10.1",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "motion-utils",
+    "version": "14.7.0",
+    "license": "MIT",
+    "author": "Matt Perry",
+    "source": "git+https://github.com/motiondivision/motion.git",
+    "lock_key": "motion-utils@14.7.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "ms",
+    "version": "2.1.3",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/vercel/ms.git",
+    "lock_key": "ms@2.1.3",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "nanoid",
+    "version": "3.3.20",
+    "license": "MIT",
+    "author": "Andrey Sitnik",
+    "source": "git+https://github.com/ai/nanoid.git",
+    "lock_key": "nanoid@3.3.20",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "natural-compare",
+    "version": "1.4.0",
+    "license": "MIT",
+    "author": "Lauri Rooden",
+    "source": "git://github.com/litejs/natural-compare-lite.git",
+    "lock_key": "natural-compare@1.4.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "node-releases",
+    "version": "2.0.60",
+    "license": "MIT",
+    "author": "Sergey Rubanov",
+    "source": "git+https://github.com/chicoxyzzy/node-releases.git",
+    "lock_key": "node-releases@2.0.60",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "obug",
+    "version": "2.2.1",
+    "license": "MIT",
+    "author": "Kevin Deng <sxzz@sxzz.moe>",
+    "source": "git+https://github.com/sxzz/obug.git",
+    "lock_key": "obug@2.2.1",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "optionator",
+    "version": "0.9.4",
+    "license": "MIT",
+    "author": "George Zahariev",
+    "source": "git://github.com/gkz/optionator.git",
+    "lock_key": "optionator@0.9.4",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "p-limit",
+    "version": "3.1.0",
+    "license": "MIT",
+    "author": "Sindre Sorhus",
+    "source": "git+https://github.com/sindresorhus/p-limit.git",
+    "lock_key": "p-limit@3.1.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "p-locate",
+    "version": "5.0.0",
+    "license": "MIT",
+    "author": "Sindre Sorhus",
+    "source": "git+https://github.com/sindresorhus/p-locate.git",
+    "lock_key": "p-locate@5.0.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "parse5-parser-stream",
+    "version": "8.1.0",
+    "license": "MIT",
+    "author": "Ivan Nikulin",
+    "source": "git://github.com/inikulin/parse5.git",
+    "lock_key": "parse5-parser-stream@8.1.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "parse5",
+    "version": "8.1.0",
+    "license": "MIT",
+    "author": "Ivan Nikulin",
+    "source": "git://github.com/inikulin/parse5.git",
+    "lock_key": "parse5@8.1.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "path-exists",
+    "version": "4.0.0",
+    "license": "MIT",
+    "author": "Sindre Sorhus",
+    "source": "git+https://github.com/sindresorhus/path-exists.git",
+    "lock_key": "path-exists@4.0.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "path-key",
+    "version": "3.1.1",
+    "license": "MIT",
+    "author": "Sindre Sorhus",
+    "source": "git+https://github.com/sindresorhus/path-key.git",
+    "lock_key": "path-key@3.1.1",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "pathe",
+    "version": "2.0.3",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/unjs/pathe.git",
+    "lock_key": "pathe@2.0.3",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "pg-cloudflare",
+    "version": "1.4.1",
+    "license": "MIT",
+    "author": "",
+    "source": "git://github.com/brianc/node-postgres.git",
+    "lock_key": "pg-cloudflare@1.4.1",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "pg-connection-string",
+    "version": "2.14.1",
+    "license": "MIT",
+    "author": "Blaine Bublitz",
+    "source": "git://github.com/brianc/node-postgres.git",
+    "lock_key": "pg-connection-string@2.14.1",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "pg-int8",
+    "version": "1.0.1",
+    "license": "ISC",
+    "author": "",
+    "source": "git+https://github.com/charmander/pg-int8.git",
+    "lock_key": "pg-int8@1.0.1",
+    "direct_references": [],
+    "license_texts": [
+      "ISC.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "pg-pool",
+    "version": "3.14.0",
+    "license": "MIT",
+    "author": "Brian M. Carlson",
+    "source": "git://github.com/brianc/node-postgres.git",
+    "lock_key": "pg-pool@3.14.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "pg-protocol",
+    "version": "1.16.1",
+    "license": "MIT",
+    "author": "",
+    "source": "git://github.com/brianc/node-postgres.git",
+    "lock_key": "pg-protocol@1.16.1",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "pg-types",
+    "version": "2.2.0",
+    "license": "MIT",
+    "author": "Brian M. Carlson",
+    "source": "git://github.com/brianc/node-pg-types.git",
+    "lock_key": "pg-types@2.2.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "pg",
+    "version": "8.23.1",
+    "license": "MIT",
+    "author": "Brian Carlson",
+    "source": "git://github.com/brianc/node-postgres.git",
+    "lock_key": "pg@8.23.1",
+    "direct_references": [
+      {
+        "manifest": "services/api/package.json",
+        "kind": "dependencies"
+      }
+    ],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "pgpass",
+    "version": "1.0.5",
+    "license": "MIT",
+    "author": "Hannes Hörl",
+    "source": "git+https://github.com/hoegaarden/pgpass.git",
+    "lock_key": "pgpass@1.0.5",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "picocolors",
+    "version": "1.1.1",
+    "license": "ISC",
+    "author": "Alexey Raspopov",
+    "source": "git+https://github.com/alexeyraspopov/picocolors.git",
+    "lock_key": "picocolors@1.1.1",
+    "direct_references": [],
+    "license_texts": [
+      "ISC.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "picomatch",
+    "version": "4.0.7",
+    "license": "MIT",
+    "author": "Jon Schlinkert",
+    "source": "git+https://github.com/micromatch/picomatch.git",
+    "lock_key": "picomatch@4.0.7",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "postcss",
+    "version": "8.5.31",
+    "license": "MIT",
+    "author": "Andrey Sitnik",
+    "source": "git+https://github.com/postcss/postcss.git",
+    "lock_key": "postcss@8.5.31",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "postgres-array",
+    "version": "2.0.0",
+    "license": "MIT",
+    "author": "Ben Drucker",
+    "source": "git+https://github.com/bendrucker/postgres-array.git",
+    "lock_key": "postgres-array@2.0.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "postgres-bytea",
+    "version": "1.0.1",
+    "license": "MIT",
+    "author": "Ben Drucker",
+    "source": "git+https://github.com/bendrucker/postgres-bytea.git",
+    "lock_key": "postgres-bytea@1.0.1",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "postgres-date",
+    "version": "1.0.7",
+    "license": "MIT",
+    "author": "Ben Drucker",
+    "source": "git+https://github.com/bendrucker/postgres-date.git",
+    "lock_key": "postgres-date@1.0.7",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "postgres-interval",
+    "version": "1.2.0",
+    "license": "MIT",
+    "author": "Ben Drucker",
+    "source": "git+https://github.com/bendrucker/postgres-interval.git",
+    "lock_key": "postgres-interval@1.2.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "prelude-ls",
+    "version": "1.2.1",
+    "license": "MIT",
+    "author": "George Zahariev",
+    "source": "git://github.com/gkz/prelude-ls.git",
+    "lock_key": "prelude-ls@1.2.1",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "prettier",
+    "version": "3.9.10",
+    "license": "MIT",
+    "author": "James Long",
+    "source": "git+https://github.com/prettier/prettier.git",
+    "lock_key": "prettier@3.9.10",
+    "direct_references": [
+      {
+        "manifest": "package.json",
+        "kind": "devDependencies"
+      }
+    ],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "pretty-format",
+    "version": "27.5.1",
+    "license": "MIT",
+    "author": "James Kyle",
+    "source": "git+https://github.com/facebook/jest.git",
+    "lock_key": "pretty-format@27.5.1",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "punycode",
+    "version": "2.3.1",
+    "license": "MIT",
+    "author": "Mathias Bynens",
+    "source": "git+https://github.com/mathiasbynens/punycode.js.git",
+    "lock_key": "punycode@2.3.1",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "qified",
+    "version": "0.10.1",
+    "license": "MIT",
+    "author": "Jared Wray",
+    "source": "git+https://github.com/jaredwray/qified.git",
+    "lock_key": "qified@0.10.1",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "react-dom",
+    "version": "19.3.1",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/react/react.git",
+    "lock_key": "react-dom@19.3.1",
+    "direct_references": [
+      {
+        "manifest": "apps/web/package.json",
+        "kind": "dependencies"
+      },
+      {
+        "manifest": "apps/desktop/package.json",
+        "kind": "dependencies"
+      }
+    ],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "react-hook-form",
+    "version": "7.90.0",
+    "license": "MIT",
+    "author": "Beier",
+    "source": "git+https://github.com/react-hook-form/react-hook-form.git",
+    "lock_key": "react-hook-form@7.90.0",
+    "direct_references": [
+      {
+        "manifest": "apps/desktop/package.json",
+        "kind": "dependencies"
+      }
+    ],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "react-icons",
+    "version": "5.7.0",
+    "license": "MIT",
+    "author": "Goran Gajic",
+    "source": "git+ssh://git@github.com/react-icons/react-icons.git",
+    "lock_key": "react-icons@5.7.0",
+    "direct_references": [
+      {
+        "manifest": "apps/web/package.json",
+        "kind": "dependencies"
+      },
+      {
+        "manifest": "apps/desktop/package.json",
+        "kind": "dependencies"
+      }
+    ],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "react-is",
+    "version": "17.0.2",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/facebook/react.git",
+    "lock_key": "react-is@17.0.2",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "react-refresh",
+    "version": "0.18.0",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/facebook/react.git",
+    "lock_key": "react-refresh@0.18.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "react-remove-scroll-bar",
+    "version": "2.3.8",
+    "license": "MIT",
+    "author": "Anton Korzunov",
+    "source": "git+https://github.com/theKashey/react-remove-scroll-bar.git",
+    "lock_key": "react-remove-scroll-bar@2.3.8",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "react-remove-scroll",
+    "version": "2.7.2",
+    "license": "MIT",
+    "author": "Anton Korzunov",
+    "source": "git+https://github.com/theKashey/react-remove-scroll.git",
+    "lock_key": "react-remove-scroll@2.7.2",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "react-style-singleton",
+    "version": "2.2.3",
+    "license": "MIT",
+    "author": "Anton Korzunov",
+    "source": "git+https://github.com/theKashey/react-style-singleton.git",
+    "lock_key": "react-style-singleton@2.2.3",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "react",
+    "version": "19.3.1",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/react/react.git",
+    "lock_key": "react@19.3.1",
+    "direct_references": [
+      {
+        "manifest": "apps/web/package.json",
+        "kind": "dependencies"
+      },
+      {
+        "manifest": "apps/desktop/package.json",
+        "kind": "dependencies"
+      }
+    ],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "redent",
+    "version": "3.0.0",
+    "license": "MIT",
+    "author": "Sindre Sorhus",
+    "source": "git+https://github.com/sindresorhus/redent.git",
+    "lock_key": "redent@3.0.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "rollup",
+    "version": "4.65.0",
+    "license": "MIT",
+    "author": "Rich Harris",
+    "source": "git+https://github.com/rollup/rollup.git",
+    "lock_key": "rollup@4.65.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "saxes",
+    "version": "6.0.0",
+    "license": "ISC",
+    "author": "Louis-Dominique Dubeau",
+    "source": "git+https://github.com/lddubeau/saxes.git",
+    "lock_key": "saxes@6.0.0",
+    "direct_references": [],
+    "license_texts": [
+      "ISC.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "scheduler",
+    "version": "0.28.0",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/react/react.git",
+    "lock_key": "scheduler@0.28.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "semver",
+    "version": "6.3.1",
+    "license": "ISC",
+    "author": "GitHub Inc.",
+    "source": "git+https://github.com/npm/node-semver.git",
+    "lock_key": "semver@6.3.1",
+    "direct_references": [],
+    "license_texts": [
+      "ISC.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "semver",
+    "version": "7.8.6",
+    "license": "ISC",
+    "author": "GitHub Inc.",
+    "source": "git+https://github.com/npm/node-semver.git",
+    "lock_key": "semver@7.8.6",
+    "direct_references": [],
+    "license_texts": [
+      "ISC.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "shebang-command",
+    "version": "2.0.0",
+    "license": "MIT",
+    "author": "Kevin Mårtensson",
+    "source": "git+https://github.com/kevva/shebang-command.git",
+    "lock_key": "shebang-command@2.0.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "shebang-regex",
+    "version": "3.0.0",
+    "license": "MIT",
+    "author": "Sindre Sorhus",
+    "source": "git+https://github.com/sindresorhus/shebang-regex.git",
+    "lock_key": "shebang-regex@3.0.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "siginfo",
+    "version": "2.0.0",
+    "license": "ISC",
+    "author": "Emil Bay",
+    "source": "git+https://github.com/emilbayes/siginfo.git",
+    "lock_key": "siginfo@2.0.0",
+    "direct_references": [],
+    "license_texts": [
+      "ISC.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "source-map-js",
+    "version": "1.2.2",
+    "license": "BSD-3-Clause",
+    "author": "Valentin 7rulnik Semirulnik",
+    "source": "git+https://github.com/7rulnik/source-map-js.git",
+    "lock_key": "source-map-js@1.2.2",
+    "direct_references": [],
+    "license_texts": [
+      "BSD-3-Clause.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "split2",
+    "version": "4.2.0",
+    "license": "ISC",
+    "author": "Matteo Collina",
+    "source": "git+https://github.com/mcollina/split2.git",
+    "lock_key": "split2@4.2.0",
+    "direct_references": [],
+    "license_texts": [
+      "ISC.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "stackback",
+    "version": "0.0.2",
+    "license": "MIT",
+    "author": "Roman Shtylman",
+    "source": "git://github.com/shtylman/node-stackback.git",
+    "lock_key": "stackback@0.0.2",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "state-local",
+    "version": "1.0.7",
+    "license": "MIT",
+    "author": "Suren Atoyan",
+    "source": "git+https://github.com/suren-atoyan/state-local",
+    "lock_key": "state-local@1.0.7",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "std-env",
+    "version": "4.3.0",
+    "license": "MIT",
+    "author": "",
+    "source": "unjs/std-env",
+    "lock_key": "std-env@4.3.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "strip-indent",
+    "version": "3.0.0",
+    "license": "MIT",
+    "author": "Sindre Sorhus",
+    "source": "git+https://github.com/sindresorhus/strip-indent.git",
+    "lock_key": "strip-indent@3.0.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "tailwind-merge",
+    "version": "3.7.0",
+    "license": "MIT",
+    "author": "Dany Castillo",
+    "source": "https://github.com/dcastil/tailwind-merge.git",
+    "lock_key": "tailwind-merge@3.7.0",
+    "direct_references": [
+      {
+        "manifest": "apps/web/package.json",
+        "kind": "dependencies"
+      }
+    ],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "tailwindcss",
+    "version": "4.3.3",
+    "license": "MIT",
+    "author": "",
+    "source": "https://github.com/tailwindlabs/tailwindcss.git",
+    "lock_key": "tailwindcss@4.3.3",
+    "direct_references": [
+      {
+        "manifest": "apps/web/package.json",
+        "kind": "dependencies"
+      },
+      {
+        "manifest": "apps/desktop/package.json",
+        "kind": "devDependencies"
+      }
+    ],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "tapable",
+    "version": "2.3.3",
+    "license": "MIT",
+    "author": "Tobias Koppers @sokra",
+    "source": "git+ssh://git@github.com/webpack/tapable.git",
+    "lock_key": "tapable@2.3.3",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "tinybench",
+    "version": "2.9.0",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/tinylibs/tinybench.git",
+    "lock_key": "tinybench@2.9.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "tinyexec",
+    "version": "1.5.1",
+    "license": "MIT",
+    "author": "James Garbutt",
+    "source": "git+https://github.com/tinylibs/tinyexec.git",
+    "lock_key": "tinyexec@1.5.1",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "tinyglobby",
+    "version": "0.2.17",
+    "license": "MIT",
+    "author": "Superchupu",
+    "source": "git+https://github.com/SuperchupuDev/tinyglobby.git",
+    "lock_key": "tinyglobby@0.2.17",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "tinyrainbow",
+    "version": "3.2.1",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/tinylibs/tinyrainbow.git",
+    "lock_key": "tinyrainbow@3.2.1",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "tldts-core",
+    "version": "7.4.20",
+    "license": "MIT",
+    "author": "Rémi Berson",
+    "source": "git+ssh://git@github.com/remusao/tldts.git",
+    "lock_key": "tldts-core@7.4.20",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "tldts",
+    "version": "7.4.19",
+    "license": "MIT",
+    "author": "Rémi Berson",
+    "source": "git+ssh://git@github.com/remusao/tldts.git",
+    "lock_key": "tldts@7.4.19",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "tough-cookie",
+    "version": "6.1.0",
+    "license": "BSD-3-Clause",
+    "author": "Jeremy Stashewsky",
+    "source": "git://github.com/salesforce/tough-cookie.git",
+    "lock_key": "tough-cookie@6.1.0",
+    "direct_references": [],
+    "license_texts": [
+      "BSD-3-Clause.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "tr46",
+    "version": "7.0.0",
+    "license": "MIT",
+    "author": "Sebastian Mayr",
+    "source": "git+https://github.com/jsdom/tr46.git",
+    "lock_key": "tr46@7.0.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "ts-api-utils",
+    "version": "2.5.0",
+    "license": "MIT",
+    "author": "JoshuaKGoldberg",
+    "source": "git+https://github.com/JoshuaKGoldberg/ts-api-utils.git",
+    "lock_key": "ts-api-utils@2.5.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "tslib",
+    "version": "2.9.1",
+    "license": "0BSD",
+    "author": "Microsoft Corp.",
+    "source": "git+https://github.com/Microsoft/tslib.git",
+    "lock_key": "tslib@2.9.1",
+    "direct_references": [],
+    "license_texts": [
+      "0BSD.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "type-check",
+    "version": "0.4.0",
+    "license": "MIT",
+    "author": "George Zahariev",
+    "source": "git://github.com/gkz/type-check.git",
+    "lock_key": "type-check@0.4.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "typescript-eslint",
+    "version": "8.74.0",
+    "license": "MIT",
+    "author": "",
+    "source": "https://github.com/typescript-eslint/typescript-eslint.git",
+    "lock_key": "typescript-eslint@8.74.0",
+    "direct_references": [
+      {
+        "manifest": "apps/desktop/package.json",
+        "kind": "devDependencies"
+      }
+    ],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "typescript",
+    "version": "5.9.3",
+    "license": "Apache-2.0",
+    "author": "Microsoft Corp.",
+    "source": "git+https://github.com/microsoft/TypeScript.git",
+    "lock_key": "typescript@5.9.3",
+    "direct_references": [
+      {
+        "manifest": "apps/web/package.json",
+        "kind": "devDependencies"
+      },
+      {
+        "manifest": "apps/desktop/package.json",
+        "kind": "devDependencies"
+      }
+    ],
+    "license_texts": [
+      "Apache-2.0.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "undici",
+    "version": "8.12.4",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/nodejs/undici.git",
+    "lock_key": "undici@8.12.4",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "update-browserslist-db",
+    "version": "1.3.4",
+    "license": "MIT",
+    "author": "Andrey Sitnik",
+    "source": "git+https://github.com/browserslist/update-db.git",
+    "lock_key": "update-browserslist-db@1.3.4",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "uri-js",
+    "version": "4.4.1",
+    "license": "BSD-2-Clause",
+    "author": "Gary Court",
+    "source": "git+ssh://git@github.com/garycourt/uri-js.git",
+    "lock_key": "uri-js@4.4.1",
+    "direct_references": [],
+    "license_texts": [
+      "BSD-2-Clause.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "use-callback-ref",
+    "version": "1.3.3",
+    "license": "MIT",
+    "author": "theKashey",
+    "source": "git+https://github.com/theKashey/use-callback-ref.git",
+    "lock_key": "use-callback-ref@1.3.3",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "use-sidecar",
+    "version": "1.1.3",
+    "license": "MIT",
+    "author": "theKashey",
+    "source": "git+https://github.com/theKashey/use-sidecar.git",
+    "lock_key": "use-sidecar@1.1.3",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "use-sync-external-store",
+    "version": "1.7.0",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/react/react.git",
+    "lock_key": "use-sync-external-store@1.7.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "vite",
+    "version": "7.3.7",
+    "license": "MIT",
+    "author": "Evan You",
+    "source": "git+https://github.com/vitejs/vite.git",
+    "lock_key": "vite@7.3.7",
+    "direct_references": [
+      {
+        "manifest": "apps/web/package.json",
+        "kind": "devDependencies"
+      },
+      {
+        "manifest": "apps/desktop/package.json",
+        "kind": "devDependencies"
+      }
+    ],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "vitest",
+    "version": "4.1.11",
+    "license": "MIT",
+    "author": "Anthony Fu <anthonyfu117@hotmail.com>",
+    "source": "git+https://github.com/vitest-dev/vitest.git",
+    "lock_key": "vitest@4.1.11",
+    "direct_references": [
+      {
+        "manifest": "apps/desktop/package.json",
+        "kind": "devDependencies"
+      }
+    ],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "w3c-xmlserializer",
+    "version": "6.0.0",
+    "license": "MIT",
+    "author": "",
+    "source": "git+https://github.com/jsdom/w3c-xmlserializer.git",
+    "lock_key": "w3c-xmlserializer@6.0.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "webidl-conversions",
+    "version": "8.0.1",
+    "license": "BSD-2-Clause",
+    "author": "Domenic Denicola",
+    "source": "git+https://github.com/jsdom/webidl-conversions.git",
+    "lock_key": "webidl-conversions@8.0.1",
+    "direct_references": [],
+    "license_texts": [
+      "BSD-2-Clause.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "whatwg-mimetype",
+    "version": "5.0.0",
+    "license": "MIT",
+    "author": "Domenic Denicola",
+    "source": "git+https://github.com/jsdom/whatwg-mimetype.git",
+    "lock_key": "whatwg-mimetype@5.0.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "whatwg-url",
+    "version": "17.3.0",
+    "license": "MIT",
+    "author": "Sebastian Mayr",
+    "source": "git+https://github.com/jsdom/whatwg-url.git",
+    "lock_key": "whatwg-url@17.3.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "which",
+    "version": "2.0.2",
+    "license": "ISC",
+    "author": "Isaac Z. Schlueter",
+    "source": "git://github.com/isaacs/node-which.git",
+    "lock_key": "which@2.0.2",
+    "direct_references": [],
+    "license_texts": [
+      "ISC.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "why-is-node-running",
+    "version": "2.3.0",
+    "license": "MIT",
+    "author": "Mathias Buus",
+    "source": "git+https://github.com/mafintosh/why-is-node-running.git",
+    "lock_key": "why-is-node-running@2.3.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "word-wrap",
+    "version": "1.2.5",
+    "license": "MIT",
+    "author": "Jon Schlinkert",
+    "source": "git+https://github.com/jonschlinkert/word-wrap.git",
+    "lock_key": "word-wrap@1.2.5",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "xml-name-validator",
+    "version": "5.0.0",
+    "license": "Apache-2.0",
+    "author": "Domenic Denicola",
+    "source": "git+https://github.com/jsdom/xml-name-validator.git",
+    "lock_key": "xml-name-validator@5.0.0",
+    "direct_references": [],
+    "license_texts": [
+      "Apache-2.0.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "xmlchars",
+    "version": "2.2.0",
+    "license": "MIT",
+    "author": "Louis-Dominique Dubeau",
+    "source": "git+https://github.com/lddubeau/xmlchars.git",
+    "lock_key": "xmlchars@2.2.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "xtend",
+    "version": "4.0.2",
+    "license": "MIT",
+    "author": "Raynos",
+    "source": "git://github.com/Raynos/xtend.git",
+    "lock_key": "xtend@4.0.2",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "yallist",
+    "version": "3.1.1",
+    "license": "ISC",
+    "author": "Isaac Z. Schlueter",
+    "source": "git+https://github.com/isaacs/yallist.git",
+    "lock_key": "yallist@3.1.1",
+    "direct_references": [],
+    "license_texts": [
+      "ISC.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "yocto-queue",
+    "version": "0.1.0",
+    "license": "MIT",
+    "author": "Sindre Sorhus",
+    "source": "git+https://github.com/sindresorhus/yocto-queue.git",
+    "lock_key": "yocto-queue@0.1.0",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "zod-validation-error",
+    "version": "4.0.2",
+    "license": "MIT",
+    "author": "Dimitrios C. Michalakos",
+    "source": "git://github.com/causaly/zod-validation-error.git",
+    "lock_key": "zod-validation-error@4.0.2",
+    "direct_references": [],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "zod",
+    "version": "4.6.7",
+    "license": "MIT",
+    "author": "Colin McDonnell",
+    "source": "git+https://github.com/colinhacks/zod.git",
+    "lock_key": "zod@4.6.7",
+    "direct_references": [
+      {
+        "manifest": "apps/desktop/package.json",
+        "kind": "dependencies"
+      },
+      {
+        "manifest": "packages/shared-types/package.json",
+        "kind": "dependencies"
+      }
+    ],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "zustand",
+    "version": "4.5.7",
+    "license": "MIT",
+    "author": "Paul Henschel",
+    "source": "git+https://github.com/pmndrs/zustand.git",
+    "lock_key": "zustand@4.5.7",
+    "direct_references": [
+      {
+        "manifest": "apps/desktop/package.json",
+        "kind": "dependencies"
+      }
+    ],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  },
+  {
+    "name": "zustand",
+    "version": "5.0.16",
+    "license": "MIT",
+    "author": "Paul Henschel",
+    "source": "git+https://github.com/pmndrs/zustand.git",
+    "lock_key": "zustand@5.0.16",
+    "direct_references": [
+      {
+        "manifest": "apps/desktop/package.json",
+        "kind": "dependencies"
+      }
+    ],
+    "license_texts": [
+      "MIT.txt"
+    ],
+    "license_review_status": "single_declared_license_identifier"
+  }
+]

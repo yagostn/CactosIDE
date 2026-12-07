@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Bot, Check, ChevronDown, Copy, FolderPlus, GitBranch, MessageSquare, MoreHorizontal, SquareTerminal, Trash2, TriangleAlert } from 'lucide-react';
+import { Bot, Check, ChevronDown, Copy, FolderPlus, GitBranch, MoreHorizontal, SquareTerminal, Trash2, TriangleAlert } from 'lucide-react';
 import type { AgentSessionRecord } from '@cactos-ide/shared-types';
 import { agentDisplayName, agentLogo } from '../../lib/agent-meta';
 import {
@@ -66,13 +66,16 @@ export function ProjectCard({
   const title = item.branch ?? 'HEAD desanexado';
   const folder = basename(item.path);
   const live = sessions.filter((session) => agentStatusKind(session.status) !== 'none');
-  const [agentsOpen, setAgentsOpen] = useState(true);
+  const [agentsOpen, setAgentsOpen] = useState(false);
   const [switchBranchOpen, setSwitchBranchOpen] = useState(false);
   const [removedAgents, setRemovedAgents] = useState<string[]>(() => readJson(REMOVED_AGENT_ROWS_KEY, [], isStringList));
   const shownAgents = agents.filter((row) => !removedAgents.includes(row.id));
   useEffect(() => writeJson(REMOVED_AGENT_ROWS_KEY, removedAgents), [removedAgents]);
-  const dot = activity === 'attention' ? 'attention' : activity === 'running' ? 'active' : 'complete';
-  const dotLabel = activity === 'attention' ? 'Aguardando intervenção ou permissão' : activity === 'running' ? 'Agente ou terminal em execução' : 'Tudo finalizado';
+  const dot = activity === 'running' ? 'active' : activity;
+  const dotLabel = activity === 'attention' ? 'Aguardando intervenção ou permissão' : activity === 'error' ? 'Um agente terminou com erro' : activity === 'running' ? 'Agente ou terminal em execução' : 'Tudo finalizado';
+  const groups = groupByState(shownAgents);
+  // Só terminais comuns: não há logo para resumir, então as linhas aparecem direto.
+  const listOpen = groups.length === 0 || agentsOpen;
 
   return (
     <div className="cx-card" data-active={active || undefined} data-layout={layout}>
@@ -145,20 +148,24 @@ export function ProjectCard({
       <SwitchBranchDialog open={switchBranchOpen} onOpenChange={setSwitchBranchOpen} projectPath={item.path} currentBranch={item.branch} onChanged={onBranchChanged} onOpenExistingWorktree={onOpenExistingWorktree} />
       {layout === 'detailed' && show('agent') && shownAgents.length > 0 && (
         <div className="cx-agents" role="group" aria-label="Agentes">
-          {shownAgents.length > 1 && (
-            <button type="button" className="cx-agents-head" aria-expanded={agentsOpen} onClick={() => setAgentsOpen((value) => !value)}>
-              <span>{shownAgents.length} {shownAgents.some((row) => row.source === 'terminal') ? 'sessões' : 'agentes'}</span>
-              <ChevronDown size={13} aria-hidden data-open={agentsOpen} />
+          {groups.length > 0 && (
+            <button type="button" className="cx-agents-summary" aria-expanded={agentsOpen} aria-label={summaryLabel(groups)} title={summaryLabel(groups)} onClick={() => setAgentsOpen((value) => !value)}>
+              {groups.map((group) => (
+                <span className="cx-agents-group" data-state={group.state} key={group.state}>
+                  <StateMark state={group.state} />
+                  <span className="cx-agents-stack">{group.agentIds.map((id) => <span key={id}><AgentGlyph agentId={id} /></span>)}</span>
+                </span>
+              ))}
+              <ChevronDown size={14} aria-hidden data-open={agentsOpen} />
             </button>
           )}
-          {(shownAgents.length === 1 || agentsOpen) && shownAgents.map((row) => (
+          {listOpen && shownAgents.map((row) => (
             <div key={`${row.source === 'chat' ? 'chat' : 'terminal'}:${row.id}`} className="cx-agent-row-wrap">
             <button type="button" className="cx-agent-row" data-state={row.state} aria-label={rowLabel(row)} title={rowLabel(row)} onClick={() => row.source === 'chat' ? onOpenAgentSession(row.id) : onOpenCliAgentTab(row.id)}>
-              <span className="cx-agent-state" aria-label={row.source === 'terminal' ? 'Terminal aberto' : STATE_LABEL[row.state]} role="img">
-                {row.state === 'open' ? <span className="cx-agent-pulse" aria-hidden /> : row.state === 'done' ? <Check size={12} aria-hidden /> : row.state === 'error' ? <TriangleAlert size={12} aria-hidden /> : <span className="cx-agent-pulse" aria-hidden />}
+              <span className="cx-agent-state" aria-label={row.source === 'terminal' && row.state === 'open' ? 'Terminal aberto' : STATE_LABEL[row.state]} role="img">
+                <StateMark state={row.state} />
               </span>
               {row.agentId && <AgentGlyph agentId={row.agentId} />}
-              <span className="cx-agent-source" role="img" aria-label={row.source === 'cli' ? 'Terminal CLI' : row.source === 'terminal' ? 'Terminal' : 'Chat'}>{row.source === 'chat' ? <MessageSquare size={13} aria-hidden /> : <SquareTerminal size={13} aria-hidden />}</span>
               <span className="cx-truncate cx-agent-title">{row.title}</span>
               {row.elapsed && <span className="cx-agent-elapsed">{row.elapsed}</span>}
             </button>
@@ -174,7 +181,29 @@ export function ProjectCard({
   );
 }
 
-const STATE_LABEL: Record<AgentRow['state'], string> = { running: 'Executando', waiting: 'Aguardando', error: 'Com erro', done: 'Concluído', open: 'Aba CLI aberta' };
+const STATE_LABEL: Record<AgentRow['state'], string> = { running: 'Executando', waiting: 'Aguardando confirmação', error: 'Com erro', done: 'Concluído', open: 'Terminal aberto' };
+
+type RowState = AgentRow['state'];
+
+/** Executando gira em amarelo, confirmação em laranja, erro em vermelho e concluído em verde. */
+function StateMark({ state }: { state: RowState }) {
+  return (
+    <span className="cx-state-mark" data-state={state} aria-hidden>
+      {state === 'done' ? <Check size={9} strokeWidth={3.5} /> : state === 'error' ? <TriangleAlert size={12} /> : null}
+    </span>
+  );
+}
+
+/** Um grupo por estado, com cada IA uma única vez. Terminal sem agente não entra. */
+function groupByState(rows: AgentRow[]): Array<{ state: RowState; agentIds: string[]; count: number }> {
+  return (['waiting', 'error', 'running', 'done'] as const).flatMap((state) => {
+    const own = rows.filter((row) => row.agentId && row.state === state);
+    return own.length ? [{ state, agentIds: [...new Set(own.map((row) => row.agentId!))], count: own.length }] : [];
+  });
+}
+
+const summaryLabel = (groups: ReturnType<typeof groupByState>) =>
+  `Agentes: ${groups.map((group) => `${group.count} ${STATE_LABEL[group.state].toLowerCase()} (${group.agentIds.map(agentDisplayName).join(', ')})`).join('; ')}`;
 
 function rowLabel(row: AgentRow): string {
   return row.source === 'terminal' ? `Terminal · ${row.title}` : `${row.source === 'cli' ? 'CLI' : 'Chat'} · ${row.agentName} · ${row.title}`;
