@@ -34,13 +34,15 @@ fn agent_spec(agent_id: &str) -> Option<EnvironmentToolSpec> {
         .find(|spec| spec.category == "agent" && spec.id == agent_id)
 }
 
-/// Apenas fluxos de login oficiais; Gemini autentica na primeira execução interativa.
+/// Apenas fluxos de login oficiais; os comandos são iniciados somente após ação explícita do usuário.
 pub(crate) fn login_spec(agent_id: &str) -> Option<(EnvironmentToolSpec, &'static [&'static str])> {
     let args: &'static [&'static str] = match agent_id {
         "claude" => &["auth", "login"],
         "codex" => &["login"],
         "gemini" => &[],
         "copilot" => &["login"],
+        "cline" => &["auth"],
+        "mistral-vibe" => &["--setup"],
         _ => return None,
     };
     Some((agent_spec(agent_id)?, args))
@@ -393,6 +395,8 @@ mod tests {
             "copilot",
             "cursor-agent",
             "kiro-cli",
+            "cline",
+            "mistral-vibe",
         ] {
             assert!(agent_spec(id).is_some(), "{id}");
         }
@@ -406,6 +410,8 @@ mod tests {
             agent_spec("kiro-cli").unwrap().compatibility,
             "detected-only"
         );
+        assert_eq!(agent_spec("cline").unwrap().executable, "cline");
+        assert_eq!(agent_spec("mistral-vibe").unwrap().executable, "vibe");
     }
 
     #[test]
@@ -418,7 +424,20 @@ mod tests {
         assert_eq!(login_spec("claude").unwrap().1, &["auth", "login"]);
         assert_eq!(login_spec("codex").unwrap().1, &["login"]);
         assert!(login_spec("gemini").unwrap().1.is_empty());
+        assert_eq!(login_spec("cline").unwrap().1, &["auth"]);
+        assert_eq!(login_spec("mistral-vibe").unwrap().1, &["--setup"]);
         assert!(login_spec("rm -rf /").is_none());
+    }
+
+    #[test]
+    fn cline_e_vibe_sao_detectados_como_cli_sem_capacidades_de_chat() {
+        for (id, executable) in [("cline", "cline"), ("mistral-vibe", "vibe")] {
+            let spec = agent_spec(id).expect("agente registrado no inventário");
+            assert_eq!(spec.executable, executable);
+            assert_eq!(spec.compatibility, "detected-only");
+            assert!(spec.capabilities.contains(&"cli-detected"));
+            assert!(!spec.capabilities.contains(&"chat"));
+        }
     }
 
     #[cfg(unix)]

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { AGENT_CATALOG, PERMISSION_MODES, agentDefinition } from './agent-catalog';
+import { AGENT_CATALOG, PERMISSION_MODES, TERMINAL_ONLY_AGENT_IDS, agentDefinition } from './agent-catalog';
+import { authLabel, hasAuthStatusCommand } from './agent-auth';
 import { buildAgentCommand } from './agent-command';
 import { AGENT_SETTINGS_KEY, defaultHostSettings, effectiveMode, hostSettings, isEnabled, parseExtraArgs, readAgentSettings, resolveDefaultAgent, updateAgent, updateHost, writeAgentSettings } from './agent-settings';
 
@@ -16,6 +17,18 @@ describe('catálogo', () => {
   it('os 7 agentes prioritários e os secundários existem; secundários só têm documentação', () => {
     for (const id of ['claude', 'codex', 'gemini', 'copilot', 'cursor-agent', 'kiro-cli', 'opencode']) expect(agentDefinition(id)?.category).toBe('principal');
     expect(AGENT_CATALOG.filter((a) => a.category === 'secundario').length).toBeGreaterThan(0);
+  });
+  it.each([
+    ['cline', 'cline', ['auth'], 'npm install -g cline'],
+    ['mistral-vibe', 'vibe', ['--setup'], 'uv tool install --python 3.14 mistral-vibe'],
+  ] as const)('%s possui comandos oficiais e fica restrito ao terminal', (id, executable, loginArgs, installCommand) => {
+    const agent = agentDefinition(id);
+    expect(agent).toMatchObject({ category: 'principal', executable, os: ['macos', 'windows', 'linux'], loginArgs, statusArgs: null, verified: false });
+    expect(agent?.install[0].command).toBe(installCommand);
+    expect(agent?.modes).toEqual({ own: { args: [] }, ask: null, auto: null, full: null });
+    expect(TERMINAL_ONLY_AGENT_IDS).toContain(id);
+    expect(hasAuthStatusCommand(id)).toBe(false);
+    expect(authLabel(id, undefined).text).toBe('Login não verificável');
   });
   it('nenhum argumento do catálogo contém espaços ou metacaracteres de shell', () => {
     for (const agent of AGENT_CATALOG) for (const mode of PERMISSION_MODES) for (const arg of agent.modes[mode]?.args ?? []) expect(arg).toMatch(/^[A-Za-z0-9._:=/@+,-]+$/);

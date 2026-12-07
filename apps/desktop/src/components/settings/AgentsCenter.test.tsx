@@ -55,9 +55,11 @@ describe('Central de agentes', () => {
     expect(installed.getByText('Claude Code')).toBeInTheDocument();
     const available = within(screen.getByRole('list', { name: 'Agentes disponíveis para instalar' }));
     expect(available.queryByText('Kiro CLI')).not.toBeInTheDocument();
+    expect(available.getByText('Cline CLI')).toBeInTheDocument();
+    expect(available.getByText('Mistral Vibe')).toBeInTheDocument();
     // agentes fora do catálogo padrão (Aider, Goose…) não são oferecidos quando ausentes
     expect(available.queryByText('Aider')).not.toBeInTheDocument();
-    expect(available.queryAllByRole('listitem')).toHaveLength(0);
+    expect(available.queryAllByRole('listitem')).toHaveLength(2);
     expect(available.queryByText('Claude Code')).not.toBeInTheDocument();
   });
 
@@ -183,8 +185,32 @@ describe('Central de agentes', () => {
     setup();
     const list = await screen.findByRole('list', { name: 'Agentes disponíveis para instalar' });
     expect(within(list).queryByText('OpenCode')).not.toBeInTheDocument();
+    expect(within(list).getByText('npm install -g cline')).toBeInTheDocument();
+    expect(within(list).getByText('uv tool install --python 3.14 mistral-vibe')).toBeInTheDocument();
+    expect(within(list).getAllByText('Terminal')).toHaveLength(2);
     expect(within(list).queryByText('Não verificado')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Instalar$/ })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['cline', 'Cline CLI'],
+    ['mistral-vibe', 'Mistral Vibe'],
+  ])('%s é detectado como terminal, mantém login não verificável e só inicia login após clique', async (id, name) => {
+    mocks.detect.mockImplementation(async (ids: string[], onResult: (probe: unknown) => void) => {
+      for (const itemId of ids) {
+        const result = probe(itemId);
+        if (itemId === id) onResult({ ...result, agent: { ...result.agent, path: `/usr/bin/${id === 'mistral-vibe' ? 'vibe' : 'cline'}`, detected: true } });
+        else onResult(result);
+      }
+      return { firstMs: 1, totalMs: 2 };
+    });
+    setup();
+    const agentRow = await waitFor(() => row(name));
+    expect(within(agentRow).getByText('Terminal')).toBeInTheDocument();
+    expect(within(agentRow).getByText('Login não verificável')).toBeInTheDocument();
+    expect(mocks.auth).not.toHaveBeenCalledWith(id);
+    fireEvent.click(within(agentRow).getByRole('button', { name: /Logar/ }));
+    expect(await screen.findByRole('dialog', { name: `Conectar ${name}` })).toBeInTheDocument();
   });
 
   it('mostra se está logado (verificação automática, só leitura) e o botão Logar abre o login oficial no navegador', async () => {
