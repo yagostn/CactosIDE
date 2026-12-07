@@ -26,11 +26,11 @@ jobs:
       VITE_CACTOS_API_URL: ${{ vars.CACTOS_API_URL }}
       VITE_REQUIRE_CACTOS_AUTH: 'true'
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
           version: 10.28.0
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
           cache: pnpm
@@ -96,11 +96,11 @@ jobs:
       VITE_CACTOS_API_URL: ${{ vars.CACTOS_API_URL }}
       VITE_REQUIRE_CACTOS_AUTH: 'true'
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
           version: 10.28.0
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
           cache: pnpm
@@ -108,7 +108,7 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libdbus-1-dev patchelf
       - name: Dependências Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
       - run: pnpm install --frozen-lockfile
       - name: Validar identidade Cactos do build distribuído
         shell: bash
@@ -287,7 +287,7 @@ jobs:
       - name: Gerar checksums e manifesto opcional
         run: node scripts/generate-release-metadata.mjs --bundle-dir apps/desktop/src-tauri/target/release/bundle --output-dir apps/desktop/src-tauri/target/release/release-metadata --platform "${{ matrix.platform }}" --arch "${{ matrix.arch }}"
       - name: Armazenar artefatos para aprovação manual
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: cactos-ide-signed-${{ matrix.platform }}-${{ matrix.arch }}
           path: |
@@ -303,11 +303,11 @@ jobs:
       CACTOS_UPDATER_PUBLIC_KEY: ${{ vars.CACTOS_UPDATER_PUBLIC_KEY }}
       CACTOS_VERIFY_SIGNATURES: 'true'
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Verificador criptográfico dos pacotes Tauri
         run: sudo apt-get update && sudo apt-get install -y minisign
       - name: Baixar bundles dos quatro targets do mesmo workflow
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: cactos-ide-signed-*
           path: release-input
@@ -315,7 +315,7 @@ jobs:
       - name: Conferir versões, checksums, assinaturas e quatro plataformas
         run: node scripts/stage-github-release.mjs release-input release-stage
       - name: Armazenar arquivos prontos para revisão e aprovação manual
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: cactos-ide-release-stage
           path: release-stage/**
