@@ -4,7 +4,7 @@ import { Activity, ChevronDown, ChevronRight, Copy, ExternalLink, Loader2, Pause
 import type { Project } from '@cactos-ide/shared-types';
 import { checkProcessHealth, isTauriRuntime, listProcesses, restartProcess, runtimeErrorMessage, startProcess, stopProcess, type ProcessRecord } from '../../lib/runtime';
 import { openAppLink } from '../../lib/app-links';
-import { associateProject, bindLabel, groupByProcess, isLikelyWebPort, portUrl, type PortGroup } from '../../lib/ports';
+import { associateProject, bindLabel, describeProcess, groupByProcess, portUsage, isLikelyWebPort, portUrl, type PortGroup } from '../../lib/ports';
 import { readJson, writeJson } from '../../lib/safe-storage';
 import { listListeningPorts, pauseHostProcess, type ListeningPort } from '../../lib/workspace-tools';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
@@ -12,6 +12,7 @@ import { EmptyState } from '../shared/EmptyState';
 import { IconButton } from '../shared/IconButton';
 import { Menu, MenuItem } from '../shared/Menu';
 import { KillProcessDialog } from './KillProcessDialog';
+import { PaneHeader } from './PaneHeader';
 
 const POLL_KEY = 'cactos-ide.process-poll.v1';
 const POLL_CHOICES: Array<[number, string]> = [[0, 'Manual'], [5, '5 s'], [10, '10 s'], [30, '30 s']];
@@ -25,6 +26,18 @@ type ProcessPanelProps = {
 };
 
 const statusLabel = (status: string) => ({ running: 'executando', exited: 'encerrado', terminated: 'interrompido', interrupted: 'interrompido' })[status] ?? status;
+
+/** Converte o etime do `ps` ([[DD-]HH:]MM:SS) em texto curto; formatos inesperados passam como vieram. */
+function formatUptime(etime: string): string {
+  const match = /^(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)$/.exec(etime.trim());
+  if (!match) return etime;
+  const [days, hours, minutes, seconds] = match.slice(1).map((part) => Number(part ?? 0));
+  if (days) return `${days} d ${hours} h`;
+  if (hours) return `${hours} h ${minutes} min`;
+  return minutes ? `${minutes} min` : `${seconds} s`;
+}
+
+const shortFolder = (path: string) => path.split('/').filter(Boolean).slice(-2).join('/');
 
 export function ProcessPanel({ project, projects, active }: ProcessPanelProps) {
   const remote = Boolean(project?.path.startsWith('ssh://'));
@@ -97,21 +110,31 @@ export function ProcessPanel({ project, projects, active }: ProcessPanelProps) {
   return (
     <section className="cx-processes" aria-label="Processos">
       <header className="cx-proc-header">
-        <div className="cx-proc-title">
-          <Server size={14} aria-hidden /><strong>Portas em escuta</strong>
-          <span className="cx-count" aria-label={`${groups.length} processos`}>{groups.length}</span>
-          <span className="cx-spacer" />
-          <select className="cx-select cx-select--inline cx-select--tiny" aria-label="Atualização automática" value={pollSeconds} onChange={(event) => { const value = Number(event.target.value); setPollSeconds(value); writeJson(POLL_KEY, value); }}>
-            {POLL_CHOICES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select>
-          <IconButton label="Atualizar portas" size="sm" onClick={() => void refresh()} loading={loading} disabled={remote}><RefreshCw size={14} aria-hidden /></IconButton>
-        </div>
+        <PaneHeader
+          icon={<Server size={16} />}
+          title="Portas em escuta"
+          subtitle={`${remote ? 'Host SSH' : 'Local'} · TCP${updatedAt ? ` · ${new Date(updatedAt).toLocaleTimeString('pt-BR')}` : ''}`}
+          actions={(
+            <>
+              <select className="cx-select cx-select--inline cx-select--tiny" aria-label="Atualização automática" value={pollSeconds} onChange={(event) => { const value = Number(event.target.value); setPollSeconds(value); writeJson(POLL_KEY, value); }}>
+                {POLL_CHOICES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+              <IconButton label="Atualizar portas" size="sm" onClick={() => void refresh()} loading={loading} disabled={remote}><RefreshCw size={14} aria-hidden /></IconButton>
+            </>
+          )}
+        />
         <div className="cx-segmented cx-segmented--wide" role="radiogroup" aria-label="Escopo da lista">
           {([['mine', 'Meus'], ['project', 'Do projeto'], ['all', 'Todos']] as const).map(([value, label]) => (
             <button key={value} type="button" role="radio" aria-checked={scope === value} data-active={scope === value || undefined} onClick={() => setScope(value)}>{label}</button>
           ))}
         </div>
-        <p className="cx-hint cx-pad">Host: {remote ? 'SSH' : 'Local'} · apenas portas TCP em escuta (não conexões de saída){updatedAt ? ` · atualizado ${new Date(updatedAt).toLocaleTimeString('pt-BR')}` : ''}</p>
+        {!remote && updatedAt !== null && (
+          <dl className="cx-stat-strip" title="Apenas portas TCP em escuta; conexões de saída não aparecem">
+            <div><dt>Processos</dt><dd>{groups.length}</dd></div>
+            <div><dt>Portas</dt><dd>{new Set(groups.flatMap((group) => group.ports.map((item) => item.port))).size}</dd></div>
+            <div><dt>Protegidos</dt><dd>{groupByProcess(ports).filter((group) => group.protectedReason).length}</dd></div>
+          </dl>
+        )}
       </header>
 
       <div className="cx-proc-body">
@@ -138,7 +161,6 @@ export function ProcessPanel({ project, projects, active }: ProcessPanelProps) {
                       {open ? <ChevronDown size={12} aria-hidden /> : <ChevronRight size={12} aria-hidden />}
                       <span className={`cx-status-dot ${first.paused ? 'is-paused' : 'is-running'}`} role="img" aria-label={first.paused ? 'Pausado' : 'Em escuta'} />
                       <span className="cx-port-name cx-truncate">{group.processName}</span>
-                      <span className="cx-port-numbers cx-mono">{[...new Set(group.ports.map((port) => port.port))].map((port) => `:${port}`).join(' ')}</span>
                     </button>
                     <span className="cx-port-actions">
                       {web && <IconButton label={`Abrir ${portUrl(web.port)} no navegador`} size="sm" onClick={() => void openAppLink(portUrl(web.port))}><ExternalLink size={13} aria-hidden /></IconButton>}
@@ -162,9 +184,21 @@ export function ProcessPanel({ project, projects, active }: ProcessPanelProps) {
                       </Menu>
                     </span>
                   </div>
+                  <div className="cx-port-about">
+                    <strong>{describeProcess(group)}</strong>
+                    {first.launchedBy && <span>Aberto por {first.launchedBy}</span>}
+                    {first.cwd && first.cwd !== '/' && <span className="cx-truncate" title={first.cwd}>Pasta: {shortFolder(first.cwd)}</span>}
+                  </div>
+                  <div className="cx-port-numbers cx-mono">
+                    {[...new Set(group.ports.map((port) => port.port))].map((port) => {
+                      const used = group.ports.some((item) => item.port === port && item.connections);
+                      return <span key={port} data-idle={!used || undefined} title={used ? 'Com conexões agora' : 'Sem conexões agora'}>:{port}</span>;
+                    })}
+                  </div>
+                  <div className="cx-port-usage" data-active={portUsage(group.ports).inUse || undefined}>{portUsage(group.ports).text}</div>
                   <div className="cx-port-meta">
                     <span>PID {group.pid}</span>
-                    {first.uptime && <span>· {first.uptime}</span>}
+                    {first.uptime && <span title={`Tempo em execução: ${first.uptime}`}>· ativo há {formatUptime(first.uptime)}</span>}
                     {association && <span className="cx-chip">{association.name}</span>}
                     {first.paused && <span className="cx-chip cx-chip--warn" title="Suspenso por SIGSTOP; use Retomar para continuar">pausado</span>}
                     {pending === group.pid && <Loader2 size={11} className="cx-spin" aria-label="Aplicando" />}
@@ -175,6 +209,7 @@ export function ProcessPanel({ project, projects, active }: ProcessPanelProps) {
                       <dt>Comando</dt><dd className="cx-mono cx-wrap">{group.command}</dd>
                       <dt>Usuário</dt><dd>{first.user}</dd>
                       {first.cwd && (<><dt>Pasta</dt><dd className="cx-mono cx-wrap">{first.cwd}</dd></>)}
+                      {group.ports.some((port) => port.connections) && (<><dt>Conexões</dt><dd>{[...new Map(group.ports.filter((port) => port.connections).map((port) => [port.port, port])).values()].map((port) => `:${port.port} ← ${port.connections}${port.clients?.length ? ` (${port.clients.join(', ')})` : ''}`).join('; ')}</dd></>)}
                       <dt>Binds</dt><dd>{[...new Set(group.ports.map((port) => `${port.protocol} ${bindLabel(port.address)}:${port.port}`))].join('; ')}</dd>
                     </dl>
                   )}

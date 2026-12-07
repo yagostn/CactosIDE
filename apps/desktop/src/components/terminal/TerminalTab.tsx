@@ -60,7 +60,7 @@ export function TerminalTab({ tab, project, onPatch }: TerminalTabProps) {
   const started = useRef(false);
   if (!needsMcp && initialInput.current === undefined) {
     try {
-      initialInput.current = tab.launch && tab.agentExecutable ? agentLaunchLine(tab.agentExecutable, flavor, tab.agentArgs ?? []) : null;
+      initialInput.current = tab.prefill ?? (tab.launch && tab.agentExecutable ? agentLaunchLine(tab.agentExecutable, flavor, tab.agentArgs ?? []) : null);
     } catch {
       initialInput.current = null;
     }
@@ -106,6 +106,12 @@ export function TerminalTab({ tab, project, onPatch }: TerminalTabProps) {
     void notifyTerminalAttention(sessionId, agentId, crypto.randomUUID())
       .catch((error: unknown) => setNotice(`Notificação de aprovação indisponível: ${String(error)}`));
   }, [onPatch, tab.id]);
+  const busy = useRef(false);
+  const onBusyChange = useCallback((value: boolean) => {
+    if (busy.current === value) return;
+    busy.current = value;
+    onPatch(tab.id, { busy: value });
+  }, [onPatch, tab.id]);
   if (!ready) return <div className="terminal-launching" role="status">Preparando o agente…</div>;
   return (
     <TerminalView
@@ -119,6 +125,7 @@ export function TerminalTab({ tab, project, onPatch }: TerminalTabProps) {
       onShell={onShell}
       onAgentDetected={onAgentDetected}
       onAttentionChange={onAttentionChange}
+      onBusyChange={onBusyChange}
       initialInput={initialInput.current}
       banner={notice ? <div className="cx-terminal-banner" role="status"><span>{notice}</span><button type="button" aria-label="Dispensar aviso" onClick={() => setNotice(null)}><X size={12} aria-hidden /></button></div> : null}
       onInitialInputSent={onInitialInputSent}

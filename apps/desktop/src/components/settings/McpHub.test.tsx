@@ -194,7 +194,7 @@ describe('MCP Hub', () => {
     await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(1));
     expect(mocks.save.mock.calls[0][0].agents).toEqual(['claude', 'codex']);
     expect(mocks.save.mock.calls[0][1]).toEqual({});
-    expect(matrix.getByRole('button', { name: /Gemini CLI/ })).toHaveTextContent('manual');
+    expect(matrix.queryByRole('button', { name: /Gemini CLI/ })).not.toBeInTheDocument();
     fireEvent.click(mine().getByRole('switch', { name: 'Desativar fs' }));
     await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(2));
     expect(mocks.save.mock.calls[1][0].enabled).toBe(false);

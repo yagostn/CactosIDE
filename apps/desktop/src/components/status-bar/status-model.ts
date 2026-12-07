@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { AgentAdapterInfo } from '@cactos-ide/shared-types';
 import { isTauriRuntime } from '../../lib/runtime';
-import { CONSENT_AGENTS, hasUsageConsent } from './usage-consent';
+import { CONSENT_AGENTS, hasUsageConsent, USAGE_CONSENT_EVENT } from './usage-consent';
 
 /** Uma janela de limite (ex.: 5 h, semanal). */
 export type QuotaWindow = {
@@ -132,15 +132,27 @@ export async function fetchAgentQuota(adapter: AgentAdapterInfo, fetchUsage: (ag
   };
 }
 
+/** Agentes com fonte de uso validada; os demais não são consultados de novo. */
+export const USAGE_AGENTS: readonly string[] = ['codex', 'claude', 'antigravity'];
+export const USAGE_POLL_MS = 5_000;
+/** Codex é lido do disco; o Claude consulta a API da conta, que limita a frequência. */
+const USAGE_TTL_MS: Record<string, number> = { codex: 4_000, claude: 60_000, antigravity: 60_000 };
+const usageCache = new Map<string, { at: number; request: Promise<RawUsage | null> }>();
+// Ativar ou desativar o consentimento vale na hora, sem esperar o cache vencer.
+if (typeof window !== 'undefined') window.addEventListener(USAGE_CONSENT_EVENT, () => usageCache.clear());
+
 async function defaultFetchUsage(agentId: string): Promise<RawUsage | null> {
   if (!isTauriRuntime) return null;
   // Agentes que exigem ler a credencial da CLI só são consultados com o consentimento dado na IDE.
   if (CONSENT_AGENTS.some((id) => id === agentId) && !hasUsageConsent(agentId)) return null;
-  try {
-    return await invoke<RawUsage | null>('agent_usage', { agentId, consent: hasUsageConsent(agentId) });
-  } catch (caught) {
+  // Várias telas consultam ao mesmo tempo: uma leitura serve a todas e a API da conta não é martelada.
+  const hit = usageCache.get(agentId);
+  if (hit && Date.now() - hit.at < (USAGE_TTL_MS[agentId] ?? USAGE_POLL_MS)) return hit.request;
+  const request = invoke<RawUsage | null>('agent_usage', { agentId, consent: hasUsageConsent(agentId) }).catch((caught: unknown) => {
     throw new Error(typeof caught === 'string' ? caught : caught instanceof Error ? caught.message : 'Uso indisponível.');
-  }
+  });
+  usageCache.set(agentId, { at: Date.now(), request });
+  return request;
 }
 
 export type BarItem = { id: string; priority: number };

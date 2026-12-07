@@ -6,6 +6,8 @@
 //!
 //! **Claude**: não grava limites em disco; só com consentimento explícito (ver abaixo). **Gemini**: sem fonte
 //! validada ainda (retorna `None`).
+//!
+//! **Antigravity**: a própria CLI informa a cota com `agy usage` (linhas `grupo⇥janela⇥restante%⇥reinício`).
 
 use super::*;
 use std::io::{Read, Seek, SeekFrom};
@@ -368,6 +370,84 @@ fn claude_usage_now() -> Result<AgentUsage, String> {
         .ok_or_else(|| "Resposta de uso inesperada.".to_string())
 }
 
+/// Saída de `agy usage`. A CLI informa o que RESTA; a interface mostra o que foi usado.
+pub(crate) fn antigravity_usage_from_text(text: &str, now: i64) -> Option<AgentUsage> {
+    let mut first_group: Option<&str> = None;
+    let windows: Vec<UsageWindow> = text
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.split('\t').map(str::trim);
+            let (group, name, remaining) = (fields.next()?, fields.next()?, fields.next()?);
+            let remaining: f64 = remaining.strip_suffix('%')?.parse().ok()?;
+            let (label, minutes) = if name.starts_with("Five Hour") {
+                ("5h", 300)
+            } else if name.starts_with("Weekly") {
+                ("sem", 10080)
+            } else {
+                return None;
+            };
+            // Só os demais grupos de modelos levam o nome, para não repetir "5h" sem contexto.
+            let label = if *first_group.get_or_insert(group) == group {
+                label.to_string()
+            } else {
+                format!("{label} {}", group.trim_end_matches(" Models"))
+            };
+            let resets_at = fields
+                .next()
+                .and_then(|text| chrono::DateTime::parse_from_rfc3339(text).ok())
+                .map(|date| date.timestamp());
+            Some(UsageWindow {
+                label,
+                window_minutes: minutes,
+                used_percent: (100.0 - remaining).clamp(0.0, 100.0),
+                resets_at,
+            })
+        })
+        .collect();
+    (!windows.is_empty()).then(|| AgentUsage {
+        agent_id: "antigravity".into(),
+        windows,
+        source: "Comando oficial `agy usage`".into(),
+        observed_at: Some(now),
+        meters: None,
+    })
+}
+
+fn antigravity_usage_now() -> Result<Option<AgentUsage>, String> {
+    let Some(executable) = resolve_executable_path("agy") else {
+        return Ok(None);
+    };
+    let mut child = Command::new(executable)
+        .arg("usage")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| "Não foi possível executar o agy.".to_string())?;
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while child
+        .try_wait()
+        .map_err(|error| error.to_string())?
+        .is_none()
+    {
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("O agy demorou demais para informar o uso.".into());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let output = child
+        .wait_with_output()
+        .map_err(|error| error.to_string())?;
+    antigravity_usage_from_text(
+        &String::from_utf8_lossy(&output.stdout),
+        Utc::now().timestamp(),
+    )
+    .map(Some)
+    .ok_or_else(|| "O agy não informou o uso (entre na conta pelo próprio agy).".to_string())
+}
+
 /// `consent`: o usuário autorizou, na IDE, o uso da credencial do Claude Code para esta consulta.
 #[tauri::command]
 pub(crate) async fn agent_usage(
@@ -391,6 +471,10 @@ pub(crate) async fn agent_usage(
                 .map(Some)
                 .map_err(AppError::Terminal)
         }
+        "antigravity" => tokio::task::spawn_blocking(antigravity_usage_now)
+            .await
+            .map_err(|error| AppError::Terminal(error.to_string()))?
+            .map_err(AppError::Terminal),
         _ => Ok(None),
     }
 }
@@ -398,6 +482,19 @@ pub(crate) async fn agent_usage(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn uso_do_antigravity_converte_restante_em_usado() {
+        let text = "Gemini Models\tWeekly Limit Remaining\t97%\t2026-12-13T18:08:48Z\nGemini Models\tFive Hour Limit Remaining\t94%\t2026-12-07T21:19:08Z\nOther Models\tFive Hour Limit Remaining\t50%\t-\n";
+        let usage = antigravity_usage_from_text(text, 0).expect("uso");
+        let seen: Vec<_> = usage
+            .windows
+            .iter()
+            .map(|window| (window.label.as_str(), window.used_percent))
+            .collect();
+        assert_eq!(seen, [("sem", 3.0), ("5h", 6.0), ("5h Other", 50.0)]);
+        assert!(antigravity_usage_from_text("sem login", 0).is_none());
+    }
 
     const NOW: i64 = 1_793_000_000;
     fn event(ts: &str, primary: f64, reset: i64) -> String {

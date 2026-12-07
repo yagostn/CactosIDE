@@ -6,8 +6,6 @@ import { useTenancyStore } from '../../stores/tenancy-store';
 import { isTauriRuntime } from '../../lib/runtime';
 import type { Project, SshConnection } from '@cactos-ide/shared-types';
 import { SshPanel } from '../SshPanel';
-import { ConfirmDialog } from '../shared/ConfirmDialog';
-import { SegmentedControl } from '../ui/Controls';
 import { getAppUpdateInfo } from '../../lib/updater';
 import { getPlatformInfo, listDirectory, githubAuthStatus, openSystemNotificationSettings, runtimeErrorMessage, type GitHubAuthStatus } from '../../lib/runtime';
 import { openAppLink } from '../../lib/app-links';
@@ -240,24 +238,8 @@ function AgentsCategory(ctx: CategoryContext) {
         hostId={ctx.hostId}
         sshConnections={ctx.sshConnections}
         onRunAgentLogin={ctx.onRunAgentLogin}
-        advancedExtra={<div id="agent-sandbox" data-setting-id="agent-sandbox"><AgentPermissionRow value={ctx.preferences.agentSandbox} onChange={(value) => ctx.update('agentSandbox', value)} /></div>}
       />
     </Setting>
-  );
-}
-
-/** Permissão padrão das NOVAS conversas. Subir para escrita exige confirmação explícita; o padrão seguro é somente leitura. */
-function AgentPermissionRow({ value, onChange }: { value: Preferences['agentSandbox']; onChange: (value: Preferences['agentSandbox']) => void }) {
-  const [confirming, setConfirming] = useState(false);
-  return (
-    <div className="settings-setting-row">
-      <div>
-        <div className="settings-setting-title">Permissão padrão das novas conversas</div>
-        <p className="settings-setting-description">Somente leitura: o agente consulta e sugere, sem alterar arquivos. Escrita no projeto: ele pode criar e modificar arquivos após você aprovar o início da sessão no chat. Conversas já existentes mantêm a permissão com que foram criadas.</p>
-      </div>
-      <SegmentedControl<Preferences['agentSandbox']> label="Permissão padrão" value={value} onChange={(next) => (next === 'workspace-write' ? setConfirming(true) : onChange('read-only'))} options={[{ id: 'read-only', label: 'Somente leitura' }, { id: 'workspace-write', label: 'Escrita no projeto' }]} />
-      <ConfirmDialog open={confirming} title="Permitir escrita no projeto?" description="Novas conversas poderão criar e modificar arquivos do projeto após sua aprovação no chat. Você pode voltar para somente leitura a qualquer momento aqui. Revise as mudanças no painel Git." confirmLabel="Permitir escrita" destructive onConfirm={() => { onChange('workspace-write'); setConfirming(false); }} onCancel={() => setConfirming(false)} />
-    </div>
   );
 }
 
@@ -481,6 +463,22 @@ function AboutCategory() {
             <button type="button" className="settings-reset-button" onClick={() => void openAppLink('https://www.instagram.com/cactoside.ai/')}><Instagram size={14} aria-hidden /> @cactoside.ai <ArrowUpRight size={13} aria-hidden /></button>
           </nav>
         </div>
+      </section>
+      <section className="cx-about-legal" aria-labelledby="cx-about-legal-title">
+        <div className="cx-about-legal-heading">
+          <div>
+            <div className="cx-about-eyebrow">TRANSPARÊNCIA</div>
+            <h3 id="cx-about-legal-title">Licenças e código-fonte</h3>
+          </div>
+          <span className="cx-chip cx-chip--muted">GPL-3.0-only proposta</span>
+        </div>
+        <p className="cx-about-copy">O repositório inclui o texto da GNU GPL versão 3. A identificação SPDX GPL-3.0-only nos metadados representa a proposta de licença do código original e depende da confirmação do titular antes de uma declaração de conformidade definitiva. Componentes de terceiros permanecem sob suas próprias licenças.</p>
+        <p className="cx-about-copy">Para cada instalador publicado, consulte a release correspondente para localizar o código-fonte e os avisos legais da mesma versão.</p>
+        <nav className="cx-about-links" aria-label="Documentos legais e código-fonte">
+          <button type="button" className="settings-reset-button" onClick={() => void openAppLink('https://cactoside.vercel.app/legal/LICENSE.txt')}>GNU GPL v3 <ArrowUpRight size={13} aria-hidden /></button>
+          <button type="button" className="settings-reset-button" onClick={() => void openAppLink('https://cactoside.vercel.app/legal/THIRD_PARTY_NOTICES.md')}>Avisos de terceiros <ArrowUpRight size={13} aria-hidden /></button>
+          <button type="button" className="settings-reset-button" onClick={() => void openAppLink('https://github.com/yagostn/CactosIDE/releases')}>Código e releases <ArrowUpRight size={13} aria-hidden /></button>
+        </nav>
       </section>
     </>
   );

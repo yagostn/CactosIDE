@@ -40,7 +40,9 @@ pub(crate) fn login_spec(agent_id: &str) -> Option<(EnvironmentToolSpec, &'stati
         "claude" => &["auth", "login"],
         "codex" => &["login"],
         "gemini" => &[],
-        "copilot" => &["login"],
+        "copilot" | "cursor-agent" | "grok" | "kiro-cli" => &["login"],
+        "cline" => &["auth"],
+        "mistral-vibe" => &["--setup"],
         _ => return None,
     };
     Some((agent_spec(agent_id)?, args))
@@ -135,6 +137,8 @@ fn auth_status_args(agent_id: &str) -> Option<&'static [&'static str]> {
         "codex" => Some(&["login", "status"]),
         "cursor-agent" => Some(&["status"]),
         "kiro-cli" => Some(&["whoami"]),
+        // Listar modelos exige conta conectada.
+        "antigravity" => Some(&["models"]),
         _ => None,
     }
 }
@@ -146,7 +150,55 @@ pub struct AgentAuthCheck {
     pub state: &'static str,
 }
 
+/// CLIs sem comando de status: confere se há um registro local de login. Nenhum token é lido ou devolvido.
+fn local_login(agent_id: &str, home: &Path) -> Option<bool> {
+    // O `config.json` do Copilot começa com comentários `//`.
+    let json = |file: &str| -> Option<serde_json::Value> {
+        let text = std::fs::read_to_string(home.join(file)).ok()?;
+        let body = text
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        serde_json::from_str(&body).ok()
+    };
+    match agent_id {
+        "grok" => Some(
+            json(".grok/auth.json")
+                .is_some_and(|value| value.as_object().is_some_and(|map| !map.is_empty())),
+        ),
+        "copilot" => Some(json(".copilot/config.json").is_some_and(|value| {
+            value["loggedInUsers"]
+                .as_array()
+                .is_some_and(|users| !users.is_empty())
+        })),
+        "gemini" => Some(
+            home.join(".gemini/oauth_creds.json").is_file()
+                || json(".gemini/google_accounts.json")
+                    .is_some_and(|value| value["active"].is_string())
+                || json(".gemini/settings.json").is_some_and(|value| {
+                    matches!(
+                        value["security"]["auth"]["selectedType"].as_str(),
+                        Some("gemini-api-key" | "vertex-ai")
+                    )
+                }),
+        ),
+        _ => None,
+    }
+}
+
 fn check_auth_blocking(agent_id: &str, configured_path: Option<PathBuf>) -> AgentAuthCheck {
+    if let Some(found) =
+        std::env::var_os("HOME").and_then(|home| local_login(agent_id, Path::new(&home)))
+    {
+        return AgentAuthCheck {
+            state: if found {
+                "authenticated"
+            } else {
+                "not-confirmed"
+            },
+        };
+    }
     let (Some(args), Some(spec)) = (auth_status_args(agent_id), agent_spec(agent_id)) else {
         return AgentAuthCheck {
             state: "unsupported",
@@ -180,7 +232,11 @@ fn check_auth_blocking(agent_id: &str, configured_path: Option<PathBuf>) -> Agen
                     },
                 }
             }
-            Ok(None) if started.elapsed() < Duration::from_secs(8) => {
+            // `agy models` consulta a rede e pode demorar mais que um status local.
+            Ok(None)
+                if started.elapsed()
+                    < Duration::from_secs(if agent_id == "antigravity" { 25 } else { 8 }) =>
+            {
                 std::thread::sleep(Duration::from_millis(40));
             }
             _ => {
@@ -380,10 +436,12 @@ mod tests {
     }
 
     #[test]
-    fn os_sete_agentes_do_catalogo_sao_conhecidos_e_o_resto_e_recusado() {
+    fn agentes_do_catalogo_sao_conhecidos_e_o_resto_e_recusado() {
         for id in [
             "antigravity",
             "grok",
+            "cline",
+            "mistral-vibe",
             "trae-agent",
             "qwen-code",
             "claude",
@@ -406,18 +464,53 @@ mod tests {
             agent_spec("kiro-cli").unwrap().compatibility,
             "detected-only"
         );
+        assert_eq!(agent_spec("cline").unwrap().executable, "cline");
+        assert_eq!(agent_spec("mistral-vibe").unwrap().executable, "vibe");
+    }
+
+    #[test]
+    fn login_registrado_no_disco_e_reconhecido() {
+        let home = std::env::temp_dir().join(format!("cactos-auth-{}", uuid::Uuid::new_v4()));
+        for folder in [".grok", ".copilot", ".gemini"] {
+            std::fs::create_dir_all(home.join(folder)).unwrap();
+        }
+        assert_eq!(local_login("grok", &home), Some(false));
+        std::fs::write(home.join(".grok/auth.json"), r#"{"x":{}}"#).unwrap();
+        std::fs::write(
+            home.join(".copilot/config.json"),
+            "// aviso\n{\"loggedInUsers\":[{}]}",
+        )
+        .unwrap();
+        std::fs::write(
+            home.join(".gemini/google_accounts.json"),
+            r#"{"active":null}"#,
+        )
+        .unwrap();
+        assert_eq!(local_login("grok", &home), Some(true));
+        assert_eq!(local_login("copilot", &home), Some(true));
+        assert_eq!(local_login("gemini", &home), Some(false));
+        assert_eq!(local_login("claude", &home), None);
+        std::fs::remove_dir_all(home).unwrap();
     }
 
     #[test]
     fn verificacao_de_login_so_usa_comandos_da_lista_fechada() {
         assert_eq!(auth_status_args("claude"), Some(&["auth", "status"][..]));
         assert!(auth_status_args("gemini").is_none());
+        assert_eq!(auth_status_args("antigravity"), Some(&["models"][..]));
         assert!(auth_status_args("rm -rf /").is_none());
-        assert_eq!(check_auth_blocking("gemini", None).state, "unsupported");
+        assert_eq!(check_auth_blocking("opencode", None).state, "unsupported");
         assert_eq!(check_auth_blocking("../x", None).state, "unsupported");
         assert_eq!(login_spec("claude").unwrap().1, &["auth", "login"]);
         assert_eq!(login_spec("codex").unwrap().1, &["login"]);
         assert!(login_spec("gemini").unwrap().1.is_empty());
+        // `agy` não tem subcomando de login: abrir sem argumentos iniciaria uma sessão do agente.
+        assert!(login_spec("antigravity").is_none());
+        for id in ["copilot", "cursor-agent", "grok", "kiro-cli"] {
+            assert_eq!(login_spec(id).unwrap().1, &["login"], "{id}");
+        }
+        assert_eq!(login_spec("cline").unwrap().1, &["auth"]);
+        assert_eq!(login_spec("mistral-vibe").unwrap().1, &["--setup"]);
         assert!(login_spec("rm -rf /").is_none());
     }
 

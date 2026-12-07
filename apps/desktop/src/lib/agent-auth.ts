@@ -11,12 +11,16 @@ const inflight = new Map<string, Promise<AgentAuthState>>();
 /** Limpa o cache de estados (usado ao trocar de host e nos testes). */
 export const clearAgentAuthCache = () => { cache.clear(); inflight.clear(); };
 
-/** Só agentes com comando oficial de status (lista fechada no backend) têm login verificável. */
-export const hasAuthStatusCommand = (agentId: string) => AGENT_CATALOG.some((agent) => agent.id === agentId && agent.statusArgs);
+// Sem comando de status, mas o backend reconhece o login por outro sinal (registro local ou lista de modelos).
+const CHECKED_OTHERWISE = ['copilot', 'grok', 'antigravity'];
+
+/** Agentes cujo login o backend consegue conferir (lista fechada). */
+export const hasAuthStatusCommand = (agentId: string) => CHECKED_OTHERWISE.includes(agentId) || AGENT_CATALOG.some((agent) => agent.id === agentId && agent.statusArgs);
 
 async function resolveAuth(agentId: string, force: boolean): Promise<AgentAuthState> {
   const hit = cache.get(agentId);
-  if (!force && hit && Date.now() - hit.at < TTL_MS) return hit.state;
+  // Só o login confirmado fica em cache: "sem login" é reconsultado, pois o usuário pode ter acabado de entrar.
+  if (!force && hit?.state === 'authenticated' && Date.now() - hit.at < TTL_MS) return hit.state;
   const pending = inflight.get(agentId);
   if (pending) return pending;
   const promise = Promise.resolve()

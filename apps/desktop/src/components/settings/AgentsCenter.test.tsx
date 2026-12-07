@@ -8,13 +8,14 @@ import { DialogHost } from '../shared/dialogs';
 import { TooltipProvider } from '../shared/Tooltip';
 import { AgentsCenter } from './AgentsCenter';
 
-const mocks = vi.hoisted(() => ({ detect: vi.fn(), remote: vi.fn(), auth: vi.fn(), openLink: vi.fn(), setAgentEnabled: vi.fn(), configure: vi.fn(), clearPath: vi.fn() }));
+const mocks = vi.hoisted(() => ({ detect: vi.fn(), remote: vi.fn(), auth: vi.fn(), openLink: vi.fn(), install: vi.fn(), setAgentEnabled: vi.fn(), configure: vi.fn(), clearPath: vi.fn() }));
 vi.mock('../../startup/setup-service', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../startup/setup-service')>()), detectAgentsProgressively: mocks.detect, setAgentEnabled: mocks.setAgentEnabled }));
 vi.mock('../../startup/onboarding/AgentLoginTerminal', () => ({ AgentLoginTerminal: ({ name }: { name: string }) => <div role="dialog" aria-label={`Conectar ${name}`} /> }));
 vi.mock('../../lib/runtime', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../lib/runtime')>()), isTauriRuntime: true, detectRemoteAgents: mocks.remote, checkAgentAuth: mocks.auth, configureEnvironmentItem: mocks.configure, clearAgentExecutableOverride: mocks.clearPath }));
 vi.mock('../../lib/app-links', () => ({ openAppLink: mocks.openLink, LEGAL_LINKS: {} }));
+vi.mock('../../lib/open-agent-tab', () => ({ openAgentTabNow: vi.fn(() => null), openInstallTerminal: mocks.install }));
 
-const PATHS: Record<string, string> = { claude: '/Users/a/.local/bin/claude', codex: '/Users/a/.local/bin/codex', gemini: '/Users/a/.local/bin/gemini', copilot: '/opt/homebrew/bin/copilot' };
+const PATHS: Record<string, string> = { claude: '/Users/a/.local/bin/claude', codex: '/Users/a/.local/bin/codex', copilot: '/opt/homebrew/bin/copilot' };
 const probe = (id: string) => ({ agent: { id, name: id, path: PATHS[id] ?? null, version: PATHS[id] ? '1.2.3' : null, detected: Boolean(PATHS[id]), status: 'detected', compatibility: PATHS[id] ? 'adapter-supported' : 'unavailable' }, elapsedMs: 1, cached: false });
 const ssh: SshConnection[] = [{ id: 'ssh-1', name: 'VPS', host: 'h.test', port: 22, username: 'u', identityFile: null, forwardAgent: 0, createdAt: '', updatedAt: '' } as never];
 
@@ -31,6 +32,7 @@ describe('Central de agentes', () => {
     mocks.detect.mockImplementation(async (ids: string[], onResult: (p: unknown) => void) => { for (const id of ids) onResult(probe(id)); return { firstMs: 1, totalMs: 2 }; });
     mocks.remote.mockResolvedValue([{ id: 'claude', installed: true, executable: 'claude', version: '9.9' }, { id: 'codex', installed: false, executable: 'codex', version: null }]);
     mocks.auth.mockResolvedValue('authenticated');
+    mocks.install.mockReturnValue(null);
     mocks.configure.mockResolvedValue(undefined);
     mocks.clearPath.mockResolvedValue(undefined);
     mocks.setAgentEnabled.mockImplementation(async (host: string, id: string, enabled: boolean) => {
@@ -43,7 +45,7 @@ describe('Central de agentes', () => {
     expect(await screen.findByRole('heading', { name: 'Agentes de IA' })).toBeInTheDocument();
     expect(screen.getByText('Gerencie seus agentes, conexões, comandos e permissões.')).toBeInTheDocument();
     const headings = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent?.replace(/\d+$/, '').trim());
-    expect(headings).toEqual(['Host atual', 'Agente padrão', 'Permissões dos agentes', 'Agentes instalados', 'Agentes disponíveis', 'Seus agentes personalizados', 'Configurações avançadas']);
+    expect(headings).toEqual(['Host atual', 'Agente padrão', 'Permissões dos agentes', 'Agentes instalados', 'Agentes disponíveis', 'Configurações avançadas']);
     for (const english of ['Own settings', 'Installed', 'Default']) expect(screen.queryByText(english)).not.toBeInTheDocument();
   });
 
@@ -51,14 +53,13 @@ describe('Central de agentes', () => {
     setup();
     await screen.findByRole('list', { name: 'Agentes instalados' });
     const installed = within(screen.getByRole('list', { name: 'Agentes instalados' }));
-    await waitFor(() => expect(installed.getAllByRole('listitem')).toHaveLength(4));
+    await waitFor(() => expect(installed.getAllByRole('listitem')).toHaveLength(3));
     expect(installed.getByText('Claude Code')).toBeInTheDocument();
     const available = within(screen.getByRole('list', { name: 'Agentes disponíveis para instalar' }));
-    expect(available.queryByText('Kiro CLI')).not.toBeInTheDocument();
-    // agentes fora do catálogo padrão (Aider, Goose…) não são oferecidos quando ausentes
-    expect(available.queryByText('Aider')).not.toBeInTheDocument();
-    expect(available.queryAllByRole('listitem')).toHaveLength(0);
+    expect(available.getAllByText('Aider').length).toBeGreaterThan(0);
+    expect(available.getAllByText('OpenCode').length).toBeGreaterThan(0);
     expect(available.queryByText('Claude Code')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Adicionar agente/ })).not.toBeInTheDocument();
   });
 
   it('ativar/desativar sem desinstalar e persistir; desativado não é escolhível como padrão', async () => {
@@ -81,10 +82,10 @@ describe('Central de agentes', () => {
     expect(within(group).getByRole('radio', { name: 'Automático' })).toHaveAttribute('aria-checked', 'true');
     expect(await screen.findByText(/nenhum agente instalado e habilitado/)).toBeInTheDocument();
     expect(within(group).queryByRole('radio', { name: /Kiro/ })).not.toBeInTheDocument();
-    fireEvent.click(within(await waitFor(() => row('Gemini CLI'))).getByRole('switch', { name: 'Ativar Gemini CLI' }));
-    fireEvent.click(await within(group).findByRole('radio', { name: /Gemini CLI/ }));
-    expect(stored().defaultAgent).toBe('gemini');
-    expect(screen.getByText(/Padrão: Gemini CLI/)).toBeInTheDocument();
+    fireEvent.click(within(await waitFor(() => row('GitHub Copilot CLI'))).getByRole('switch', { name: 'Ativar GitHub Copilot CLI' }));
+    fireEvent.click(await within(group).findByRole('radio', { name: /GitHub Copilot CLI/ }));
+    expect(stored().defaultAgent).toBe('copilot');
+    expect(screen.getByText(/Padrão: GitHub Copilot CLI/)).toBeInTheDocument();
   });
 
   it('permissão global: 4 modos; "Acesso total" só depois de confirmar e nunca é o padrão', async () => {
@@ -179,12 +180,43 @@ describe('Central de agentes', () => {
     expect(within(claude).getByLabelText('Comando efetivo de Claude Code').textContent).toBe('/opt/claude-beta');
   });
 
-  it('disponíveis para instalar: instruções oficiais, comando só para copiar e nenhum instalador executado', async () => {
+  it('disponíveis para instalar: o botão só aparece onde há comando oficial', async () => {
     setup();
-    const list = await screen.findByRole('list', { name: 'Agentes disponíveis para instalar' });
-    expect(within(list).queryByText('OpenCode')).not.toBeInTheDocument();
-    expect(within(list).queryByText('Não verificado')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^Instalar$/ })).not.toBeInTheDocument();
+    const list = within(await screen.findByRole('list', { name: 'Agentes disponíveis para instalar' }));
+    expect(await list.findByRole('button', { name: 'Instalar OpenCode' })).toBeInTheDocument();
+    expect(list.queryByRole('button', { name: 'Instalar Trae Agent' })).not.toBeInTheDocument();
+  });
+
+  it('Cline e Mistral aparecem como agentes de Terminal e só preenchem o terminal após clique explícito', async () => {
+    setup();
+    const list = within(await screen.findByRole('list', { name: 'Agentes disponíveis para instalar' }));
+    const cline = within(list.getByText(/Cline CLI/).closest('.ag-card')!);
+    const mistral = within(list.getByText(/Mistral Vibe/).closest('.ag-card')!);
+    expect(cline.getByText('Terminal')).toBeInTheDocument();
+    expect(mistral.getByText('Terminal')).toBeInTheDocument();
+    expect(mocks.install).not.toHaveBeenCalled();
+
+    fireEvent.click(await list.findByRole('button', { name: 'Instalar Cline CLI' }));
+    fireEvent.click(await list.findByRole('button', { name: 'Instalar Mistral Vibe' }));
+    expect(mocks.install).toHaveBeenNthCalledWith(1, 'Cline CLI', 'npm install -g cline');
+    expect(mocks.install).toHaveBeenNthCalledWith(2, 'Mistral Vibe', 'uv tool install --python 3.14 mistral-vibe');
+  });
+
+  it('Atualizar agentes move Cline de disponível para instalado após a detecção', async () => {
+    setup();
+    const available = within(await screen.findByRole('list', { name: 'Agentes disponíveis para instalar' }));
+    fireEvent.click(await available.findByRole('button', { name: 'Instalar Cline CLI' }));
+    mocks.detect.mockImplementation(async (ids: string[], onResult: (p: unknown) => void) => {
+      for (const id of ids) {
+        const result = probe(id);
+        onResult(id === 'cline' ? { ...result, agent: { ...result.agent, path: '/usr/local/bin/cline', version: '1.0.0', detected: true, compatibility: 'detected-only' } } : result);
+      }
+      return { firstMs: 1, totalMs: 2 };
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Atualizar agentes/ }));
+    const installed = await waitFor(() => row('Cline CLI'));
+    expect(within(installed).getByText('Instalado')).toBeInTheDocument();
+    expect(within(screen.getByRole('list', { name: 'Agentes disponíveis para instalar' })).queryByText(/Cline CLI/)).not.toBeInTheDocument();
   });
 
   it('mostra se está logado (verificação automática, só leitura) e o botão Logar abre o login oficial no navegador', async () => {
@@ -203,6 +235,35 @@ describe('Central de agentes', () => {
     mocks.auth.mockResolvedValue('authenticated');
     fireEvent.click(within(claude).getByRole('button', { name: 'Verificar login' }));
     await waitFor(() => expect(within(claude).getByText('Logado')).toBeInTheDocument());
+  });
+
+  it.each([['cursor-agent', 'Cursor Agent CLI'], ['kiro-cli', 'Kiro CLI'], ['grok', 'Grok CLI']])('%s também faz login dentro da IDE', async (id, name) => {
+    mocks.detect.mockImplementation(async (ids: string[], onResult: (p: unknown) => void) => {
+      for (const item of ids) { const result = probe(item); onResult(item === id ? { ...result, agent: { ...result.agent, path: `/usr/local/bin/${item}`, detected: true, compatibility: 'adapter-supported' } } : result); }
+      return { firstMs: 1, totalMs: 2 };
+    });
+    mocks.auth.mockResolvedValue('not-confirmed');
+    setup();
+    const target = await waitFor(() => row(name));
+    fireEvent.click(await within(target).findByRole('button', { name: /Logar/ }));
+    expect(await screen.findByRole('dialog', { name: `Conectar ${name}` })).toBeInTheDocument();
+  });
+
+  it.each([['cline', 'Cline CLI'], ['mistral-vibe', 'Mistral Vibe']])('%s abre login no terminal integrado e mantém autenticação como não verificável', async (id, name) => {
+    mocks.detect.mockImplementation(async (ids: string[], onResult: (p: unknown) => void) => {
+      for (const item of ids) {
+        const result = probe(item);
+        onResult(item === id ? { ...result, agent: { ...result.agent, path: `/usr/local/bin/${item}`, detected: true, compatibility: 'detected-only' } } : result);
+      }
+      return { firstMs: 1, totalMs: 2 };
+    });
+    setup();
+    const target = await waitFor(() => row(name));
+    expect(within(target).getByText('Terminal')).toBeInTheDocument();
+    expect(within(target).getByText('Login não verificável')).toBeInTheDocument();
+    expect(mocks.auth).not.toHaveBeenCalledWith(id);
+    fireEvent.click(await within(target).findByRole('button', { name: /Logar/ }));
+    expect(await screen.findByRole('dialog', { name: `Conectar ${name}` })).toBeInTheDocument();
   });
 
   it('host SSH: usa a detecção remota, não mistura com o local e guarda configurações separadas', async () => {

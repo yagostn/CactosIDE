@@ -109,6 +109,7 @@ import {
   workflowSchema,
 } from '@cactos-ide/shared-types';
 import { invoke } from '@tauri-apps/api/core';
+import { REMOVED_AGENTS } from './agent-catalog';
 import { open } from '@tauri-apps/plugin-dialog';
 
 export const isTauriRuntime = '__TAURI_INTERNALS__' in window;
@@ -1111,14 +1112,16 @@ export async function detectAgents(projectPath?: string | null): Promise<AgentAd
   if (!isTauriRuntime) return [];
   return agentAdapterInfoSchema
     .array()
-    .parse(await invoke<unknown[]>('detect_agents', { projectPath: projectPath ?? null }));
+    .parse(await invoke<unknown[]>('detect_agents', { projectPath: projectPath ?? null }))
+    .filter((agent) => !REMOVED_AGENTS.includes(agent.id));
 }
 
 export async function detectRemoteAgents(projectPath: string): Promise<AgentAdapterInfo[]> {
   if (!isTauriRuntime) return [];
   return agentAdapterInfoSchema
     .array()
-    .parse(await invoke<unknown[]>('detect_remote_agents', { projectPath }));
+    .parse(await invoke<unknown[]>('detect_remote_agents', { projectPath }))
+    .filter((agent) => !REMOVED_AGENTS.includes(agent.id));
 }
 
 export async function detectEnvironment(projectPath?: string | null): Promise<EnvironmentSnapshot> {
@@ -1158,7 +1161,9 @@ export async function detectEnvironment(projectPath?: string | null): Promise<En
   };
   return environmentSnapshotSchema.parse({
     ...snapshot,
-    items: normalizeItems(snapshot.items),
+    items: (normalizeItems(snapshot.items) as unknown[] | undefined)?.filter(
+      (item) => !REMOVED_AGENTS.includes(String((item as { id?: unknown } | null)?.id)),
+    ),
     stacks: normalizeItems(snapshot.stacks),
   });
 }
@@ -1250,6 +1255,8 @@ export async function startAgentSession(
   model?: string | null,
   /** Imagens da pasta de mídia da Cactos (validadas e entregues conforme a capacidade real da CLI). */
   images?: string[] | null,
+  permissionMode?: 'ask' | 'edits' | 'auto' | 'full' | null,
+  effort?: string | null,
 ): Promise<AgentSessionRecord> {
   if (!isTauriRuntime) throw new Error('Sessões de agentes exigem a janela Tauri.');
   return agentSessionRecordSchema.parse(
@@ -1261,6 +1268,8 @@ export async function startAgentSession(
       approvalId,
       model,
       images: images?.length ? images : null,
+      ...(permissionMode ? { permissionMode } : {}),
+      ...(effort ? { effort } : {}),
     }),
   );
 }
@@ -1273,6 +1282,8 @@ export async function resumeAgentSession(
   approvalId?: string | null,
   model?: string | null,
   images?: string[] | null,
+  permissionMode?: 'ask' | 'edits' | 'auto' | 'full' | null,
+  effort?: string | null,
 ): Promise<AgentSessionRecord> {
   if (!isTauriRuntime) throw new Error('Sessões de agentes exigem a janela Tauri.');
   return agentSessionRecordSchema.parse(
@@ -1284,6 +1295,8 @@ export async function resumeAgentSession(
       approvalId,
       model,
       images: images?.length ? images : null,
+      ...(permissionMode ? { permissionMode } : {}),
+      ...(effort ? { effort } : {}),
     }),
   );
 }
@@ -1293,6 +1306,10 @@ export async function listAgentSessions(projectPath: string): Promise<AgentSessi
   return agentSessionRecordSchema
     .array()
     .parse(await invoke<unknown[]>('list_agent_sessions', { projectPath }));
+}
+
+export async function importCliSession(projectPath: string, cwd: string, agentId: string): Promise<AgentSessionRecord> {
+  return agentSessionRecordSchema.parse(await invoke<unknown>('import_cli_session', { projectPath, cwd, agentId }));
 }
 
 export async function listAgentHistory(

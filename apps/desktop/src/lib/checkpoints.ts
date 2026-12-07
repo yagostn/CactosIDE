@@ -31,6 +31,14 @@ export const checkpointOriginal = (projectPath: string, id: string, path: string
 export const checkpointFileDiff = (projectPath: string, id: string, path: string) => call<string>('checkpoint_file_diff', { projectPath, id, path });
 export const checkpointRestore = (projectPath: string, id: string, paths: string[] | null, removeNew: boolean) => call<RestoreReport>('checkpoint_restore', { projectPath, id, paths, removeNew });
 export const checkpointDelete = (projectPath: string, id: string) => call<void>('checkpoint_delete', { projectPath, id });
+/**
+ * Para o histórico: o checkpoint automático é criado instantes ANTES de a mensagem ser gravada. Fora dessa janela não há
+ * como provar que ele pertence à mensagem, então não se oferece restauração (nunca se cai num checkpoint antigo).
+ */
+export function checkpointForMessage(checkpoints: Checkpoint[], at: number): Checkpoint | null {
+  const age = (item: Checkpoint) => at - Date.parse(item.createdAt);
+  return checkpoints.filter((item) => item.auto && age(item) >= 0 && age(item) <= 12_000).sort((a, b) => age(a) - age(b))[0] ?? null;
+}
 export const checkpointPrune = (projectPath: string, keep: number) => call<number>('checkpoint_prune', { projectPath, keep });
 export const gitMergeConflicts = (projectPath: string, ours: string, theirs: string) => call<string[]>('git_merge_conflicts', { projectPath, ours, theirs });
 

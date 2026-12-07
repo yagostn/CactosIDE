@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@xterm/xterm/css/xterm.css', () => ({}));
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => () => undefined) }));
 vi.mock('@xterm/addon-fit', () => ({ FitAddon: class { fit() {} } }));
+vi.mock('./terminal-renderer', () => ({ enableGpuRenderer: vi.fn() }));
 vi.mock('@xterm/xterm', () => ({
   Terminal: class {
     rows = 24; cols = 80; options: Record<string, unknown> = {}; buffer = { active: { length: 0, getLine: () => undefined } };

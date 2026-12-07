@@ -82,7 +82,6 @@ export const SETTINGS_ENTRIES: SettingsEntry[] = [
   { id: 'project-order', category: 'projects', title: 'Ordenar worktrees', keywords: 'projetos recentes atividade nome' },
   { id: 'hide-default-branch', category: 'projects', title: 'Ocultar branch principal', keywords: 'worktree branch principal esconder' },
   { id: 'hide-detached-head', category: 'projects', title: 'Ocultar worktrees sem branch', keywords: 'detached head desanexado' },
-  { id: 'agent-sandbox', category: 'agents', title: 'Permissão padrão das novas conversas', keywords: 'somente leitura escrita sandbox acesso segurança' },
   { id: 'agents-detected', category: 'agents', title: 'Agentes detectados', keywords: 'codex claude gemini cli instalado' },
   { id: 'account', category: 'accounts', title: 'Conta Cactos', keywords: 'login perfil avatar usuário' },
   { id: 'canvas-snap', category: 'canvas', title: 'Encaixar à grade', keywords: 'snap grid canvas' },

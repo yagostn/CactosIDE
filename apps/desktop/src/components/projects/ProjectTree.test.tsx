@@ -90,13 +90,14 @@ describe('ProjectTree: reordenar, conexão e agentes', () => {
   it.each(['terminal', 'chat', 'canvas'] as const)('abrir %s atualiza o indicador apenas no projeto certo', (kind) => {
     useWorkspaceTabs.getState().open({ kind, projectId: 'p2', workspaceId: null, title: kind });
     setup();
-    expect(connectedDot('Beta')).toHaveAttribute('aria-label', kind === 'terminal' ? 'Agente ou terminal em execução' : 'Tudo finalizado');
+    expect(connectedDot('Beta')).toHaveAttribute('aria-label', 'Tudo finalizado');
     expect(connectedDot('Alpha')).toHaveAttribute('aria-label', 'Tudo finalizado');
     expect(connectedDot('Gama')).toHaveAttribute('aria-label', 'Tudo finalizado');
   });
 
   it('fechar o terminal conclui a atividade e arquivo/ferramenta não contam', () => {
     const id = useWorkspaceTabs.getState().open({ kind: 'terminal', projectId: 'p2', workspaceId: null, title: 'zsh' });
+    useWorkspaceTabs.getState().patch(id, { busy: true });
     useWorkspaceTabs.getState().open({ kind: 'file', projectId: 'p3', workspaceId: null, title: 'a.ts', path: 'a.ts' });
     setup();
     expect(connectedDot('Beta').className).toContain('is-active');
@@ -105,7 +106,7 @@ describe('ProjectTree: reordenar, conexão e agentes', () => {
     expect(connectedDot('Beta').className).toContain('is-complete');
   });
 
-  it('fica vermelho se um chat pausa ou terminal pede permissão, mesmo com outro agente rodando', () => {
+  it('fica laranja se um chat pausa ou terminal pede permissão, mesmo com outro agente rodando', () => {
     const id = useWorkspaceTabs.getState().open({ kind: 'terminal', projectId: 'p1', workspaceId: null, title: 'Claude', cwd: '/work/Alpha', live: true });
     setup([session('s1', 'running')]);
     expect(connectedDot('Alpha').className).toContain('is-active');
@@ -113,22 +114,19 @@ describe('ProjectTree: reordenar, conexão e agentes', () => {
     expect(connectedDot('Alpha').className).toContain('is-attention');
   });
 
-  it('mostra os agentes em uso do projeto ativo com título, estado e tempo; vários viram "N agentes" recolhível', () => {
-    setup([session('a', 'running'), session('b', 'running', { preview: 'Tarefa b' })]);
+  const expandAgents = () => fireEvent.click(screen.getByRole('button', { name: /^Agentes:/ }));
+
+  it('resume as IAs por estado em uma barra recolhida e lista título e estado ao expandir', () => {
+    setup([session('a', 'running'), session('b', 'waiting', { agentId: 'codex' })]);
     const group = screen.getByRole('group', { name: 'Agentes' });
-    const head = within(group).getByRole('button', { name: /2 agentes/ });
-    expect(within(group).getByText('Tarefa a')).toBeInTheDocument();
-    expect(within(group).getByText('Tarefa b')).toBeInTheDocument();
-    expect(within(group).getAllByRole('img', { name: 'Executando' })).toHaveLength(2);
-    fireEvent.click(head);
     expect(within(group).queryByText('Tarefa a')).not.toBeInTheDocument();
+    expect(Array.from(group.querySelectorAll('.cx-agents-group'), (el) => el.getAttribute('data-state'))).toEqual(['waiting', 'running']);
+    expandAgents();
+    expect(within(group).getByText('Tarefa a')).toBeInTheDocument();
+    expect(within(group).getByRole('img', { name: 'Aguardando confirmação' })).toBeInTheDocument();
   });
 
-  it('um único agente aparece direto, sem cabeçalho; sem agentes não há bloco', () => {
-    const view = setup([session('solo', 'running')]);
-    expect(screen.getByText('Tarefa solo')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /agentes/ })).not.toBeInTheDocument();
-    view.unmount();
+  it('sem agentes não há bloco', () => {
     setup([]);
     expect(screen.queryByRole('group', { name: 'Agentes' })).not.toBeInTheDocument();
   });
@@ -136,6 +134,7 @@ describe('ProjectTree: reordenar, conexão e agentes', () => {
   it('abre a conversa da sessão clicada no worktree correto', () => {
     const onOpenAgentSession = vi.fn();
     setup([session('sessao-1', 'running')], {}, onOpenAgentSession);
+    expandAgents();
     fireEvent.click(screen.getByRole('button', { name: 'Chat · Claude Code · Tarefa sessao-1' }));
     expect(onOpenAgentSession).toHaveBeenCalledWith(projects[0], '/work/Alpha', 'sessao-1');
   });
@@ -146,11 +145,10 @@ describe('ProjectTree: reordenar, conexão e agentes', () => {
     const tabId = useWorkspaceTabs.getState().open({ kind: 'terminal', projectId: 'p1', workspaceId: null, title: 'Codex CLI', cwd: '/work/Alpha', agentId: 'codex', live: true });
     setup([session('chat-1', 'running')], {}, onOpenAgentSession, onOpenCliAgentTab);
     const group = screen.getByRole('group', { name: 'Agentes' });
+    expandAgents();
     expect(within(group).getByRole('button', { name: 'CLI · Codex · Codex CLI' })).toBeInTheDocument();
     expect(within(group).getByRole('button', { name: 'Chat · Claude Code · Tarefa chat-1' })).toBeInTheDocument();
-    expect(within(group).getByRole('img', { name: 'Terminal CLI' })).toBeInTheDocument();
-    expect(within(group).getByRole('img', { name: 'Chat' })).toBeInTheDocument();
-    expect(group.querySelector('.cx-agent-source')?.textContent).toBe('');
+    expect(group.querySelector('.cx-agent-source')).toBeNull();
     fireEvent.click(within(group).getByRole('button', { name: 'CLI · Codex · Codex CLI' }));
     expect(onOpenCliAgentTab).toHaveBeenCalledWith(tabId);
     expect(onOpenAgentSession).not.toHaveBeenCalled();
@@ -168,8 +166,9 @@ describe('ProjectTree: reordenar, conexão e agentes', () => {
 
     act(() => useWorkspaceTabs.getState().patch(tabId, { agentId: 'claude', title: 'Claude Code · Alpha' }));
     expect(within(group).queryByRole('button', { name: 'Terminal · zsh · Alpha' })).not.toBeInTheDocument();
-    expect(within(group).getByRole('button', { name: 'CLI · Claude Code · Claude Code · Alpha' })).toBe(terminal);
-    expect(within(group).getAllByRole('button')).toHaveLength(1);
+    expandAgents();
+    expect(within(group).getByRole('button', { name: 'CLI · Claude Code · Claude Code · Alpha' })).toBeInTheDocument();
+    expect(within(group).getAllByRole('button')).toHaveLength(2);
 
     act(() => useWorkspaceTabs.getState().close(tabId));
     expect(screen.queryByRole('group', { name: 'Agentes' })).not.toBeInTheDocument();

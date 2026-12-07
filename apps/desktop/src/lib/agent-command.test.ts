@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { AGENT_CATALOG, PERMISSION_MODES, agentDefinition } from './agent-catalog';
+import { AGENT_CATALOG, CHAT_AGENTS, INTEGRATED_LOGIN, PERMISSION_MODES, agentDefinition, supportsChat } from './agent-catalog';
+import { authLabel, hasAuthStatusCommand } from './agent-auth';
 import { buildAgentCommand } from './agent-command';
 import { AGENT_SETTINGS_KEY, defaultHostSettings, effectiveMode, hostSettings, isEnabled, parseExtraArgs, readAgentSettings, resolveDefaultAgent, updateAgent, updateHost, writeAgentSettings } from './agent-settings';
 
@@ -13,9 +14,23 @@ describe('catálogo', () => {
       if (!agent.verified) for (const mode of ['ask', 'auto', 'full'] as const) expect(agent.modes[mode]).toBeNull();
     }
   });
-  it('os 7 agentes prioritários e os secundários existem; secundários só têm documentação', () => {
-    for (const id of ['claude', 'codex', 'gemini', 'copilot', 'cursor-agent', 'kiro-cli', 'opencode']) expect(agentDefinition(id)?.category).toBe('principal');
+  it('agentes prioritários e secundários existem; secundários só têm documentação', () => {
+    for (const id of ['claude', 'codex', 'copilot', 'cursor-agent', 'kiro-cli', 'opencode']) expect(agentDefinition(id)?.category).toBe('principal');
     expect(AGENT_CATALOG.filter((a) => a.category === 'secundario').length).toBeGreaterThan(0);
+  });
+  it.each([
+    ['cline', 'cline', ['auth'], 'npm install -g cline'],
+    ['mistral-vibe', 'vibe', ['--setup'], 'uv tool install --python 3.14 mistral-vibe'],
+  ] as const)('%s tem instalação/login explícitos e é exclusivamente de terminal', (id, executable, loginArgs, installCommand) => {
+    const agent = agentDefinition(id)!;
+    expect(agent).toMatchObject({ category: 'principal', executable, os: ['macos', 'windows', 'linux'], verified: false, loginArgs, statusArgs: null });
+    expect(agent.install[0].command).toBe(installCommand);
+    expect(agent.modes).toMatchObject({ own: { args: [] }, ask: null, auto: null, full: null });
+    expect(INTEGRATED_LOGIN).toContain(id);
+    expect(CHAT_AGENTS).not.toContain(id);
+    expect(supportsChat(id)).toBe(false);
+    expect(hasAuthStatusCommand(id)).toBe(false);
+    expect(authLabel(id, undefined).text).toBe('Login não verificável');
   });
   it('nenhum argumento do catálogo contém espaços ou metacaracteres de shell', () => {
     for (const agent of AGENT_CATALOG) for (const mode of PERMISSION_MODES) for (const arg of agent.modes[mode]?.args ?? []) expect(arg).toMatch(/^[A-Za-z0-9._:=/@+,-]+$/);
@@ -24,7 +39,6 @@ describe('catálogo', () => {
     const full = (id: string) => agentDefinition(id)!.modes.full!.args;
     expect(full('claude')).toEqual(['--dangerously-skip-permissions']);
     expect(full('codex')).toEqual(['--dangerously-bypass-approvals-and-sandbox']);
-    expect(full('gemini')).toEqual(['--approval-mode', 'yolo']);
     for (const agent of AGENT_CATALOG) {
       const full = agent.modes.full?.args.join(' ');
       for (const mode of ['ask', 'auto'] as const) if (full !== undefined && agent.modes[mode]) expect(agent.modes[mode]!.args.join(' ')).not.toBe(full);
@@ -95,16 +109,22 @@ describe('comando gerado', () => {
 });
 
 describe('agente padrão', () => {
-  const installed = new Set(['gemini', 'codex']);
+  it('só Claude Code e Codex oferecem chat', () => {
+    expect(AGENT_CATALOG.filter((agent) => supportsChat(agent.id)).map((agent) => agent.id).sort()).toEqual(['claude', 'codex']);
+  });
+  it('Gemini saiu das opções', () => {
+    expect(agentDefinition('gemini')).toBeFalsy();
+  });
+  const installed = new Set(['copilot', 'codex']);
   it('automático segue a prioridade e ignora ausentes/desabilitados', () => {
     expect(resolveDefaultAgent(host(), installed)).toBe('codex');
-    expect(resolveDefaultAgent(updateAgent(host(), 'codex', { enabled: false }), installed)).toBe('gemini');
+    expect(resolveDefaultAgent(updateAgent(host(), 'codex', { enabled: false }), installed)).toBe('copilot');
     expect(resolveDefaultAgent(host(), new Set())).toBeNull();
   });
   it('escolha explícita só vale se instalado e habilitado; nada é escolhido às escondidas', () => {
-    expect(resolveDefaultAgent(host({ defaultAgent: 'gemini' }), installed)).toBe('gemini');
+    expect(resolveDefaultAgent(host({ defaultAgent: 'copilot' }), installed)).toBe('copilot');
     expect(resolveDefaultAgent(host({ defaultAgent: 'claude' }), installed)).toBeNull();
-    expect(resolveDefaultAgent(updateAgent(host({ defaultAgent: 'gemini' }), 'gemini', { enabled: false }), installed)).toBeNull();
+    expect(resolveDefaultAgent(updateAgent(host({ defaultAgent: 'copilot' }), 'copilot', { enabled: false }), installed)).toBeNull();
   });
 });
 

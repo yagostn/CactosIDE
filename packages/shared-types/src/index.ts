@@ -198,6 +198,7 @@ export const agentHistoryRecordSchema = z.object({
   eventType: z.string(),
   content: z.string().nullable(),
   createdAt: z.string(),
+  rawEvent: z.string().nullable().optional(),
 });
 export type AgentHistoryRecord = z.infer<typeof agentHistoryRecordSchema>;
 

@@ -1,17 +1,17 @@
 import { memo, useEffect, useMemo, useState } from 'react';
-import { Bot, ChevronDown, Plus, RefreshCw, Settings2 } from 'lucide-react';
-import type { AgentSessionRecord, Project, SshConnection } from '@cactos-ide/shared-types';
+import { Bot, ChevronDown, RefreshCw, Settings2 } from 'lucide-react';
+import type { AgentSessionRecord, Project } from '@cactos-ide/shared-types';
 import { agentLogo, basename, projectHostId } from '../../lib/agent-meta';
-import { addCustomAgent, readAgentSettings, removeCustomAgent, updateHost, writeAgentSettings } from '../../lib/agent-settings';
+import { readAgentSettings, removeCustomAgent, updateHost, writeAgentSettings } from '../../lib/agent-settings';
 import { CAPABILITY_ROWS, capabilitiesFor } from '../../lib/agent-monitor/providers';
 import { formatRenewal, sessionWorkspace, windowTitle } from '../../lib/agent-monitor/activity';
 import { externalMonitoringEnabled, readUsageHistory, samplesInRange, subscribeMonitor, writeMonitorPrefs, type UsageSample } from '../../lib/agent-monitor/history';
-import { checkAgentAuth, isTauriRuntime, listSshConnections, stopAgentSession, type AgentAuthState } from '../../lib/runtime';
+import { checkAgentAuth, stopAgentSession, type AgentAuthState } from '../../lib/runtime';
 import { agentStatusKind } from '../../lib/workspace-options';
 import { useAgentStatuses } from '../status-bar/use-agent-statuses';
 import { CONSENT_AGENTS, setUsageConsent, useUsageConsent, type ConsentAgent } from '../status-bar/usage-consent';
-import { CustomAgentDialog } from '../settings/CustomAgentDialog';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { PaneHeader } from '../right-panel/PaneHeader';
 import { useAgentMonitor, type MonitorCard, type SignalMark } from './use-agent-monitor';
 import { useAgentAuth } from './use-agent-auth';
 import { clampPercent, clock, displayState, displayText, freshness, shortWindow, summarize, usageTone, type Freshness } from '../../lib/agent-monitor/presentation';
@@ -28,43 +28,40 @@ export function AgentUsagePanel({ project, sessions, onOpenSettings }: Props) {
   const claudeConsent = useUsageConsent('claude');
   const [selected, setSelected] = useState<string | null>(null);
   const [menu, setMenu] = useState(false);
-  const [adding, setAdding] = useState(false);
-  const [ssh, setSsh] = useState<SshConnection[]>([]);
   const [confirmStop, setConfirmStop] = useState<AgentSessionRecord | null>(null);
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   const hostId = project ? projectHostId(project.path) : 'local';
   const visible = monitor.cards.filter((card) => card.status.installed || card.status.runningSessions > 0 || card.custom);
   const summary = summarize(monitor.cards.map((card) => ({ installed: card.status.installed, custom: card.custom, state: card.activity.state, hasUsage: (card.status.quota?.windows.length ?? 0) > 0 })));
   const remote = project?.path.startsWith('ssh://') ?? false;
+  const monitored = (card: MonitorCard) => card.activity.state === 'running' || (card.status.quota?.windows.length ?? 0) > 0;
+  const groups: Array<[string, MonitorCard[]]> = [['Ativos e com consumo', visible.filter(monitored)], ['Demais agentes', visible.filter((card) => !monitored(card))]];
   const authIds = visible.filter((card) => card.status.installed && capabilitiesFor(card.status.id).auth === 'suportado').map((card) => card.status.id);
   const { auth, recheck: recheckAuth } = useAgentAuth(authIds, !remote);
   const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
   const syncedAt = Math.max(checkedAt ?? 0, monitor.scan.observedAt ? monitor.scan.observedAt * 1000 : 0);
 
-  useEffect(() => {
-    if (!adding || !isTauriRuntime) return;
-    void listSshConnections().then(setSsh).catch(() => setSsh([]));
-  }, [adding]);
-
   return (
     <section className="cx-agent-usage-panel" aria-label="Agentes e consumo">
-      <header className="cx-agent-usage-head">
-        <div className="cx-ag-title">
-          <h2>Agentes</h2>
-          <p>Atividade e consumo em tempo real</p>
-        </div>
-        <div className="cx-agent-usage-actions">
-          <button type="button" className="cx-agent-usage-icon-button" aria-label="Atualizar agentes" title="Atualizar" onClick={() => { void refresh(); monitor.refreshScan(); recheckAuth(); }} disabled={loading}><RefreshCw size={15} aria-hidden className={loading ? 'cx-spin' : undefined} /></button>
-          <button type="button" className="cx-agent-usage-icon-button" aria-label="Adicionar agente" title="Adicionar agente" onClick={() => setAdding(true)}><Plus size={15} aria-hidden /></button>
-          <button type="button" className="cx-agent-usage-icon-button" aria-label="Configurações dos agentes" aria-expanded={menu} aria-haspopup="menu" onClick={() => setMenu((open) => !open)}><Settings2 size={15} aria-hidden /></button>
-          {menu && (
-            <div className="cx-agent-usage-menu" role="menu">
-              <button type="button" role="menuitem" onClick={() => { setMenu(false); onOpenSettings(); }}>Abrir configurações de agentes</button>
-              <button type="button" role="menuitem" onClick={() => writeMonitorPrefs({ ...monitor.prefs, retentionDays: monitor.prefs.retentionDays === 30 ? 7 : 30 })}>Retenção do histórico: {monitor.prefs.retentionDays} dias</button>
-              <button type="button" role="menuitem" onClick={() => writeMonitorPrefs({ ...monitor.prefs, scanIntervalMs: monitor.prefs.scanIntervalMs === 30_000 ? 60_000 : monitor.prefs.scanIntervalMs === 60_000 ? 15_000 : 30_000 })}>Intervalo de leitura: {monitor.prefs.scanIntervalMs / 1000}s</button>
+      <header className="cx-agent-usage-head cx-proc-header">
+        <PaneHeader
+          icon={<Bot size={16} />}
+          title="Agentes"
+          subtitle="Atividade e consumo em tempo real"
+          actions={(
+            <div className="cx-agent-usage-actions">
+              <button type="button" className="cx-agent-usage-icon-button" aria-label="Atualizar agentes" title="Atualizar" onClick={() => { void refresh(); monitor.refreshScan(); recheckAuth(); }} disabled={loading}><RefreshCw size={15} aria-hidden className={loading ? 'cx-spin' : undefined} /></button>
+              <button type="button" className="cx-agent-usage-icon-button" aria-label="Configurações dos agentes" aria-expanded={menu} aria-haspopup="menu" onClick={() => setMenu((open) => !open)}><Settings2 size={15} aria-hidden /></button>
+              {menu && (
+                <div className="cx-agent-usage-menu" role="menu">
+                  <button type="button" role="menuitem" onClick={() => { setMenu(false); onOpenSettings(); }}>Abrir configurações de agentes</button>
+                  <button type="button" role="menuitem" onClick={() => writeMonitorPrefs({ ...monitor.prefs, retentionDays: monitor.prefs.retentionDays === 30 ? 7 : 30 })}>Retenção do histórico: {monitor.prefs.retentionDays} dias</button>
+                  <button type="button" role="menuitem" onClick={() => writeMonitorPrefs({ ...monitor.prefs, scanIntervalMs: monitor.prefs.scanIntervalMs === 30_000 ? 60_000 : monitor.prefs.scanIntervalMs === 60_000 ? 15_000 : 30_000 })}>Intervalo de leitura: {monitor.prefs.scanIntervalMs / 1000}s</button>
+                </div>
+              )}
             </div>
           )}
-        </div>
+        />
       </header>
       <p className="cx-ag-summary" aria-live="polite">
         <span>{summary.detected} {summary.detected === 1 ? 'detectado' : 'detectados'}</span>
@@ -78,39 +75,32 @@ export function AgentUsagePanel({ project, sessions, onOpenSettings }: Props) {
       {monitor.scan.reason && <p className="cx-agent-usage-note">{monitor.scan.reason}</p>}
       <div className="cx-agent-usage-list">
         {loading && visible.length === 0 && [0, 1, 2].map((item) => <div key={item} className="cx-agent-usage-skeleton" aria-hidden />)}
-        {visible.map((card) => (
-          <AgentCard
-            key={card.status.id}
-            card={card}
-            auth={auth[card.status.id] ?? null}
-            open={selected === card.status.id}
-            consentRequired={(CONSENT_AGENTS as readonly string[]).includes(card.status.id) && !claudeConsent}
-            consentGranted={(CONSENT_AGENTS as readonly string[]).includes(card.status.id) && claudeConsent}
-            now={monitor.now}
-            sessions={sessions}
-            projectPath={project?.path ?? null}
-            signals={monitor.signals[card.status.id] ?? []}
-            externalEnabled={externalMonitoringEnabled(monitor.prefs, card.status.id)}
-            onToggle={() => setSelected((current) => current === card.status.id ? null : card.status.id)}
-            onConsent={(granted) => { setUsageConsent(card.status.id as ConsentAgent, granted); void refresh(); }}
-            onExternal={(enabled) => writeMonitorPrefs({ ...monitor.prefs, external: { ...monitor.prefs.external, [card.status.id]: enabled } })}
-            onStop={(session) => setConfirmStop(session)}
-            onRemove={() => setConfirmRemove(card.status.id)}
-          />
-        ))}
-        {!loading && visible.length === 0 && <div className="cx-agent-usage-empty"><Bot size={22} aria-hidden /><strong>Nenhum agente detectado</strong><span>Instale uma CLI ou adicione um agente personalizado.</span></div>}
+        {/* Lista única com títulos entre os cartões: ao mudar de grupo, o cartão não é remontado. */}
+        {groups.flatMap(([label, cards]) => cards.length === 0 ? [] : [
+          <h3 key={label} className="cx-ag-group">{label}<span>{cards.length}</span></h3>,
+          ...cards.map((card) => (
+            <AgentCard
+              key={card.status.id}
+              card={card}
+              auth={auth[card.status.id] ?? null}
+              open={selected === card.status.id}
+              consentRequired={(CONSENT_AGENTS as readonly string[]).includes(card.status.id) && !claudeConsent}
+              consentGranted={(CONSENT_AGENTS as readonly string[]).includes(card.status.id) && claudeConsent}
+              now={monitor.now}
+              sessions={sessions}
+              projectPath={project?.path ?? null}
+              signals={monitor.signals[card.status.id] ?? []}
+              externalEnabled={externalMonitoringEnabled(monitor.prefs, card.status.id)}
+              onToggle={() => setSelected((current) => current === card.status.id ? null : card.status.id)}
+              onConsent={(granted) => { setUsageConsent(card.status.id as ConsentAgent, granted); void refresh(); }}
+              onExternal={(enabled) => writeMonitorPrefs({ ...monitor.prefs, external: { ...monitor.prefs.external, [card.status.id]: enabled } })}
+              onStop={(session) => setConfirmStop(session)}
+              onRemove={() => setConfirmRemove(card.status.id)}
+            />
+          )),
+        ])}
+        {!loading && visible.length === 0 && <div className="cx-agent-usage-empty"><Bot size={22} aria-hidden /><strong>Nenhum agente detectado</strong><span>Instale uma CLI em Configurações → Agentes.</span></div>}
       </div>
-      <CustomAgentDialog
-        open={adding}
-        hostId={hostId}
-        sshConnections={ssh}
-        initial={null}
-        onCancel={() => setAdding(false)}
-        onSave={(agent, targetHost) => {
-          writeAgentSettings(updateHost(readAgentSettings(), targetHost, (current) => addCustomAgent(current, agent)));
-          setAdding(false);
-        }}
-      />
       <ConfirmDialog
         open={confirmStop !== null}
         title="Encerrar sessão da Cactos?"
@@ -185,6 +175,7 @@ const AgentCard = memo(function AgentCard({ card, auth, open, consentRequired, c
         ) : (
           <span className="cx-ag-usage" data-none>
             {consentRequired ? 'Consumo desativado' : 'Consumo indisponível'}
+            {consentGranted && card.status.quotaNote && <em>{card.status.quotaNote}</em>}
             {consentRequired && <button type="button" className="cx-ag-link" onClick={() => onConsent(true)}>Ativar consumo</button>}
           </span>
         )}

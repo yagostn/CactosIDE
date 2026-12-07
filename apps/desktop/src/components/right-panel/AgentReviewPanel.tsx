@@ -7,9 +7,20 @@ import { selectRepo, useRepoStatus } from '../../stores/repo-status-store';
 import { askConfirm } from '../shared/dialogs';
 import { EmptyState } from '../shared/EmptyState';
 import { Button } from '../ui/Button';
+import { PaneHeader } from './PaneHeader';
 
 type Review = { session: AgentSessionRecord; prompt: string; response: string };
 const compact = (text: string, max = 260) => text.replace(/\s+/g, ' ').trim().slice(0, max) + (text.trim().length > max ? '…' : '');
+
+const changeKind = (index: string, worktree: string) => {
+  const code = worktree !== ' ' ? worktree : index;
+  if (code === '?' || code === 'A') return { key: 'added', label: 'Novo' };
+  if (code === 'D') return { key: 'deleted', label: 'Excluído' };
+  if (code === 'R') return { key: 'modified', label: 'Renomeado' };
+  return { key: 'modified', label: 'Modificado' };
+};
+const when = (iso: string) => (Number.isNaN(Date.parse(iso)) ? '' : new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }));
+const sessionStatus = (status: string) => ({ running: 'em execução', completed: 'concluída', failed: 'falhou', stopped: 'interrompida', interrupted: 'interrompida' })[status] ?? status;
 
 /** Histórico resumido das conversas e revisão das alterações Git ainda pendentes no projeto. */
 export function AgentReviewPanel({ project, sessions, active }: { project: Project | null; sessions: AgentSessionRecord[]; active: boolean }) {
@@ -50,11 +61,55 @@ export function AgentReviewPanel({ project, sessions, active }: { project: Proje
     void act(async () => { for (const file of files) await gitDiscard(project!.path, file.path, file.indexStatus === '?' || file.worktreeStatus === '?'); });
   };
   if (!project) return <EmptyState title="Selecione um projeto" description="A revisão mostra as solicitações e alterações do projeto aberto." />;
-  return <section className="agent-review-panel">
-    <header className="agent-review-header"><div className="agent-review-title"><span className="agent-review-title-icon"><ShieldCheck size={16} /></span><div><strong>Revisão de agentes</strong><span>Perguntas, respostas e alterações do projeto</span></div></div><Button size="sm" onClick={() => void load()} disabled={busy}>{busy ? 'Atualizando…' : 'Atualizar'}</Button></header>
-    {error && <p className="agent-review-error" role="alert">{error}</p>}
-    <section className="agent-review-changes" data-empty={files.length === 0 || undefined}><div className="agent-review-changes-title"><span className="agent-review-change-icon"><FileCode2 size={15} /></span><strong>Alterações pendentes</strong><span className="agent-review-count">{files.length}</span></div>{files.length ? <ul>{files.map((file) => <li key={file.path}><code title={file.path}>{file.path}</code><small>{file.indexStatus}{file.worktreeStatus}</small></li>)}</ul> : <p>Nenhuma alteração pendente no Git.</p>}<footer><Button size="sm" variant="danger" icon={<RotateCcw size={12} />} disabled={busy || files.length === 0} onClick={() => void rejectAll()}>Recusar tudo</Button><Button size="sm" variant="primary" icon={<Check size={12} />} disabled={busy || files.length === 0} onClick={acceptAll}>Aceitar tudo</Button></footer></section>
-    <div className="agent-review-list">{reviews.length === 0 && !repo.loading ? <EmptyState icon={<MessagesSquare size={17} />} title="Nenhuma conversa para revisar" description="Quando um agente registrar uma pergunta ou resposta, ela aparecerá aqui." /> : reviews.map(({ session, prompt, response }) => <article key={session.id}><button type="button" onClick={() => setOpen(open === session.id ? null : session.id)} aria-expanded={open === session.id}><span>{open === session.id ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</span><div><strong>{compact(prompt, 90)}</strong><small>{session.agentId} · {session.status}</small></div></button>{open === session.id && <div className="agent-review-detail"><h4>Pergunta</h4><p>{compact(prompt, 900)}</p><h4>Resposta do agente</h4><p>{compact(response, 1200)}</p></div>}</article>)}</div>
-    {busy && <div className="agent-review-busy"><Loader2 size={14} /> Atualizando alterações…</div>}
-  </section>;
+  return (
+    <section className="agent-review-panel">
+      <header className="cx-proc-header">
+        <PaneHeader
+          icon={<ShieldCheck size={16} />}
+          title="Revisão de agentes"
+          subtitle="Conversas e alterações do projeto"
+          actions={<Button size="sm" onClick={() => void load()} disabled={busy}>{busy ? 'Atualizando…' : 'Atualizar'}</Button>}
+        />
+      </header>
+      <div className="cx-pane-body">
+        {error && <p className="agent-review-error" role="alert">{error}</p>}
+        <section className="agent-review-changes">
+          <div className="agent-review-changes-title"><span className="agent-review-change-icon"><FileCode2 size={15} /></span><strong>Alterações pendentes</strong><span className="agent-review-count" data-zero={files.length === 0 || undefined}>{files.length}</span></div>
+          {files.length === 0 ? <p>Nenhuma alteração pendente no Git.</p> : (
+            <>
+              <ul>
+                {files.map((file) => {
+                  const kind = changeKind(file.indexStatus, file.worktreeStatus);
+                  const slash = file.path.lastIndexOf('/');
+                  return (
+                    <li key={file.path} title={file.path}>
+                      <span><code>{file.path.slice(slash + 1)}</code>{slash > 0 && <small>{file.path.slice(0, slash)}</small>}</span>
+                      <em data-kind={kind.key}>{kind.label}</em>
+                    </li>
+                  );
+                })}
+              </ul>
+              <footer>
+                <Button size="sm" variant="danger" icon={<RotateCcw size={12} />} disabled={busy} onClick={() => void rejectAll()}>Recusar tudo</Button>
+                <Button size="sm" variant="primary" icon={<Check size={12} />} disabled={busy} onClick={acceptAll}>Aceitar tudo</Button>
+              </footer>
+            </>
+          )}
+        </section>
+        <div className="agent-review-section-title"><strong>Conversas</strong><span>{reviews.length}</span></div>
+        <div className="agent-review-list">
+          {reviews.length === 0 && !repo.loading ? <EmptyState icon={<MessagesSquare size={17} />} title="Nenhuma conversa para revisar" description="Quando um agente registrar uma pergunta ou resposta, ela aparecerá aqui." /> : reviews.map(({ session, prompt, response }) => (
+            <article key={session.id}>
+              <button type="button" onClick={() => setOpen(open === session.id ? null : session.id)} aria-expanded={open === session.id}>
+                <span>{open === session.id ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</span>
+                <div><strong>{compact(prompt, 90)}</strong><small>{session.agentId} · {sessionStatus(session.status)}{when(session.createdAt) && ` · ${when(session.createdAt)}`}</small></div>
+              </button>
+              {open === session.id && <div className="agent-review-detail"><h4>Pergunta</h4><p>{compact(prompt, 900)}</p><h4>Resposta do agente</h4><p>{compact(response, 1200)}</p></div>}
+            </article>
+          ))}
+        </div>
+      </div>
+      {busy && <div className="agent-review-busy"><Loader2 size={14} className="cx-spin" /> Atualizando alterações…</div>}
+    </section>
+  );
 }

@@ -1,9 +1,10 @@
 import { useContext, useEffect, useState } from 'react';
 import { ExternalLink, Loader2, LogOut, Play, RefreshCw } from 'lucide-react';
 import { MAIN_AGENTS } from '../../lib/agent-catalog';
+import { hasAuthStatusCommand, useAgentAuth } from '../../lib/agent-auth';
 import { openAppLink } from '../../lib/app-links';
 import { cactosAuthConfigured, logoutCactos } from '../../lib/auth-client';
-import { checkAgentAuth, githubAuthStatus, isTauriRuntime, probeExecutable, type AgentAuthState, type GitHubAuthStatus } from '../../lib/runtime';
+import { githubAuthStatus, isTauriRuntime, probeExecutable, type GitHubAuthStatus } from '../../lib/runtime';
 import { ProviderIcon } from '../../startup/shared/ProviderIcon';
 import { BrandMark } from '../../startup/shared/BrandMark';
 import { CactosAuthContext } from '../AuthGate';
@@ -16,14 +17,11 @@ type Props = {
   onOpenAgent?: (agent: { id: string; name: string; path: string }) => void;
 };
 
-type AuthView = AgentAuthState | 'checking' | undefined;
-
 /** Configurações → Contas de provedores: cada login com o logo do provedor, estado real e Conectar/Reconectar. */
 export function AccountsCenter({ projectPath, onRunAgentLogin, onOpenAgent }: Props) {
   const user = useContext(CactosAuthContext);
   const { agents, loading, refresh } = useHostAgents('local');
   const [gh, setGh] = useState<{ status: GitHubAuthStatus | null; path: string | null; loading: boolean }>({ status: null, path: null, loading: true });
-  const [auth, setAuth] = useState<Record<string, AuthView>>({});
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -38,20 +36,15 @@ export function AccountsCenter({ projectPath, onRunAgentLogin, onOpenAgent }: Pr
     return () => { cancelled = true; };
   }, [projectPath]);
 
-  const verify = async (id: string) => {
-    setAuth((previous) => ({ ...previous, [id]: 'checking' }));
-    const state = await checkAgentAuth(id).catch((): AgentAuthState => 'not-confirmed');
-    setAuth((previous) => ({ ...previous, [id]: state }));
-  };
-  const verifiable = MAIN_AGENTS.filter((agent) => agent.statusArgs && agents[agent.id]?.state === 'installed');
-  const verifyAll = () => verifiable.forEach((agent) => void verify(agent.id));
+  const installedAgents = MAIN_AGENTS.filter((agent) => agents[agent.id]?.state === 'installed');
+  // Consulta o login sozinho ao abrir: sem isso, agentes já conectados pareciam pedir login.
+  const { auth, verify, verifyAll } = useAgentAuth(installedAgents.map((agent) => agent.id));
 
   const relogin = async () => {
     setBusy(true);
     try { await logoutCactos(); } finally { window.location.reload(); }
   };
 
-  const installedAgents = MAIN_AGENTS.filter((agent) => agents[agent.id]?.state === 'installed');
   const ghInstalled = Boolean(gh.path) || Boolean(gh.status?.installed);
   const ghConnected = Boolean(gh.status?.authenticated);
 
@@ -108,23 +101,26 @@ export function AccountsCenter({ projectPath, onRunAgentLogin, onOpenAgent }: Pr
 
       <section className="ag-section" aria-labelledby="ac-agents">
         <h3 id="ac-agents">Agentes de IA <span className="ag-count">{installedAgents.length}</span></h3>
-        <p className="ag-muted">O login abre o fluxo oficial de cada agente num terminal (e o navegador, quando ele pedir). “Verificar” só consulta o comando de status do agente.</p>
+        <p className="ag-muted">O login abre o fluxo oficial de cada agente num terminal (e o navegador, quando ele pedir). O estado é consultado ao abrir esta tela; “Verificar” consulta de novo.</p>
         {installedAgents.length === 0 && <p className="ag-muted">{loading ? 'Detectando agentes…' : 'Nenhum agente instalado foi encontrado. Veja a seção Agentes.'}</p>}
         <ul className="ag-list" aria-label="Logins dos agentes">
           {installedAgents.map((agent) => {
+            const checkable = hasAuthStatusCommand(agent.id);
             const state = auth[agent.id];
+            const connected = state === 'authenticated';
+            const pending = checkable && (state === 'checking' || state === undefined);
             const path = agents[agent.id]?.path ?? null;
             return (
               <li key={agent.id} className="ag-row">
                 <div className="ag-row-main">
                   <ProviderIcon kind="agent" id={agent.id} size={34} />
                   <div className="ag-row-copy">
-                    <strong>{agent.name} <span className="ag-vendor">{agent.vendor}</span>{state === 'checking' ? <Badge>Verificando…</Badge> : state === 'authenticated' ? <Badge tone="success">Conectado</Badge> : state === 'not-confirmed' ? <Badge tone="warning">Login não confirmado</Badge> : <Badge>Não verificado</Badge>}</strong>
-                    <span className="ag-muted">{agent.statusArgs ? (state === 'authenticated' ? 'Login confirmado pelo comando oficial do agente.' : state === 'not-confirmed' ? 'O agente não confirmou um login ativo. Conecte para continuar.' : 'Clique em Verificar para consultar o estado do login.') : 'Este agente faz o login dentro dele, na primeira execução.'}</span>
+                    <strong>{agent.name} <span className="ag-vendor">{agent.vendor}</span>{pending ? <Badge>Verificando…</Badge> : connected ? <Badge tone="success">Conectado</Badge> : state === 'not-confirmed' ? <Badge tone="warning">Login não confirmado</Badge> : <Badge>Não verificável</Badge>}</strong>
+                    <span className="ag-muted">{pending ? 'Consultando o login…' : connected ? 'Login ativo neste computador.' : state === 'not-confirmed' ? 'Nenhum login ativo foi encontrado. Conecte para continuar.' : 'Este agente faz o login dentro dele; a IDE não consegue conferir.'}</span>
                   </div>
-                  {agent.statusArgs && <button type="button" className="settings-reset-button" disabled={state === 'checking'} onClick={() => void verify(agent.id)}>Verificar</button>}
-                  {agent.loginArgs && path && onRunAgentLogin && <button type="button" className="settings-reset-button" onClick={() => onRunAgentLogin({ id: agent.id, name: agent.name, path, args: agent.loginArgs! })}><RefreshCw size={12} aria-hidden /> {state === 'authenticated' ? 'Reconectar' : 'Conectar'}</button>}
-                  {!agent.loginArgs && path && onOpenAgent && <button type="button" className="settings-reset-button" onClick={() => onOpenAgent({ id: agent.id, name: agent.name, path })}><Play size={12} aria-hidden /> Abrir para conectar</button>}
+                  {checkable && <button type="button" className="settings-reset-button" disabled={pending} onClick={() => void verify(agent.id)}>Verificar</button>}
+                  {agent.loginArgs && path && onRunAgentLogin && <button type="button" className="settings-reset-button" onClick={() => onRunAgentLogin({ id: agent.id, name: agent.name, path, args: agent.loginArgs! })}><RefreshCw size={12} aria-hidden /> {connected ? 'Reconectar' : 'Conectar'}</button>}
+                  {!agent.loginArgs && path && onOpenAgent && <button type="button" className="settings-reset-button" onClick={() => onOpenAgent({ id: agent.id, name: agent.name, path })}><Play size={12} aria-hidden /> {connected ? 'Abrir' : 'Abrir para conectar'}</button>}
                 </div>
               </li>
             );

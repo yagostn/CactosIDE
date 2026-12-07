@@ -31,6 +31,12 @@ export type WorkspaceTab = {
   live?: boolean;
   /** O CLI no terminal exibe uma solicitação de autorização ou confirmação. Volátil. */
   attention?: boolean;
+  /** O agente está respondendo agora (lido da tela da CLI). */
+  busy?: boolean;
+  /** Conversa do Chat que originou este terminal. */
+  chatSessionId?: string;
+  /** Texto digitado no terminal ao abrir, sem Enter: quem executa é o usuário. */
+  prefill?: string;
   dirty?: boolean;
   /** Aba de arquivo reutilizável enquanto for uma prévia não editada. */
   preview?: boolean;
@@ -117,7 +123,7 @@ function persist(state: TabsState) {
     // não são retomados, apenas recriados ao abrir a aba.
     tabs: state.tabs.filter((tab) => PERSISTED_KINDS.includes(tab.kind)).map((tab) =>
       Object.fromEntries(
-        Object.entries(tab).filter(([key]) => key !== 'dirty' && key !== 'live' && key !== 'launch' && key !== 'attention'),
+        Object.entries(tab).filter(([key]) => key !== 'dirty' && key !== 'live' && key !== 'launch' && key !== 'attention' && key !== 'busy' && key !== 'prefill'),
       ) as WorkspaceTab,
     ),
     activeByProject: state.activeByProject,

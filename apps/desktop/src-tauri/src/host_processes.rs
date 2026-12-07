@@ -28,6 +28,78 @@ pub struct ListeningPort {
     pub owned_by_current_user: bool,
     /// Motivo pelo qual o encerramento é bloqueado; `None` quando permitido.
     pub protected_reason: Option<String>,
+    /// Conexões abertas nesta porta no momento da leitura.
+    pub connections: u32,
+    /// Programas locais do outro lado dessas conexões.
+    pub clients: Vec<String>,
+    /// Aplicativo que deu origem ao processo (ancestral mais próximo que é um `.app`).
+    pub launched_by: Option<String>,
+}
+
+/// De `lsof -sTCP:ESTABLISHED -F pcn`: por (pid, porta local), quantas conexões chegam e de quais programas locais.
+pub(crate) fn parse_connections(output: &str) -> HashMap<(u32, u16), (u32, Vec<String>)> {
+    let (mut pid, mut command) = (0u32, String::new());
+    let mut ends = Vec::new();
+    for line in output.lines() {
+        match line.split_at_checked(1) {
+            Some(("p", value)) => pid = value.parse().unwrap_or(0),
+            Some(("c", value)) => command = value.to_string(),
+            Some(("n", value)) => {
+                let Some((local, remote)) = value.split_once("->") else {
+                    continue;
+                };
+                if let (Some((_, local)), Some((_, remote))) =
+                    (split_address_port(local), split_address_port(remote))
+                {
+                    ends.push((pid, command.clone(), local, remote));
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut result: HashMap<(u32, u16), (u32, Vec<String>)> = HashMap::new();
+    for (pid, _, local, remote) in &ends {
+        let entry = result.entry((*pid, *local)).or_default();
+        entry.0 += 1;
+        if let Some((_, client, _, _)) = ends
+            .iter()
+            .find(|(_, _, from, to)| from == remote && to == local)
+        {
+            if !entry.1.contains(client) {
+                entry.1.push(client.clone());
+            }
+        }
+    }
+    result
+}
+
+/// "/Applications/Orca.app/Contents/..." -> "Orca".
+pub(crate) fn app_name(command: &str) -> Option<String> {
+    if !command.starts_with('/') {
+        return None;
+    }
+    let bundle = &command[..command.find(".app/")?];
+    bundle.rsplit('/').next().map(ToString::to_string)
+}
+
+/// Sobe a árvore de processos (pid -> (pai, comando)) até achar quem é um aplicativo.
+#[cfg(unix)]
+fn launcher(table: &HashMap<u32, (u32, String)>, pid: u32, ide_pid: u32) -> Option<String> {
+    let mut current = pid;
+    for _ in 0..32 {
+        let (parent, command) = table.get(&current)?;
+        if current == ide_pid && current != pid {
+            return Some("Cactos IDE".into());
+        }
+        if let Some(name) = app_name(command) {
+            return Some(name);
+        }
+        if *parent <= 1 {
+            return None;
+        }
+        current = *parent;
+    }
+    None
 }
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -317,6 +389,23 @@ pub(crate) fn discover_listening_ports() -> Result<Vec<ListeningPort>, AppError>
         .map(|entry| (entry.pid, entry))
         .collect::<HashMap<_, _>>();
     let cwds = cwd_for(&pids);
+    // Detalhes extras: se falharem, a lista de portas continua funcionando.
+    let connections = parse_connections(
+        &run_tool("lsof", &["-nP", "-iTCP", "-sTCP:ESTABLISHED", "-F", "pcn"]).unwrap_or_default(),
+    );
+    let table: HashMap<u32, (u32, String)> =
+        run_tool("ps", &["-A", "-ww", "-o", "pid=,ppid=,command="])
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|line| {
+                let (pid, rest) = line.trim().split_once(char::is_whitespace)?;
+                let (ppid, command) = rest.trim_start().split_once(char::is_whitespace)?;
+                Some((
+                    pid.parse().ok()?,
+                    (ppid.parse().ok()?, command.trim().to_string()),
+                ))
+            })
+            .collect();
     let uid = current_uid();
     let ide_pid = std::process::id();
     let ancestors = ancestors_of_current();
@@ -324,8 +413,17 @@ pub(crate) fn discover_listening_ports() -> Result<Vec<ListeningPort>, AppError>
         .into_iter()
         .filter_map(|listener| {
             let entry = details.get(&listener.pid)?;
-            let name = short_name(&entry.command, &listener.command);
+            // O caminho de um `.app` pode ter espaços; nesse caso o nome vem do pacote.
+            let name = app_name(&entry.command)
+                .unwrap_or_else(|| short_name(&entry.command, &listener.command));
+            let (open, clients) = connections
+                .get(&(listener.pid, listener.port))
+                .cloned()
+                .unwrap_or_default();
             Some(ListeningPort {
+                connections: open,
+                clients,
+                launched_by: launcher(&table, listener.pid, ide_pid),
                 pid: listener.pid,
                 protected_reason: protection_reason(entry, &name, uid, ide_pid, &ancestors),
                 process_name: name,
@@ -528,6 +626,23 @@ pub(crate) async fn pause_host_process(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn conta_conexoes_por_porta_e_identifica_o_cliente() {
+        let found = parse_connections(
+            "p10\ncnode\nn127.0.0.1:5173->127.0.0.1:60000\np20\ncBrave\nn127.0.0.1:60000->127.0.0.1:5173\n",
+        );
+        assert_eq!(found[&(10, 5173)], (1, vec!["Brave".to_string()]));
+        assert_eq!(
+            app_name("/Applications/Orca.app/Contents/MacOS/Orca --x").as_deref(),
+            Some("Orca")
+        );
+        assert_eq!(app_name("/usr/local/bin/node vite"), None);
+        assert_eq!(
+            app_name("/Users/x/Library/Application Support/Figma/FigmaAgent.app/Contents/MacOS/figma_agent").as_deref(),
+            Some("FigmaAgent")
+        );
+    }
 
     #[test]
     fn interpreta_lsof_com_ipv4_ipv6_e_curinga() {

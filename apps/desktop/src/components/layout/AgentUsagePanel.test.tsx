@@ -54,19 +54,6 @@ describe('AgentUsagePanel', () => {
     expect(JSON.parse(localStorage.getItem('cactos-ide.usage-consent.v1')!)).not.toHaveProperty('claude');
   });
 
-  it('cadastra um agente personalizado sem executar o comando', () => {
-    mocks.useAgentStatuses.mockReturnValue({ statuses: [], loading: false, error: null, checkedAt: null, refresh: mocks.refresh });
-    render(<AgentUsagePanel project={null} sessions={[]} onOpenSettings={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Adicionar agente' }));
-    fireEvent.change(screen.getByRole('textbox', { name: 'Nome do agente' }), { target: { value: 'Meu CLI' } });
-    fireEvent.change(screen.getByRole('textbox', { name: 'Comando executável' }), { target: { value: 'meu-cli' } });
-    fireEvent.click(screen.getAllByRole('button', { name: 'Adicionar agente' }).at(-1)!);
-    const saved = JSON.parse(localStorage.getItem('cactos-ide.agent-settings.v1')!);
-    expect(saved.hosts.local.custom[0]).toMatchObject({ name: 'Meu CLI', executable: 'meu-cli' });
-    expect(screen.getByText('Meu CLI')).toBeInTheDocument();
-    expect(screen.getByText('Não instalado')).toBeInTheDocument();
-  });
-
   it('renderiza 20 agentes sem preencher consumo ausente', () => {
     const statuses = Array.from({ length: 20 }, (_, index) => status(`agent-${index}`, null, { name: `Agente ${index}`, runningSessions: 0, provider: 'teste' }));
     mocks.useAgentStatuses.mockReturnValue({ statuses, loading: false, error: null, checkedAt: Date.now(), refresh: mocks.refresh });

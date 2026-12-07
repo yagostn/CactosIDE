@@ -15,7 +15,7 @@ const adapter = (id: string, name: string, installed: boolean) => ({ id, provide
 describe('Configurações › Agentes e Chat', () => {
   beforeEach(() => {
     localStorage.clear();
-    mocks.detectAgents.mockResolvedValue([adapter('claude', 'Claude Code', true), adapter('gemini', 'Gemini CLI', false)]);
+    mocks.detectAgents.mockResolvedValue([adapter('claude', 'Claude Code', true), adapter('copilot', 'GitHub Copilot CLI', false)]);
     mocks.detect.mockImplementation(async (ids: string[], onResult: (p: unknown) => void) => { for (const id of ids) onResult({ agent: { id, name: id, path: id === 'claude' ? '/bin/claude' : null, version: id === 'claude' ? '1.2.3' : null, detected: id === 'claude', status: 'detected', compatibility: 'x' }, elapsedMs: 1, cached: false }); return { firstMs: 1, totalMs: 1 }; });
   });
 
@@ -23,25 +23,9 @@ describe('Configurações › Agentes e Chat', () => {
     open('agents');
     const installed = within(await screen.findByRole('list', { name: 'Agentes instalados' }));
     expect(await installed.findByText('Claude Code')).toBeInTheDocument();
-    expect(installed.queryByText('Gemini CLI')).not.toBeInTheDocument();
+    expect(installed.queryByText('GitHub Copilot CLI')).not.toBeInTheDocument();
     const available = within(screen.getByRole('list', { name: 'Agentes disponíveis para instalar' }));
-    expect(available.getByText('Gemini CLI')).toBeInTheDocument();
-  });
-
-  it('o padrão é somente leitura e escrita no projeto exige confirmação explícita', async () => {
-    open('agents');
-    const group = await screen.findByRole('radiogroup', { name: 'Permissão padrão' });
-    expect(within(group).getByRole('radio', { name: 'Somente leitura' })).toHaveAttribute('aria-checked', 'true');
-    fireEvent.click(within(group).getByRole('radio', { name: 'Escrita no projeto' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Permitir escrita no projeto?' });
-    expect(prefs().agentSandbox).toBe('read-only');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
-    expect(prefs().agentSandbox ?? 'read-only').toBe('read-only');
-    fireEvent.click(within(group).getByRole('radio', { name: 'Escrita no projeto' }));
-    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Permitir escrita' }));
-    expect(prefs().agentSandbox).toBe('workspace-write');
-    fireEvent.click(within(group).getByRole('radio', { name: 'Somente leitura' }));
-    expect(prefs().agentSandbox).toBe('read-only');
+    expect(available.getByText('GitHub Copilot CLI')).toBeInTheDocument();
   });
 
   it('a tecla de envio do Chat é configurável', async () => {

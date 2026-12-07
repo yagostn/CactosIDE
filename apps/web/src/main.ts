@@ -709,7 +709,7 @@ function render() {
           <nav class="lp-footer-cols" aria-label="Rodapé" data-stagger>
             <div><h3>Produto</h3><a href="#agentes">Agentes</a><a href="#ramos">Funções</a><a href="#produto">Modos</a><a href="#como-funciona">Como funciona</a></div>
             <div><h3>Recursos</h3><a href="#downloads">Download</a><a href="/docs">Documentação</a><a href="#faq">Perguntas</a></div>
-            <div><h3>Legal</h3><a href="/privacy">Privacidade</a><a href="/terms">Termos</a>${configuredWhatsAppUrl ? `<a href="${escapeHtml(configuredWhatsAppUrl)}" target="_blank" rel="noreferrer">WhatsApp</a>` : ''}</div>
+            <div><h3>Legal</h3><a href="/privacy">Privacidade</a><a href="/terms">Termos</a><a href="/legal/THIRD_PARTY_NOTICES.md" target="_blank" rel="noreferrer">Licenças de terceiros</a><a href="/legal/LICENSE.txt" target="_blank" rel="noreferrer">Licença do código</a>${configuredWhatsAppUrl ? `<a href="${escapeHtml(configuredWhatsAppUrl)}" target="_blank" rel="noreferrer">WhatsApp</a>` : ''}</div>
           </nav>
         </div>
         <div class="lp-footer-mark" aria-hidden="true" data-reveal><span class="lp-footer-word">cactos</span><span class="lp-footer-word lp-footer-word-lit">cactos</span></div>

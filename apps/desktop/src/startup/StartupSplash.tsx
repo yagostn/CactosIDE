@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { BRAND_LOCKUP } from './shared/BrandLogo';
 
 type StartupSplashProps = {
   label: string;
@@ -19,8 +20,10 @@ export function StartupSplash({ label, hint, state = 'booting', error, onRetry }
     <div className="cx-boot" role={error ? 'alert' : 'status'} aria-live="polite" aria-label={error ? 'Falha ao iniciar' : 'Carregando a Cactos IDE'} data-state={error ? 'failed' : state} data-tauri-drag-region>
       <div className="cx-boot-drag" data-tauri-drag-region />
       <div className="cx-boot-inner">
-        <img className="cx-boot-mark" src="/brand/cactos-mark-green.png" alt="" width={72} height={72} />
-        <div className="cx-boot-name">CACTOS IDE</div>
+        <div className="cx-boot-logo">
+          <img src={BRAND_LOCKUP} alt="Cactos IDE" width={244} height={68} draggable={false} />
+          <img className="cx-boot-shine" src={BRAND_LOCKUP} alt="" aria-hidden width={244} height={68} draggable={false} />
+        </div>
         {error ? (
           <div className="cx-boot-error">
             <p>{error.message}</p>

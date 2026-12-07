@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from 'react';
 
 const KEY = 'cactos-ide.usage-consent.v1';
-const EVENT = 'cactos-usage-consent';
+export const USAGE_CONSENT_EVENT = 'cactos-usage-consent';
+const EVENT = USAGE_CONSENT_EVENT;
 
 /** Agentes cujo uso exige ler a credencial da CLI. O padrão é SEM consentimento. */
 export const CONSENT_AGENTS = ['claude'] as const;

@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Project } from '@cactos-ide/shared-types';
 import type { ListeningPort } from '../../lib/workspace-tools';
+import { describeProcess, portUsage } from '../../lib/ports';
 import { TooltipProvider } from '../shared/Tooltip';
 import { ProcessPanel } from './ProcessPanel';
 
@@ -176,5 +177,14 @@ describe('ProcessPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Encerrar node' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: /Pausar processo/ }));
     expect(await screen.findByRole('alert')).toHaveTextContent('pertence a outro processo');
+  });
+});
+
+describe('detalhes das portas', () => {
+  it('diz o que é o processo e se a porta está em uso', () => {
+    const server = port({ command: 'node /work/ide/node_modules/.bin/vite', connections: 2, clients: ['Brave'] });
+    expect(describeProcess({ command: server.command, processName: 'node', ports: [server] })).toBe('Servidor de desenvolvimento Vite');
+    expect(portUsage([server, { ...server, address: '::1' }])).toEqual({ inUse: true, text: 'Em uso · 2 conexões de Brave' });
+    expect(portUsage([port({})]).text).toBe('Sem conexões agora');
   });
 });
