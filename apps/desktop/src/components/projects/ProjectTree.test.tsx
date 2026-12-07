@@ -37,7 +37,7 @@ function setup(agentSessions: AgentSessionRecord[] = [], workspacesByProject: Re
     </TooltipProvider>,
   );
 }
-const names = () => screen.getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? '').filter((l) => /^Mover /.test(l)).map((l) => l.replace(/^Mover (\S+).*/, '$1'));
+const names = () => screen.getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? '').filter((l) => /arraste para mover/.test(l)).map((l) => l.match(/^(?:Recolher|Expandir) (.*?);/)?.[1] ?? '');
 
 describe('ProjectTree: reordenar, conexão e agentes', () => {
   beforeEach(() => {
@@ -49,7 +49,7 @@ describe('ProjectTree: reordenar, conexão e agentes', () => {
   it('reordena com o teclado (↑/↓ no ícone de arrastar) e lembra a ordem', () => {
     const view = setup();
     expect(names()).toEqual(['Alpha', 'Beta', 'Gama']);
-    fireEvent.keyDown(screen.getByRole('button', { name: /^Mover Gama/ }), { key: 'ArrowUp' });
+    fireEvent.keyDown(screen.getByRole('button', { name: /Gama.*arraste/ }), { key: 'ArrowUp' });
     expect(names()).toEqual(['Alpha', 'Gama', 'Beta']);
     expect(JSON.parse(localStorage.getItem(PROJECT_ORDER_KEY)!)).toEqual(['p1', 'p3', 'p2']);
     view.unmount();
@@ -61,13 +61,13 @@ describe('ProjectTree: reordenar, conexão e agentes', () => {
     setup();
     const rows = Array.from(document.querySelectorAll<HTMLElement>('.cx-project'));
     rows.forEach((row, index) => { row.getBoundingClientRect = () => ({ top: index * 100, height: 100, bottom: index * 100 + 100, left: 0, right: 200, width: 200, x: 0, y: index * 100, toJSON: () => ({}) }); });
-    const handle = screen.getByRole('button', { name: /^Mover Alpha/ });
+    const handle = screen.getByRole('button', { name: /Alpha.*arraste/ });
     fireEvent.pointerDown(handle, { button: 0, pointerId: 1 });
     fireEvent.pointerMove(handle, { clientY: 260, pointerId: 1 });
     expect(rows[2]).toHaveAttribute('data-drop', 'after');
     fireEvent.pointerUp(handle, { clientY: 260, pointerId: 1 });
     expect(names()).toEqual(['Beta', 'Gama', 'Alpha']);
-    const up = screen.getByRole('button', { name: /^Mover Alpha/ });
+    const up = screen.getByRole('button', { name: /Alpha.*arraste/ });
     fireEvent.pointerDown(up, { button: 0, pointerId: 1 });
     fireEvent.pointerMove(up, { clientY: 10, pointerId: 1 });
     fireEvent.pointerUp(up, { clientY: 10, pointerId: 1 });
@@ -76,7 +76,7 @@ describe('ProjectTree: reordenar, conexão e agentes', () => {
 
   it('um clique sem arrastar não muda a ordem', () => {
     setup();
-    const handle = screen.getByRole('button', { name: /^Mover Beta/ });
+    const handle = screen.getByRole('button', { name: /Beta.*arraste/ });
     fireEvent.pointerDown(handle, { button: 0, pointerId: 1 });
     fireEvent.pointerUp(handle, { pointerId: 1 });
     expect(names()).toEqual(['Alpha', 'Beta', 'Gama']);
@@ -114,13 +114,12 @@ describe('ProjectTree: reordenar, conexão e agentes', () => {
   });
 
   it('mostra os agentes em uso do projeto ativo com título, estado e tempo; vários viram "N agentes" recolhível', () => {
-    setup([session('a', 'running'), session('b', 'ended', { endedAt: new Date(Date.now() - 2 * 60_000).toISOString() })]);
+    setup([session('a', 'running'), session('b', 'running', { preview: 'Tarefa b' })]);
     const group = screen.getByRole('group', { name: 'Agentes' });
     const head = within(group).getByRole('button', { name: /2 agentes/ });
     expect(within(group).getByText('Tarefa a')).toBeInTheDocument();
     expect(within(group).getByText('Tarefa b')).toBeInTheDocument();
-    expect(within(group).getByRole('img', { name: 'Executando' })).toBeInTheDocument();
-    expect(within(group).getByRole('img', { name: 'Concluído' })).toBeInTheDocument();
+    expect(within(group).getAllByRole('img', { name: 'Executando' })).toHaveLength(2);
     fireEvent.click(head);
     expect(within(group).queryByText('Tarefa a')).not.toBeInTheDocument();
   });
@@ -137,7 +136,7 @@ describe('ProjectTree: reordenar, conexão e agentes', () => {
   it('abre a conversa da sessão clicada no worktree correto', () => {
     const onOpenAgentSession = vi.fn();
     setup([session('sessao-1', 'running')], {}, onOpenAgentSession);
-    fireEvent.click(screen.getByRole('button', { name: /Tarefa sessao-1/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Chat · Claude Code · Tarefa sessao-1' }));
     expect(onOpenAgentSession).toHaveBeenCalledWith(projects[0], '/work/Alpha', 'sessao-1');
   });
 

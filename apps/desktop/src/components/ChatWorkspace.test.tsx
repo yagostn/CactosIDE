@@ -351,7 +351,8 @@ describe('ChatWorkspace (com backend simulado)', () => {
       const onNewChat = vi.fn();
       renderChat({ onNewChat });
       await screen.findByRole('button', { name: 'Agente: Claude Code' });
-      fireEvent.click(screen.getByRole('button', { name: 'Nova conversa' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Histórico de conversas' }));
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Nova conversa' }));
       expect(onNewChat).toHaveBeenCalledTimes(1);
     });
 
@@ -410,7 +411,7 @@ describe('ChatWorkspace (com backend simulado)', () => {
       await screen.findByRole('button', { name: 'Agente: Claude Code' });
       fireEvent.click(screen.getByRole('button', { name: 'Histórico de conversas' }));
       fireEvent.change(await screen.findByRole('searchbox', { name: 'Buscar conversas' }), { target: { value: 'autenticacao' } });
-      expect(screen.getAllByRole('menuitem')).toHaveLength(1);
+      expect(screen.getAllByRole('menuitem', { name: /Ajustar autenticação/ })).toHaveLength(1);
       fireEvent.change(screen.getByRole('searchbox', { name: 'Buscar conversas' }), { target: { value: 'zzz' } });
       expect(screen.getByText('Nenhuma conversa encontrada.')).toBeInTheDocument();
     });

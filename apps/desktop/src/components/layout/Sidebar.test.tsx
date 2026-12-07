@@ -99,6 +99,7 @@ describe('Sidebar', () => {
   });
 
   it('lista worktrees Git reais com branch, badge primária e host', async () => {
+    localStorage.setItem('cactos-ide.workspace-options.v1', JSON.stringify({ groupBy: 'none' }));
     mocks.gitWorktrees.mockResolvedValue([
       { path: '/tmp/alpha', head: 'abc', branch: 'refs/heads/main', bare: false },
       { path: '/tmp/alpha-feat', head: 'def', branch: 'refs/heads/feat/x', bare: false },
@@ -111,6 +112,7 @@ describe('Sidebar', () => {
   });
 
   it('abre o menu do worktree e entrega a ação de terminal com o caminho real', async () => {
+    localStorage.setItem('cactos-ide.workspace-options.v1', JSON.stringify({ groupBy: 'none' }));
     mocks.gitWorktrees.mockResolvedValue([{ path: '/tmp/alpha-feat', head: 'def', branch: 'refs/heads/feat/x', bare: false }]);
     const props = await renderSidebar();
     await screen.findByText('feat/x');
@@ -137,13 +139,14 @@ describe('Sidebar', () => {
   it('recolhe e expande projetos', async () => {
     await renderSidebar();
     expect(screen.getByText('Principal')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Recolher Projeto Alpha' }));
+    fireEvent.click(screen.getByRole('button', { name: /Recolher Projeto Alpha/ }));
     expect(screen.queryByText('Principal')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Expandir Projeto Alpha' }));
+    fireEvent.click(screen.getByRole('button', { name: /Expandir Projeto Alpha/ }));
     expect(screen.getByText('Principal')).toBeInTheDocument();
   });
 
   it('filtros do menu de opções persistem e escondem a branch padrão', async () => {
+    localStorage.setItem('cactos-ide.workspace-options.v1', JSON.stringify({ groupBy: 'none' }));
     mocks.gitWorktrees.mockResolvedValue([
       { path: '/tmp/alpha', head: 'abc', branch: 'refs/heads/main', bare: false },
       { path: '/tmp/alpha-feat', head: 'def', branch: 'refs/heads/feat/x', bare: false },

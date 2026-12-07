@@ -176,7 +176,7 @@ export function WorkspaceSwitcher({ variant = 'sidebar' }: { variant?: 'sidebar'
               type="button"
               role="menuitem"
               className="cx-workspace-menu-action"
-              aria-label={`Editar espaço ${tenant.name}`}
+              aria-label="Editar espaço local"
               title={`Editar ${tenant.name}`}
               onClick={() => { close(); setSpaceName(tenant.name); setFormError(null); setEditing(tenant); }}
             ><Pencil size={13} aria-hidden /></button>
@@ -184,7 +184,7 @@ export function WorkspaceSwitcher({ variant = 'sidebar' }: { variant?: 'sidebar'
               type="button"
               role="menuitem"
               className="cx-workspace-menu-action cx-workspace-menu-action--danger"
-              aria-label={`Excluir espaço ${tenant.name}`}
+              aria-label="Excluir espaço local"
               title={`Excluir ${tenant.name}`}
               disabled={busy}
               onClick={() => { close(); void removeLocal(tenant); }}

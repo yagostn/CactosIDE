@@ -232,8 +232,9 @@ export function ProjectTree(props: ProjectTreeProps) {
               <button
                 type="button"
                 className={`cx-project-name${canReorder && visibleProjects.length > 1 ? ' cx-project-name-draggable' : ''}`}
-                title={canReorder && visibleProjects.length > 1 ? `${project.path} · Clique para expandir/recolher; arraste para mover` : project.path}
-                aria-label={`${project.name}, ${isOpen ? 'recolher' : 'expandir'}${canReorder && visibleProjects.length > 1 ? '; arraste para mover' : ''}`}
+                title={project.path}
+                aria-label={`${isOpen ? 'Recolher' : 'Expandir'} ${project.name}${canReorder && visibleProjects.length > 1 ? '; arraste para mover' : ''}`}
+                aria-description={canReorder && visibleProjects.length > 1 ? 'Arraste para reordenar os projetos; use as setas para mover.' : undefined}
                 aria-expanded={isOpen}
                 onClick={() => { if (!reorder.consumeClick()) toggle(project.id); }}
                 {...(canReorder && visibleProjects.length > 1 ? reorder.handleProps(project.id) : {})}

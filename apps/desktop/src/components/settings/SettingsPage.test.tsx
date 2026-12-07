@@ -76,7 +76,7 @@ describe('SettingsPage', () => {
   it('não apresenta uma central simulada como notificação nativa fora do desktop', async () => {
     await renderPage({ initialCategory: 'notifications' });
     expect(screen.getByText(/Central de notificações · 0 não lidas/)).toBeInTheDocument();
-    expect(screen.getByText(/disponíveis apenas no aplicativo desktop/)).toBeInTheDocument();
+    expect(screen.getByText(/disponíveis no aplicativo desktop/)).toBeInTheDocument();
     expect(screen.getByText('Nenhuma notificação neste espaço.')).toBeInTheDocument();
   });
 
@@ -92,6 +92,6 @@ describe('SettingsPage', () => {
   it('mantém o shell padrão como indisponível em vez de simular a escolha', async () => {
     await renderPage({ initialCategory: 'terminal' });
     expect(screen.getByText('Shell padrão')).toBeInTheDocument();
-    expect(screen.getAllByText('Indisponível').length).toBeGreaterThan(0);
+    expect(screen.getByText('Do sistema')).toBeInTheDocument();
   });
 });

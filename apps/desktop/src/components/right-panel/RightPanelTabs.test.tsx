@@ -13,7 +13,7 @@ describe('RightPanelTabs', () => {
   it('expõe Revisão logo após Arquivos e mantém a aba ativa marcada', () => {
     render(<TooltipProvider><RightPanelTabs active="git" onChange={vi.fn()} /></TooltipProvider>);
     const tabs = screen.getAllByRole('tab');
-    expect(tabs.map((tab) => tab.getAttribute('aria-label'))).toEqual(['Arquivos', 'Revisar alterações dos agentes', 'Git', 'Processos', 'Agentes']);
+    expect(tabs.map((tab) => tab.getAttribute('aria-label'))).toEqual(['Arquivos', 'Revisar alterações dos agentes', 'Git', 'Processos', 'Recursos da máquina', 'Agentes']);
     expect(tabs[2]).toHaveAttribute('aria-selected', 'true');
     expect(tabs[0]).toHaveAttribute('tabindex', '-1');
   });
@@ -22,7 +22,7 @@ describe('RightPanelTabs', () => {
     const onChange = vi.fn();
     render(<TooltipProvider><RightPanelTabs active="processes" onChange={onChange} /></TooltipProvider>);
     fireEvent.keyDown(screen.getByRole('tablist'), { key: 'ArrowRight' });
-    expect(onChange).toHaveBeenLastCalledWith('agents');
+    expect(onChange).toHaveBeenLastCalledWith('resources');
     fireEvent.keyDown(screen.getByRole('tablist'), { key: 'ArrowLeft' });
     expect(onChange).toHaveBeenLastCalledWith('git');
     fireEvent.click(screen.getByRole('tab', { name: 'Arquivos' }));

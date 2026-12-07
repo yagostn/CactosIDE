@@ -55,11 +55,12 @@ describe('menu "+" com agentes', () => {
     expect(within(menu).getAllByRole('img', { name: 'Instalado · autenticação não verificada' })).toHaveLength(3);
   });
 
-  it('clicar no agente abre a aba com o caminho detectado e fecha o menu', async () => {
+  it('permite escolher terminal ou chat para o agente e fecha o menu', async () => {
     const { handlers } = setup();
     const menu = await open();
     fireEvent.click(within(menu).getByRole('menuitem', { name: /^OpenAI Codex CLI/ }));
-    expect(handlers.onCreateAgent).toHaveBeenCalledWith({ id: 'codex', name: 'OpenAI Codex CLI', path: '/opt/homebrew/bin/codex' });
+    fireEvent.click(within(menu).getByRole('button', { name: /Terminal/ }));
+    expect(handlers.onCreateAgent).toHaveBeenCalledWith({ id: 'codex', name: 'OpenAI Codex CLI', path: '/opt/homebrew/bin/codex' }, 'terminal');
     expect(screen.queryByRole('menu', { name: 'Nova aba' })).not.toBeInTheDocument();
   });
 
@@ -72,9 +73,10 @@ describe('menu "+" com agentes', () => {
 
   it('não há favoritos nem recentes: lista simples na ordem do catálogo', async () => {
     setup();
-    const menu = await open();
-    fireEvent.click(within(menu).getByRole('menuitem', { name: /^OpenAI Codex CLI/ }));
-    const reopened = await open();
+    let menu = await open();
+    fireEvent.keyDown(menu, { key: 'Escape' });
+    menu = await open();
+    const reopened = menu;
     expect(within(reopened).queryByText('Favoritos')).not.toBeInTheDocument();
     expect(within(reopened).queryByText('Recentes')).not.toBeInTheDocument();
     expect(within(reopened).queryByRole('button', { name: /Favoritar/ })).not.toBeInTheDocument();
@@ -147,7 +149,8 @@ describe('menu "+": agentes personalizados', () => {
     expect(within(menu).queryByRole('menuitem', { name: /Sumiu/ })).not.toBeInTheDocument();
     expect(within(menu).queryByRole('menuitem', { name: /Desligada/ })).not.toBeInTheDocument();
     fireEvent.click(within(menu).getByRole('menuitem', { name: /Minha IA/ }));
-    expect(handlers.onCreateAgent).toHaveBeenCalledWith({ id: 'custom-aaaa1111', name: 'Minha IA', path: '/opt/minha-ia' });
+    fireEvent.click(within(menu).getByRole('button', { name: /Chat/ }));
+    expect(handlers.onCreateAgent).toHaveBeenCalledWith({ id: 'custom-aaaa1111', name: 'Minha IA', path: '/opt/minha-ia' }, 'chat');
   });
 
   it('sem personalizados a seção não aparece; agente fora do catálogo padrão só aparece se instalado', async () => {
