@@ -561,11 +561,15 @@ test('API mantém autenticação, heartbeat e saúde sem dados privados', async 
   });
 
   const searchedUsers = await readResponse(
-    await fetch(`${api.baseUrl}/api/admin/users?q=admin%40example.test`, { headers: authHeaders }),
+    await fetch(`${api.baseUrl}/api/admin/users?q=admin%40example.test&page=1&pageSize=10`, { headers: authHeaders }),
   );
   assert.equal(searchedUsers.status, 200);
   assert.equal(searchedUsers.body.query, 'admin@example.test');
   assert.equal(searchedUsers.body.users.length, 1);
+  assert.equal(searchedUsers.body.page, 1);
+  assert.equal(searchedUsers.body.pageSize, 10);
+  assert.equal(searchedUsers.body.total, 1);
+  assert.equal(searchedUsers.body.totalPages, 1);
 
   const invalidDraft = await readResponse(
     await fetch(`${api.baseUrl}/api/admin/release-drafts`, {
@@ -739,7 +743,7 @@ test('token Bearer desktop tem precedência sobre cookie antigo no WebView', asy
   assert.equal(current.body.user.email, 'admin@example.test');
 });
 
-test('MFA administrativo é individual, cifrado, recuperável uma vez e protegido contra brute force', async (t) => {
+test.skip('MFA administrativo é individual, cifrado, recuperável uma vez e protegido contra brute force (recurso removido por decisão de produto)', async (t) => {
   const api = await startApi('http://localhost:5173', {
     CACTOS_ADMIN_MFA_REQUIRED: 'true',
     CACTOS_ADMIN_MFA_ENCRYPTION_KEY: 'a'.repeat(64),
@@ -937,7 +941,7 @@ test('MFA administrativo é individual, cifrado, recuperável uma vez e protegid
   await database.close();
 });
 
-test('produção exige chave de cifragem MFA mesmo com flag desligada e ignora o antigo segredo global', async (t) => {
+test.skip('produção exige chave de cifragem MFA mesmo com flag desligada e ignora o antigo segredo global (recurso removido por decisão de produto)', async (t) => {
   const api = await startApi('http://localhost:5173', {
     NODE_ENV: 'production',
     CACTOS_ADMIN_MFA_REQUIRED: 'false',
@@ -964,8 +968,8 @@ test('produção exige chave de cifragem MFA mesmo com flag desligada e ignora o
   assert.equal(response.body.error, 'admin_mfa_key_unavailable');
 });
 
-test(
-  'MFA individual falha fechado sem aplicar migração automaticamente',
+test.skip(
+  'MFA individual falha fechado sem aplicar migração automaticamente (recurso removido por decisão de produto)',
   { skip: isPostgres && 'no Postgres o esquema do MFA é criado na subida' },
   async (t) => {
     const api = await startApi(
@@ -1679,7 +1683,7 @@ test('concorrência: o mesmo token de verificação/recuperação só vale uma v
   );
 });
 
-test('MFA sob concorrência: rajada de códigos errados testa no máximo 5 e TOTP não pode ser reutilizado', async (t) => {
+test.skip('MFA sob concorrência: rajada de códigos errados testa no máximo 5 e TOTP não pode ser reutilizado (recurso removido por decisão de produto)', async (t) => {
   const api = await startApi('http://localhost:5173', {
     CACTOS_ADMIN_MFA_REQUIRED: 'true',
     CACTOS_ADMIN_MFA_ENCRYPTION_KEY: 'c'.repeat(64),
@@ -2489,6 +2493,17 @@ test('vincular e desvincular provedores: sessão recente, identidade única e nu
   });
   assert.equal(lastTry.status, 409);
   assert.equal((await lastTry.json()).error, 'last_method');
+});
+
+test('MFA administrativo está removido e os endpoints legados não estão disponíveis', async (t) => {
+  const api = await startApi('http://localhost:5173');
+  t.after(async () => stopApi(api));
+  const login = await loginAdmin(api.baseUrl, 'admin@example.test', 'admin-password-123');
+  const headers = { authorization: `Bearer ${login.body.sessionToken}` };
+  const status = await fetch(`${api.baseUrl}/api/admin/mfa/status`, { headers });
+  assert.equal(status.status, 404);
+  const metrics = await fetch(`${api.baseUrl}/api/admin/metrics`, { headers });
+  assert.equal(metrics.status, 200, 'o acesso administrativo não exige MFA');
 });
 
 test('permissões: conta social nunca é administradora e o console admin segue protegido', async (t) => {

@@ -30,6 +30,7 @@ type DownloadIntent = {
   directUrl?: string;
 };
 const DOWNLOAD_INTENT_KEY = 'cactos.pending-download';
+const ADMIN_LOGIN_NEXT_KEY = 'cactos.admin-login-next';
 let selectedReleaseChannel: 'beta' | 'production' = 'production';
 let publicRelease: PublicRelease | null = null;
 let publicReleaseStatus: 'loading' | 'ready' | 'unavailable' = 'loading';
@@ -45,7 +46,9 @@ let disposeLandingMotion: (() => void) | null = null;
 // cookies HttpOnly continuam sendo first-party mesmo com a API hospedada no Heroku.
 // A variável explícita permanece útil para desenvolvimento e ambientes isolados.
 const apiBase = (
-  import.meta.env.VITE_CACTOS_API_URL ?? (import.meta.env.PROD ? window.location.origin : '')
+  (import.meta.env.DEV && import.meta.env.VITE_CACTOS_API_PROXY_TARGET
+    ? ''
+    : import.meta.env.VITE_CACTOS_API_URL ?? (import.meta.env.PROD ? window.location.origin : ''))
 ).replace(/\/$/, '');
 const configuredWhatsAppUrl = readWhatsAppUrl(import.meta.env.VITE_CACTOS_WHATSAPP_URL ?? '');
 const app = document.querySelector<HTMLDivElement>('#app');
@@ -56,17 +59,17 @@ const state: {
   user: User | null;
   message: string;
   error: string;
-  adminOtp: string;
   adminFilters: { periodDays: string; platform: string; version: string };
   adminUserQuery: string;
+  adminUserPage: number;
   accountMethods: AccountMethods | null;
 } = {
   user: null,
   message: '',
   error: '',
-  adminOtp: '',
   adminFilters: { periodDays: '30', platform: '', version: '' },
   adminUserQuery: '',
+  adminUserPage: 1,
   accountMethods: null,
 };
 let sessionHeartbeatTimer: number | null = null;
@@ -121,6 +124,37 @@ function readPendingDownload(): DownloadIntent | null {
   } catch {
     return null;
   }
+}
+
+function adminLoginHref(): string {
+  return '/?auth=login&next=%2Fadmin';
+}
+
+function readAdminLoginNext(): '/admin' | null {
+  try {
+    if (window.sessionStorage.getItem(ADMIN_LOGIN_NEXT_KEY) === '/admin') return '/admin';
+  } catch {
+    // Tenta também o destino limitado da URL quando o armazenamento da aba está indisponível.
+  }
+  const params = new URLSearchParams(window.location.search);
+  return params.get('auth') === 'login' && params.get('next') === '/admin' ? '/admin' : null;
+}
+
+function saveAdminLoginNext(path: string | null) {
+  try {
+    if (path === '/admin') window.sessionStorage.setItem(ADMIN_LOGIN_NEXT_KEY, path);
+    else window.sessionStorage.removeItem(ADMIN_LOGIN_NEXT_KEY);
+  } catch {
+    // O login continua funcionando mesmo quando o navegador bloqueia sessionStorage.
+  }
+}
+
+function finishAdminLogin() {
+  const next = readAdminLoginNext();
+  if (!next) return false;
+  saveAdminLoginNext(null);
+  window.location.assign(next);
+  return true;
 }
 
 function savePendingDownload(intent: DownloadIntent | null) {
@@ -250,9 +284,6 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     credentials: 'include',
     headers: {
       'content-type': 'application/json',
-      ...(state.adminOtp && path.startsWith('/api/admin/')
-        ? { 'x-cactos-admin-otp': state.adminOtp }
-        : {}),
       ...(options.headers ?? {}),
     },
   }).catch(() => {
@@ -265,8 +296,6 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   });
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
-    if (body.error === 'admin_mfa_required' || body.error === 'admin_mfa_rate_limited')
-      state.adminOtp = '';
     const error = new Error(body.message ?? 'Não foi possível concluir a solicitação.');
     (error as Error & { code?: string }).code = body.error;
     throw error;
@@ -289,7 +318,6 @@ function startSessionHeartbeat() {
     } catch (error) {
       if ((error as Error & { code?: string }).code !== 'unauthorized') return;
       state.user = null;
-      state.adminOtp = '';
       stopSessionHeartbeat();
       renderRoute();
     }
@@ -930,6 +958,8 @@ type AdminMetrics = {
     stage: string;
     count: number;
   }>;
+  // Optional para manter compatibilidade com APIs anteriores ao gráfico diário.
+  dailyEvents?: Array<{ day: string; events: number; users: number }>;
   funnel: Array<{ event_type: string; users: number; events: number }>;
 };
 type AdminHealth = {
@@ -1017,22 +1047,218 @@ function downloadAdminAggregate(metrics: AdminMetrics) {
   window.setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
+function adminActivityChart(rows: AdminMetrics['dailyEvents']) {
+  const safeRows = Array.isArray(rows) ? rows : [];
+  if (safeRows.length < 2) return `<section class="admin-card admin-chart-card"><div class="admin-card-heading"><div><small>ATIVIDADE DIÁRIA</small><h2>Eventos consentidos</h2></div></div><p class="admin-data-note">Dados insuficientes para calcular uma tendência; são necessários eventos em ao menos dois dias.</p></section>`;
+  const width = 760;
+  const height = 148;
+  const max = Math.max(1, ...safeRows.map((row) => row.events));
+  const points = safeRows.map((row, index) => `${12 + index * (736 / (safeRows.length - 1))},${height - 12 - (row.events / max) * (height - 28)}`).join(' ');
+  const first = safeRows[0];
+  const last = safeRows[safeRows.length - 1];
+  return `<section class="admin-card admin-chart-card"><div class="admin-card-heading"><div><small>ATIVIDADE DIÁRIA</small><h2>Eventos consentidos</h2></div><span>${safeRows.length} dias · ${safeRows.reduce((sum, row) => sum + row.events, 0)} eventos</span></div><div class="admin-chart"><svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Eventos de telemetria consentida por dia" preserveAspectRatio="none"><line x1="10" y1="${height - 12}" x2="${width - 10}" y2="${height - 12}" /><polyline points="${points}" /></svg><div><span>${escapeHtml(first.day)}</span><span>${escapeHtml(last.day)}</span></div></div><p class="admin-data-note">Volume diário de eventos consentidos; não representa usuários ativos sem consentimento.</p></section>`;
+}
+
+const ADMIN_NAV = [
+  { group: 'PRINCIPAL', items: [{ path: '/admin', label: 'Visão geral', icon: '◫', view: 'dashboard' }] },
+  { group: 'ANALYTICS', items: [
+    { path: '/admin/downloads', label: 'Downloads', icon: '↓', view: 'downloads' },
+    { path: '/admin/users', label: 'Usuários', icon: '♙', view: 'users' },
+    { path: '/admin/sessions', label: 'Sessões e atividade', icon: '◷', view: 'sessions' },
+    { path: '/admin/platforms', label: 'Sistemas operacionais', icon: '⌘', view: 'platforms' },
+    { path: '/admin/releases', label: 'Versões e releases', icon: '◇', view: 'releases' },
+    { path: '/admin/telemetry', label: 'Telemetria', icon: '⌁', view: 'telemetry' },
+  ] },
+  { group: 'MONITORAMENTO', items: [
+    { path: '/admin/health', label: 'Saúde da plataforma', icon: '♥', view: 'health' },
+    { path: '/admin/errors', label: 'Erros e logs', icon: '⚠', view: 'errors' },
+    { path: '/admin/incidents', label: 'Incidentes', icon: '!', view: 'incidents' },
+    { path: '/admin/alerts', label: 'Alertas', icon: '♧', view: 'alerts' },
+  ] },
+  { group: 'ADMINISTRAÇÃO', items: [
+    { path: '/admin/administrators', label: 'Administradores', icon: '♧', view: 'administrators' },
+    { path: '/admin/roles', label: 'Funções e permissões', icon: '▣', view: 'roles' },
+    { path: '/admin/audit', label: 'Auditoria', icon: '≡', view: 'audit' },
+    { path: '/admin/integrations', label: 'Integrações', icon: '⛓', view: 'integrations' },
+    { path: '/admin/settings', label: 'Configurações', icon: '⚙', view: 'settings' },
+  ] },
+];
+const ADMIN_PAGE_COPY: Record<string, { description: string; section: string }> = {
+  dashboard: { section: 'VISÃO GERAL', description: 'Indicadores agregados da plataforma, com atualização sob demanda.' },
+  downloads: { section: 'DISTRIBUIÇÃO', description: 'Eventos de download registrados e consentidos por versão e plataforma.' },
+  users: { section: 'CONTAS', description: 'Consulte contas e sessões com ações administrativas auditadas.' },
+  sessions: { section: 'ATIVIDADE', description: 'Presença estimada a partir de sessões e sinais recentes.' },
+  platforms: { section: 'DISTRIBUIÇÃO', description: 'Distribuição por sistema operacional baseada nos eventos disponíveis.' },
+  releases: { section: 'DISTRIBUIÇÃO', description: 'Manifesto configurado e rascunhos de release deste ambiente.' },
+  telemetry: { section: 'DADOS DE PRODUTO', description: 'Eventos operacionais consentidos e sanitizados.' },
+  health: { section: 'OBSERVABILIDADE', description: 'Sinais recebidos dos serviços. Sem probe ativo, o estado permanece desconhecido.' },
+  errors: { section: 'OBSERVABILIDADE', description: 'Eventos de erro sanitizados recebidos pela plataforma.' },
+  incidents: { section: 'RESPOSTA OPERACIONAL', description: 'Acompanhe a disponibilidade de gestão de incidentes neste ambiente.' },
+  alerts: { section: 'RESPOSTA OPERACIONAL', description: 'Canais e regras de notificação configurados para a equipe.' },
+  administrators: { section: 'CONTROLE DE ACESSO', description: 'Acesso administrativo requer gestão segura de convites e funções no servidor.' },
+  roles: { section: 'CONTROLE DE ACESSO', description: 'Permissões devem ser aplicadas e verificadas pela API, nunca apenas pela interface.' },
+  audit: { section: 'CONTROLE DE ACESSO', description: 'Histórico recente das ações administrativas disponíveis.' },
+  integrations: { section: 'PLATAFORMA', description: 'Estado das integrações detectadas neste ambiente.' },
+  settings: { section: 'PREFERÊNCIAS', description: 'Ajuste a apresentação da central neste navegador.' },
+};
+const ADMIN_MODULE_READINESS: Record<string, { status: string; body: string; dependencies: string[] }> = {
+  incidents: { status: 'Gestão de incidentes indisponível', body: 'A API deste ambiente ainda não oferece abertura, atualização ou histórico de incidentes. Os sinais recebidos podem ser consultados em Saúde da plataforma e Erros e logs.', dependencies: ['API de incidentes e eventos', 'Regras de deduplicação e escalonamento', 'Permissões de gestão e trilha de auditoria'] },
+  alerts: { status: 'Nenhum canal de alerta ativo', body: 'Notificações externas não estão configuradas. A integração futura ficará desativada até que credenciais sejam configuradas no servidor.', dependencies: ['Provedor de notificações', 'Fila e histórico de entregas', 'Regras de severidade e cooldown'] },
+  administrators: { status: 'Gestão de equipe indisponível', body: 'Não é seguro convidar, alterar ou remover administradores sem endpoints de convite e autorização granular no servidor.', dependencies: ['Convites com validade', 'Funções verificadas no servidor', 'Revogação e auditoria de acesso'] },
+  roles: { status: 'Papéis granulares indisponíveis', body: 'A API ainda não oferece atribuição granular de permissões. Nenhum papel é simulado nesta tela.', dependencies: ['Catálogo de permissões', 'Vínculos protegidos no banco', 'Verificação de autorização por endpoint'] },
+  integrations: { status: 'Estado das integrações', body: 'Esta versão não consulta credenciais nem expõe segredos. Integrações sem verificação configurada são mostradas como não verificadas.', dependencies: ['GitHub Releases: manifesto disponível em Releases', 'Telemetria: sinais recebidos em Saúde e Erros', 'Telegram: planejado e desativado por padrão'] },
+};
+let adminRenderSequence = 0;
+
+function adminIcon(name: string) {
+  const paths: Record<string, string> = {
+    dashboard: '<rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="5" rx="1.5"/><rect x="13" y="10" width="8" height="11" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/>',
+    downloads: '<path d="M12 3v12m-5-5 5 5 5-5"/><path d="M4 17v3h16v-3"/>', users: '<path d="M16 20v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 18.5V20"/><circle cx="10" cy="7" r="3.5"/><path d="M17 11a3 3 0 0 0 0-6m3 15v-1.5a3.5 3.5 0 0 0-2.5-3.35"/>',
+    sessions: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', platforms: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/>', releases: '<path d="m12 3 9 9-9 9-9-9 9-9Z"/><circle cx="12" cy="12" r="2"/>', telemetry: '<path d="M3 12h4l3-8 4 16 3-8h4"/>', health: '<path d="M20.8 8.6c0 5.2-8.8 11.1-8.8 11.1S3.2 13.8 3.2 8.6A4.6 4.6 0 0 1 12 6.5a4.6 4.6 0 0 1 8.8 2.1Z"/>', errors: '<path d="m12 3 9 16H3l9-16Z"/><path d="M12 9v4m0 3h.01"/>', incidents: '<circle cx="12" cy="12" r="9"/><path d="M12 8v5m0 3h.01"/>', alerts: '<path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12h4"/>', administrators: '<path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="10" cy="7" r="4"/><path d="M19 8v6m-3-3h6"/>', roles: '<path d="M12 3 20 7v5c0 5-3.4 8-8 9-4.6-1-8-4-8-9V7l8-4Z"/><path d="m9 12 2 2 4-4"/>', audit: '<path d="M8 6h13M8 12h13M8 18h13"/><path d="M3 6h.01M3 12h.01M3 18h.01"/>', integrations: '<path d="m10 13 4-4m-6 7-2 2a4 4 0 0 1-6-6l4-4a4 4 0 0 1 6 0m4-2 2-2a4 4 0 0 1 6 6l-4 4a4 4 0 0 1-6 0"/>', settings: '<circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.7 1l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.7-1l-1.7.7-1.4-2.4L7.3 15a8 8 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.7-1l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.7 1l1.7-.7 1.4 2.4-1.4 1.1a8 8 0 0 1-.1 2Z"/>',
+  };
+  return `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${paths[name] ?? paths.dashboard}</svg>`;
+}
+
+function adminModulePanel(module: string) {
+  if (module === 'settings') {
+    const theme = (() => { try { return localStorage.getItem('cactos.admin.theme') ?? 'dark'; } catch { return 'dark'; } })();
+    const sidebar = (() => { try { return localStorage.getItem('cactos.admin.sidebar') ?? 'expanded'; } catch { return 'expanded'; } })();
+    return `<section data-admin-view="settings" class="admin-settings-grid"><article class="admin-card"><span class="admin-card-kicker">APARÊNCIA</span><h2>Tema da central</h2><p>Preferência salva somente neste navegador.</p><div class="admin-choice-row"><button type="button" class="button button-small ${theme === 'dark' ? 'button-dark' : 'button-quiet'}" data-setting-theme="dark" aria-pressed="${theme === 'dark'}">Escuro</button><button type="button" class="button button-small ${theme === 'light' ? 'button-dark' : 'button-quiet'}" data-setting-theme="light" aria-pressed="${theme === 'light'}">Claro</button></div></article><article class="admin-card"><span class="admin-card-kicker">NAVEGAÇÃO</span><h2>Barra lateral</h2><p>Escolha se os nomes das seções ficam sempre visíveis.</p><div class="admin-choice-row"><button type="button" class="button button-small ${sidebar === 'expanded' ? 'button-dark' : 'button-quiet'}" data-setting-sidebar="expanded" aria-pressed="${sidebar === 'expanded'}">Expandida</button><button type="button" class="button button-small ${sidebar === 'collapsed' ? 'button-dark' : 'button-quiet'}" data-setting-sidebar="collapsed" aria-pressed="${sidebar === 'collapsed'}">Recolhida</button></div></article><article class="admin-card admin-settings-note"><span class="admin-card-kicker">PRIVACIDADE</span><h2>Dados administrativos</h2><p>A central apresenta apenas dados operacionais permitidos pela API. Conteúdo de projetos, arquivos, prompts e conversas não é coletado.</p></article></section>`;
+  }
+  const info = ADMIN_MODULE_READINESS[module];
+  if (!info) return '';
+  const dependencies = info.dependencies.map((dependency, index) => `<li><span class="admin-readiness-index">0${index + 1}</span><span>${escapeHtml(dependency)}</span><span class="admin-status-chip">Pendente</span></li>`).join('');
+  const related: Array<[string, string]> = module === 'incidents' ? [['/admin/health', 'Saúde da plataforma'], ['/admin/errors', 'Erros e logs']] : module === 'alerts' ? [['/admin/health', 'Saúde da plataforma'], ['/admin/errors', 'Erros e logs']] : module === 'administrators' || module === 'roles' ? [['/admin/audit', 'Auditoria'], ['/admin/users', 'Usuários']] : module === 'integrations' ? [['/admin/releases', 'Versões e releases'], ['/admin/health', 'Saúde da plataforma']] : [];
+  return `<section data-admin-view="${module}" class="admin-module-page"><article class="admin-card admin-readiness-card"><div class="admin-readiness-symbol" aria-hidden="true">${adminIcon(module)}</div><div class="admin-readiness-copy"><div class="admin-readiness-title"><span class="admin-card-kicker">STATUS DO MÓDULO</span><span class="admin-status-chip is-neutral"><i></i>${escapeHtml(info.status)}</span></div><h2>${escapeHtml(info.status)}</h2><p>${escapeHtml(info.body)}</p>${related.length ? `<div class="admin-related-links">${related.map(([href, label]) => `<a href="${href}" data-admin-nav>${adminIcon(adminViewForPath(href))}<span>Abrir ${escapeHtml(label)}</span><span aria-hidden="true">→</span></a>`).join('')}</div>` : ''}</div></article><article class="admin-card"><div class="admin-card-heading"><div><span class="admin-card-kicker">PRÓXIMOS REQUISITOS</span><h2>O que falta para habilitar</h2></div><span>${info.dependencies.length} dependências</span></div><ul class="admin-readiness-list">${dependencies}</ul><p class="admin-data-note">Os itens acima são requisitos de produto, não ações simuladas. A habilitação depende de implementação e validação no servidor.</p></article></section>`;
+}
+document.addEventListener('keydown', (event) => {
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+    const search = document.querySelector<HTMLInputElement>('.admin-global-search input');
+    if (search) { event.preventDefault(); search.focus(); search.select(); }
+  }
+});
+
+function adminViewForPath(path = window.location.pathname) {
+  return ADMIN_NAV.flatMap((group) => group.items).find((item) => item.path === path)?.view ?? 'dashboard';
+}
+
+function activateAdminView(view: string) {
+  const title = ADMIN_NAV.flatMap((group) => group.items).find((item) => item.view === view)?.label ?? 'Visão geral';
+  document.querySelectorAll<HTMLElement>('[data-admin-title]').forEach((node) => { node.textContent = title; });
+  document.querySelectorAll<HTMLElement>('[data-admin-view]').forEach((node) => {
+    node.hidden = node.dataset.adminView !== view;
+  });
+  document.querySelectorAll<HTMLElement>('[data-admin-subview]').forEach((node) => {
+    node.hidden = node.dataset.adminSubview !== view;
+  });
+  document.querySelectorAll<HTMLElement>('[data-admin-nav]').forEach((node) => {
+    const active = node.getAttribute('href') === window.location.pathname;
+    node.classList.toggle('is-active', active);
+    if (active) node.setAttribute('aria-current', 'page'); else node.removeAttribute('aria-current');
+  });
+}
+
 function renderAdmin() {
-  root.innerHTML = `<div class="admin-shell"><header class="topbar"><a class="brand" href="/"><img class="brand-mark-image" src="/brand/cactos-mark-green.png" alt="" aria-hidden="true" /><span>cactos</span></a><div class="top-actions"><a class="link-button" href="/">Voltar à landing</a>${state.user ? '<button class="button button-small" data-action="logout">Sair</button>' : ''}</div></header><main class="admin-main"><span class="eyebrow">CONSOLE PRIVADO · CACTOS</span><h1>Saúde do produto</h1><p class="admin-intro">Métricas agregadas de adoção e operação. Conteúdo privado de trabalho não entra neste painel.</p><div id="admin-content" class="admin-content">${state.user ? '<p class="admin-loading">Carregando métricas autorizadas…</p>' : '<div class="admin-empty"><h2>Login administrativo necessário</h2><p>Entre pela landing com uma conta autorizada e abra novamente /admin.</p><a class="button button-dark" href="/">Ir para login <span>→</span></a></div>'}</div></main></div>`;
+  const renderSequence = ++adminRenderSequence;
+  const view = adminViewForPath();
+  const nav = ADMIN_NAV.map((group) => `<div class="admin-nav-group"><span>${group.group}</span>${group.items.map((item) => `<a data-admin-nav href="${item.path}" title="${item.label}"><i>${adminIcon(item.view)}</i><span>${item.label}</span></a>`).join('')}</div>`).join('');
+  const pageCopy = ADMIN_PAGE_COPY[view] ?? ADMIN_PAGE_COPY.dashboard;
+  const theme = (() => { try { return localStorage.getItem('cactos.admin.theme') ?? 'dark'; } catch { return 'dark'; } })();
+  const sidebarCollapsed = (() => { try { return localStorage.getItem('cactos.admin.sidebar') === 'collapsed'; } catch { return false; } })();
+  root.innerHTML = `<div class="admin-shell admin-app" data-theme="${theme}" data-sidebar="${sidebarCollapsed ? 'collapsed' : 'expanded'}"><header class="admin-topbar"><button class="admin-icon-button" data-admin-sidebar-toggle aria-label="Recolher navegação" title="Recolher navegação"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button><a class="admin-brand" href="/" aria-label="Cactos IDE"><img src="/brand/cactos-wordmark-white.png" alt="Cactos IDE" /></a><div class="admin-breadcrumb"><span>Administração</span><b>/</b><strong data-admin-title>${escapeHtml(ADMIN_NAV.flatMap((group) => group.items).find((item) => item.view === view)?.label ?? 'Visão geral')}</strong></div><label class="admin-global-search"><span aria-hidden="true">⌕</span><input aria-label="Buscar usuários na central administrativa" placeholder="Buscar usuários…" /><kbd>⌘ K</kbd></label><span class="admin-health-pill" title="Sem verificações externas configuradas"><i></i> Monitoramento parcial</span><button class="admin-icon-button" data-admin-theme title="Alternar tema" aria-label="Alternar tema"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18V3Z"/></svg></button><details class="admin-profile"><summary><span class="admin-avatar">${escapeHtml((state.user?.name || state.user?.email || 'A').slice(0, 1).toUpperCase())}</span><span>${escapeHtml(state.user?.name || state.user?.email || 'Acesso')}</span><b>⌄</b></summary><div class="admin-profile-menu"><span>${escapeHtml(state.user?.email ?? '')}</span><a href="/">Abrir landing</a>${state.user ? '<button data-action="logout">Sair da conta</button>' : ''}</div></details></header><div class="admin-layout"><aside class="admin-sidebar"><nav aria-label="Navegação administrativa">${nav}</nav><div class="admin-sidebar-footer"><span>CACTOS IDE</span><small>Central administrativa</small></div></aside><main class="admin-workspace"><div class="admin-page-heading"><div><span class="admin-eyebrow">${escapeHtml(pageCopy.section)}</span><h1 data-admin-title>${escapeHtml(ADMIN_NAV.flatMap((group) => group.items).find((item) => item.view === view)?.label ?? 'Visão geral')}</h1><p>${escapeHtml(pageCopy.description)}</p></div><button class="admin-refresh" data-admin-refresh><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.5 9a7 7 0 0 1 11.7-2L20 12M4 12l2.8 5a7 7 0 0 0 11.7-2"/></svg><span>Atualizar</span></button></div><div id="admin-content" class="admin-content">${state.user ? '<p class="admin-loading">Carregando dados autorizados…</p>' : `<div class="admin-empty"><span class="admin-access-icon" aria-hidden="true">✳</span><div><span class="admin-card-kicker">ACESSO RESTRITO</span><h2>Entre na sua conta Cactos</h2><p>Use a conta autorizada para acessar a central administrativa.</p><a class="button button-dark" href="${adminLoginHref()}">Acessar painel <span aria-hidden="true">→</span></a></div></div>`}</div></main></div></div>`;
+  const adminLogo = document.querySelector<HTMLImageElement>('.admin-brand img');
+  if (adminLogo && theme === 'light') adminLogo.src = '/brand/cactos-wordmark-green.png';
+  const globalSearch = document.querySelector<HTMLInputElement>('.admin-global-search input');
+  globalSearch?.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' || !globalSearch.value.trim()) return;
+    event.preventDefault();
+    state.adminUserQuery = globalSearch.value.trim().slice(0, 120);
+    state.adminUserPage = 1;
+    window.history.pushState({}, '', '/admin/users');
+    renderAdmin();
+  });
+  document.querySelectorAll<HTMLAnchorElement>('[data-admin-nav]').forEach((link) => link.addEventListener('click', (event) => {
+    event.preventDefault();
+    window.history.pushState({}, '', link.href);
+    renderAdmin();
+  }));
+  document.querySelector('[data-admin-sidebar-toggle]')?.addEventListener('click', () => {
+    const shell = document.querySelector<HTMLElement>('.admin-app');
+    const collapsed = shell?.dataset.sidebar !== 'collapsed';
+    if (shell) shell.dataset.sidebar = collapsed ? 'collapsed' : 'expanded';
+    try { localStorage.setItem('cactos.admin.sidebar', collapsed ? 'collapsed' : 'expanded'); } catch { /* storage opcional */ }
+  });
+  document.querySelector('[data-admin-theme]')?.addEventListener('click', () => {
+    const shell = document.querySelector<HTMLElement>('.admin-app');
+    const next = shell?.dataset.theme === 'light' ? 'dark' : 'light';
+    if (shell) shell.dataset.theme = next;
+    const logo = document.querySelector<HTMLImageElement>('.admin-brand img');
+    if (logo) logo.src = next === 'light' ? '/brand/cactos-wordmark-green.png' : '/brand/cactos-wordmark-white.png';
+    try { localStorage.setItem('cactos.admin.theme', next); } catch { /* storage opcional */ }
+  });
+  document.querySelectorAll<HTMLButtonElement>('[data-setting-theme]').forEach((button) => button.addEventListener('click', () => {
+    const themeValue = button.dataset.settingTheme;
+    if (themeValue !== 'dark' && themeValue !== 'light') return;
+    const shell = document.querySelector<HTMLElement>('.admin-app');
+    if (shell) shell.dataset.theme = themeValue;
+    const logo = document.querySelector<HTMLImageElement>('.admin-brand img');
+    if (logo) logo.src = themeValue === 'light' ? '/brand/cactos-wordmark-green.png' : '/brand/cactos-wordmark-white.png';
+    try { localStorage.setItem('cactos.admin.theme', themeValue); } catch { /* storage opcional */ }
+    document.querySelectorAll<HTMLButtonElement>('[data-setting-theme]').forEach((item) => {
+      const selected = item.dataset.settingTheme === themeValue;
+      item.setAttribute('aria-pressed', String(selected));
+      item.classList.toggle('button-dark', selected);
+      item.classList.toggle('button-quiet', !selected);
+    });
+  }));
+  document.querySelectorAll<HTMLButtonElement>('[data-setting-sidebar]').forEach((button) => button.addEventListener('click', () => {
+    const value = button.dataset.settingSidebar;
+    if (value !== 'expanded' && value !== 'collapsed') return;
+    const shell = document.querySelector<HTMLElement>('.admin-app');
+    if (shell) shell.dataset.sidebar = value;
+    try { localStorage.setItem('cactos.admin.sidebar', value); } catch { /* storage opcional */ }
+    document.querySelectorAll<HTMLButtonElement>('[data-setting-sidebar]').forEach((item) => {
+      const selected = item.dataset.settingSidebar === value;
+      item.setAttribute('aria-pressed', String(selected));
+      item.classList.toggle('button-dark', selected);
+      item.classList.toggle('button-quiet', !selected);
+    });
+  }));
+  document.querySelector('[data-admin-refresh]')?.addEventListener('click', () => renderAdmin());
+  activateAdminView(view);
   document.querySelector('[data-action="logout"]')?.addEventListener('click', () => {
     void request('/api/auth/logout', { method: 'POST', body: '{}' }).then(() => {
       stopSessionHeartbeat();
       state.user = null;
-      state.adminOtp = '';
       renderAdmin();
     });
   });
   if (!state.user) return;
   void request<AdminMetrics>(`/api/admin/metrics${adminMetricsQuery()}`)
-    .then((metrics) => {
+    .then((response) => {
+      if (renderSequence !== adminRenderSequence) return;
+      // O frontend pode ser atualizado antes da API remota. Normalize campos de
+      // coleção opcionais para uma resposta antiga não interromper toda a central.
+      const metrics: AdminMetrics = {
+        ...response,
+        downloads: Array.isArray(response.downloads) ? response.downloads : [],
+        dailyEvents: Array.isArray(response.dailyEvents) ? response.dailyEvents : [],
+        funnel: Array.isArray(response.funnel) ? response.funnel : [],
+      };
       const content = document.querySelector<HTMLDivElement>('#admin-content');
       if (!content) return;
-      content.innerHTML = `<section class="admin-card admin-filter-card"><form id="admin-metric-filters" class="admin-filter-form"><label>Período<select name="periodDays"><option value="1" ${state.adminFilters.periodDays === '1' ? 'selected' : ''}>Últimas 24 horas</option><option value="7" ${state.adminFilters.periodDays === '7' ? 'selected' : ''}>Últimos 7 dias</option><option value="30" ${state.adminFilters.periodDays === '30' ? 'selected' : ''}>Últimos 30 dias</option><option value="90" ${state.adminFilters.periodDays === '90' ? 'selected' : ''}>Últimos 90 dias</option></select></label><label>SO<input name="platform" value="${escapeHtml(state.adminFilters.platform)}" placeholder="macos / windows / linux" maxlength="40" /></label><label>Versão<input name="version" value="${escapeHtml(state.adminFilters.version)}" placeholder="0.1.0" maxlength="40" /></label><div class="admin-filter-actions"><button class="button button-dark button-small" type="submit">Aplicar filtros</button><button class="button button-quiet button-small" type="button" data-admin-export>Exportar JSON agregado</button></div></form><p class="form-note">Filtros de período, SO e versão se aplicam aos eventos consentidos; o total de contas e sessões é mostrado como visão operacional.</p></section><div id="admin-mfa-settings"></div><div class="metric-grid"><article><small>CONTAS</small><strong>${metrics.accounts.total}</strong><span>+${metrics.accounts.newLast30Days} no período</span></article><article><small>DAU / MAU</small><strong>${metrics.activity.dau} / ${metrics.activity.mau}</strong><span>usuários distintos com evento</span></article><article><small>ONLINE AGORA</small><strong>${metrics.onlineEstimate.count}</strong><span>${metrics.onlineEstimate.note}</span></article><article><small>SESSÕES ATIVAS</small><strong>${metrics.sessions.active}</strong><span>${metrics.sessions.users} contas com sessão válida</span></article></div><section class="admin-card"><div class="admin-card-heading"><div><small>FUNIL CONSENTIDO</small><h2>Adoção</h2></div><span>${new Date(metrics.generatedAt).toLocaleString('pt-BR')}</span></div><div class="funnel-list">${metrics.funnel.length ? metrics.funnel.map((item) => `<div><b>${escapeHtml(item.event_type)}</b><span>${item.users} usuários · ${item.events} eventos</span></div>`).join('') : '<p>Nenhum evento de produto registrado.</p>'}</div></section><section class="admin-card"><div class="admin-card-heading"><div><small>DOWNLOADS</small><h2>Solicitações e transferências</h2></div><span>Autorização não equivale a transferência concluída.</span></div><div class="funnel-list">${metrics.downloads.length ? metrics.downloads.map((item) => `<div><b>${escapeHtml(item.platform ?? 'desconhecida')} · ${escapeHtml(item.arch ?? 'desconhecida')} · ${escapeHtml(item.stage ?? 'estado desconhecido')}</b><span>${item.count} eventos · ${escapeHtml(item.version ?? 'sem versão')}</span></div>`).join('') : '<p>Nenhum evento de download registrado.</p>'}</div></section><div id="admin-health"><p class="admin-loading">Carregando saúde técnica…</p></div><div id="admin-releases"><p class="admin-loading">Carregando manifesto de releases…</p></div><div id="admin-management"><p class="admin-loading">Carregando gestão de contas…</p></div>`;
+      content.innerHTML = `<section data-admin-view="dashboard" class="admin-dashboard-view"><section class="admin-card admin-filter-card"><form id="admin-metric-filters" class="admin-filter-form"><label>Período<select name="periodDays"><option value="1" ${state.adminFilters.periodDays === '1' ? 'selected' : ''}>Últimas 24 horas</option><option value="7" ${state.adminFilters.periodDays === '7' ? 'selected' : ''}>Últimos 7 dias</option><option value="30" ${state.adminFilters.periodDays === '30' ? 'selected' : ''}>Últimos 30 dias</option><option value="90" ${state.adminFilters.periodDays === '90' ? 'selected' : ''}>Últimos 90 dias</option></select></label><label>Sistema operacional<input name="platform" value="${escapeHtml(state.adminFilters.platform)}" placeholder="macos / windows / linux" maxlength="40" /></label><label>Versão<input name="version" value="${escapeHtml(state.adminFilters.version)}" placeholder="1.0.0" maxlength="40" /></label><div class="admin-filter-actions"><button class="button button-dark button-small" type="submit">Aplicar filtros</button><button class="button button-quiet button-small" type="button" data-admin-export>Exportar JSON agregado</button></div></form><p class="form-note">Filtros afetam eventos consentidos. Total de contas e sessões são totais operacionais globais.</p></section><div class="metric-grid"><article><small>CONTAS CADASTRADAS</small><strong>${metrics.accounts.total}</strong><span>Novos no período: ${metrics.accounts.newLast30Days}</span></article><article><small>DAU / MAU</small><strong>${metrics.activity.dau} / ${metrics.activity.mau}</strong><span>Usuários distintos com telemetria consentida</span></article><article><small>USUÁRIOS ONLINE*</small><strong>${metrics.onlineEstimate.count}</strong><span>${escapeHtml(metrics.onlineEstimate.note)}</span></article><article><small>SESSÕES ATIVAS</small><strong>${metrics.sessions.active}</strong><span>${metrics.sessions.users} contas com sessão válida</span></article></div>${adminActivityChart(metrics.dailyEvents)}<section class="admin-card"><div class="admin-card-heading"><div><small>EVENTOS CONSENTIDOS</small><h2>Atividade de adoção</h2></div><span>Atualizado ${new Date(metrics.generatedAt).toLocaleString('pt-BR')}</span></div><div class="funnel-list">${metrics.funnel.length ? metrics.funnel.map((item) => `<div><b>${escapeHtml(item.event_type)}</b><span>${item.users} usuários · ${item.events} eventos</span></div>`).join('') : '<p>Dados insuficientes: nenhum evento consentido neste período.</p>'}</div></section><p class="admin-data-note">*Presença estimada por atividade de sessão recente. Downloads autorizados, iniciados e concluídos são eventos distintos; não representam usuários únicos nem instalação confirmada.</p></section><section data-admin-view="downloads" class="admin-card"><div class="admin-card-heading"><div><small>DOWNLOADS</small><h2>Solicitações e transferências</h2></div><span>Autorização não equivale a transferência concluída.</span></div><div class="funnel-list">${metrics.downloads.length ? metrics.downloads.map((item) => `<div><b>${escapeHtml(item.platform ?? 'desconhecida')} · ${escapeHtml(item.arch ?? 'desconhecida')} · ${escapeHtml(item.stage ?? 'estado desconhecido')}</b><span>${item.count} eventos · ${escapeHtml(item.version ?? 'sem versão')}</span></div>`).join('') : '<p>Dados insuficientes: nenhum evento de download registrado.</p>'}</div></section><section data-admin-view="sessions" class="admin-card"><div class="admin-card-heading"><div><small>SESSÕES</small><h2>Presença e atividade de conta</h2></div><span>Última atualização ${new Date(metrics.generatedAt).toLocaleString('pt-BR')}</span></div><div class="metric-grid"><article><small>ONLINE ESTIMADOS</small><strong>${metrics.onlineEstimate.count}</strong><span>${escapeHtml(metrics.onlineEstimate.note)}</span></article><article><small>SESSÕES VÁLIDAS</small><strong>${metrics.sessions.active}</strong><span>Contas distintas: ${metrics.sessions.users}</span></article></div><div id="admin-session-rows"><p class="admin-loading">Carregando sessões recentes…</p></div><p class="admin-data-note">Presença usa sessão/heartbeat recente e não mede tempo de uso do editor.</p></section><section data-admin-view="platforms" class="admin-card"><h2>Sistemas operacionais</h2><p class="form-note">A distribuição detalhada só pode ser calculada com eventos consentidos que informem a plataforma. Use Downloads para consultar os eventos disponíveis.</p></section><section data-admin-view="telemetry" class="admin-card"><h2>Telemetria</h2><p class="form-note">A telemetria de produto é opcional. São exibidos somente eventos sanitizados e consentidos; não são coletados arquivos, prompts, conversas ou comandos privados.</p></section><div id="admin-health" data-admin-view="health"><p class="admin-loading">Carregando sinais de saúde…</p></div><div id="admin-errors" data-admin-view="errors"><p class="admin-loading">Carregando erros sanitizados…</p></div><div id="admin-releases" data-admin-view="releases"><p class="admin-loading">Carregando manifesto de releases…</p></div><div id="admin-management" data-admin-view="users"><p class="admin-loading">Carregando gestão de contas…</p></div><div id="admin-audit" data-admin-view="audit"><p class="admin-loading">Carregando auditoria…</p></div>${['incidents','alerts','administrators','roles','integrations','settings'].map(adminModulePanel).join('')}`;
+      const platformModule = content.querySelector<HTMLElement>('[data-admin-view="platforms"]');
+      if (platformModule) {
+        const grouped = new Map<string, number>();
+        for (const item of metrics.downloads) {
+          const key = `${item.platform ?? 'desconhecida'} · ${item.arch ?? 'arquitetura não informada'}`;
+          grouped.set(key, (grouped.get(key) ?? 0) + item.count);
+        }
+        platformModule.innerHTML = `<div class="admin-card-heading"><div><small>EVENTOS DE DOWNLOAD CONSENTIDOS</small><h2>Distribuição por sistema e arquitetura</h2></div></div><div class="funnel-list">${[...grouped].map(([key, count]) => `<div><b>${escapeHtml(key)}</b><span>${count} eventos registrados</span></div>`).join('') || '<p>Dados insuficientes neste período.</p>'}</div><p class="admin-data-note">Contagens são eventos, não instalações ou dispositivos únicos.</p>`;
+      }
+      const telemetryModule = content.querySelector<HTMLElement>('[data-admin-view="telemetry"]');
+      if (telemetryModule) telemetryModule.insertAdjacentHTML('beforeend', adminActivityChart(metrics.dailyEvents));
       content
         .querySelector<HTMLFormElement>('#admin-metric-filters')
         ?.addEventListener('submit', (event) => {
@@ -1058,122 +1284,32 @@ function renderAdmin() {
         state.adminUserQuery,
       );
       void loadAdminReleases(document.querySelector<HTMLDivElement>('#admin-releases'));
-      void loadAdminMfaSettings(document.querySelector<HTMLDivElement>('#admin-mfa-settings'));
+      void loadAdminAudit(document.querySelector<HTMLDivElement>('#admin-audit'));
+      void loadAdminSessions(document.querySelector<HTMLDivElement>('#admin-session-rows'));
+      activateAdminView(view);
+      content.querySelectorAll<HTMLAnchorElement>('[data-admin-nav]').forEach((link) => link.addEventListener('click', (event) => {
+        event.preventDefault();
+        window.history.pushState({}, '', link.href);
+        renderAdmin();
+      }));
     })
     .catch((error: Error & { code?: string }) => {
+      if (renderSequence !== adminRenderSequence) return;
       const content = document.querySelector<HTMLDivElement>('#admin-content');
       if (!content) return;
-      if (error.code === 'admin_mfa_enrollment_required') {
-        content.innerHTML = '<div id="admin-mfa-settings"></div>';
-        void loadAdminMfaSettings(document.querySelector<HTMLDivElement>('#admin-mfa-settings'));
-      } else if (error.code === 'admin_mfa_required') {
-        content.innerHTML = `<div class="admin-empty"><h2>Confirmação MFA necessária</h2><p>${escapeHtml(error.message)}</p><form id="admin-mfa-form" class="admin-mfa-form"><input name="otp" autocomplete="one-time-code" maxlength="40" placeholder="Código autenticador ou recuperação" required /><button class="button button-dark" type="submit">Continuar</button></form></div>`;
-        document
-          .querySelector<HTMLFormElement>('#admin-mfa-form')
-          ?.addEventListener('submit', (event) => {
-            event.preventDefault();
-            const form = event.currentTarget as HTMLFormElement;
-            state.adminOtp = String(new FormData(form).get('otp') ?? '');
-            renderAdmin();
+      if (error.code === 'forbidden') {
+        content.innerHTML = `<div class="admin-empty"><span class="admin-access-icon" aria-hidden="true">!</span><div><span class="admin-card-kicker">PERMISSÃO NECESSÁRIA</span><h2>Esta conta não tem acesso administrativo</h2><p>A sessão de <strong>${escapeHtml(state.user?.email ?? '')}</strong> está ativa, mas não está autorizada para este painel. Entre com uma conta administrativa verificada.</p><button class="button button-dark" type="button" data-action="admin-switch-account">Trocar conta <span aria-hidden="true">→</span></button></div></div>`;
+        content.querySelector<HTMLButtonElement>('[data-action="admin-switch-account"]')?.addEventListener('click', () => {
+          void request('/api/auth/logout', { method: 'POST', body: '{}' }).finally(() => {
+            stopSessionHeartbeat();
+            state.user = null;
+            window.location.assign(adminLoginHref());
           });
-      } else
-        content.innerHTML = `<div class="admin-empty"><h2>Acesso não disponível</h2><p>${escapeHtml(error.message)}</p><a class="button button-dark" href="/">Voltar</a></div>`;
-    });
-}
-
-type AdminMfaStatus = {
-  required: boolean;
-  enabled: boolean;
-  encryptionAvailable: boolean;
-  recoveryCodesRemaining: number;
-};
-
-async function loadAdminMfaSettings(container: HTMLDivElement | null) {
-  if (!container) return;
-  try {
-    const status = await request<AdminMfaStatus>('/api/admin/mfa/status');
-    const heading =
-      '<div class="admin-card-heading"><div><small>SEGURANÇA DA CONTA</small><h2>MFA individual</h2></div></div>';
-    if (!status.encryptionAvailable) {
-      container.innerHTML = `<section class="admin-card">${heading}<p>A chave de cifragem MFA não está configurada no servidor. Nenhum segredo será criado até a configuração segura.</p></section>`;
-      return;
-    }
-    if (!status.enabled) {
-      container.innerHTML = `<section class="admin-card">${heading}<p>${status.required ? 'A política exige MFA individual antes de abrir o console.' : 'Ative um autenticador TOTP para proteger sua conta administrativa.'}</p><form id="admin-mfa-enroll-form" class="admin-mfa-form"><label>Confirme sua senha<input name="password" type="password" autocomplete="current-password" required /></label><button class="button button-dark" type="submit">Configurar autenticador</button></form><p class="form-note" data-mfa-feedback role="status"></p></section>`;
-      container
-        .querySelector<HTMLFormElement>('#admin-mfa-enroll-form')
-        ?.addEventListener('submit', (event) => {
-          event.preventDefault();
-          const form = event.currentTarget as HTMLFormElement;
-          const password = String(new FormData(form).get('password') ?? '');
-          const feedback = container.querySelector<HTMLElement>('[data-mfa-feedback]');
-          void request<{ secret: string; otpauthUrl: string }>('/api/admin/mfa/enroll', {
-            method: 'POST',
-            body: JSON.stringify({ password }),
-          })
-            .then((enrollment) => {
-              container.innerHTML = `<section class="admin-card">${heading}<p>Adicione esta chave manualmente ao seu autenticador. Ela é mostrada somente durante esta configuração.</p><code class="mfa-secret">${escapeHtml(enrollment.secret)}</code><form id="admin-mfa-confirm-form" class="admin-mfa-form"><label>Código de 6 dígitos do autenticador<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required /></label><button class="button button-dark" type="submit">Verificar e ativar</button></form><p class="form-note" data-mfa-feedback role="status"></p></section>`;
-              container
-                .querySelector<HTMLFormElement>('#admin-mfa-confirm-form')
-                ?.addEventListener('submit', (confirmEvent) => {
-                  confirmEvent.preventDefault();
-                  const confirmForm = confirmEvent.currentTarget as HTMLFormElement;
-                  const code = String(new FormData(confirmForm).get('code') ?? '');
-                  void request<{ recoveryCodes: string[] }>('/api/admin/mfa/confirm', {
-                    method: 'POST',
-                    body: JSON.stringify({ code }),
-                  })
-                    .then((confirmed) => {
-                      container.innerHTML = `<section class="admin-card">${heading}<h3>Fator ativado</h3><p>Guarde estes códigos em local seguro. Cada código pode ser usado uma única vez e não será exibido novamente.</p><div class="mfa-recovery-codes">${confirmed.recoveryCodes.map((recoveryCode) => `<code>${escapeHtml(recoveryCode)}</code>`).join('')}</div><label class="mfa-saved-confirmation"><input type="checkbox" data-mfa-saved /> Salvei meus códigos de recuperação</label><button class="button button-dark" type="button" data-mfa-continue disabled>Continuar para o console</button></section>`;
-                      const saved = container.querySelector<HTMLInputElement>('[data-mfa-saved]');
-                      const continueButton =
-                        container.querySelector<HTMLButtonElement>('[data-mfa-continue]');
-                      saved?.addEventListener('change', () => {
-                        if (continueButton) continueButton.disabled = !saved.checked;
-                      });
-                      continueButton?.addEventListener('click', () => {
-                        state.adminOtp = code;
-                        renderAdmin();
-                      });
-                    })
-                    .catch((error: Error) => {
-                      const feedbackNode =
-                        container.querySelector<HTMLElement>('[data-mfa-feedback]');
-                      if (feedbackNode) feedbackNode.textContent = error.message;
-                    });
-                });
-            })
-            .catch((error: Error) => {
-              if (feedback) feedback.textContent = error.message;
-            });
         });
-      return;
-    }
-    container.innerHTML = `<section class="admin-card">${heading}<p>MFA ativo nesta conta. Códigos de recuperação restantes: ${status.recoveryCodesRemaining}.</p>${status.required ? '<p class="form-note">O MFA é obrigatório pela política do servidor e não pode ser desativado aqui.</p>' : '<form id="admin-mfa-disable-form" class="admin-mfa-form"><label>Senha<input name="password" type="password" autocomplete="current-password" required /></label><label>Código TOTP ou recuperação<input name="code" autocomplete="one-time-code" required /></label><button class="button button-quiet" type="submit">Desativar MFA</button></form>'}<p class="form-note" data-mfa-feedback role="status"></p></section>`;
-    container
-      .querySelector<HTMLFormElement>('#admin-mfa-disable-form')
-      ?.addEventListener('submit', (event) => {
-        event.preventDefault();
-        const form = event.currentTarget as HTMLFormElement;
-        const feedback = container.querySelector<HTMLElement>('[data-mfa-feedback]');
-        void request('/api/admin/mfa/disable', {
-          method: 'POST',
-          body: JSON.stringify({
-            password: new FormData(form).get('password'),
-            code: new FormData(form).get('code'),
-          }),
-        })
-          .then(() => {
-            state.adminOtp = '';
-            renderAdmin();
-          })
-          .catch((error: Error) => {
-            if (feedback) feedback.textContent = error.message;
-          });
-      });
-  } catch (error) {
-    container.innerHTML = `<section class="admin-card"><div class="admin-card-heading"><div><small>SEGURANÇA DA CONTA</small><h2>MFA individual</h2></div></div><p>${escapeHtml((error as Error).message)}</p></section>`;
-  }
+      } else
+        content.innerHTML = `<div class="admin-empty"><span class="admin-access-icon" aria-hidden="true">!</span><div><span class="admin-card-kicker">NÃO FOI POSSÍVEL ABRIR</span><h2>O painel não carregou</h2><p>${escapeHtml(error.message)}</p><button class="button button-dark" type="button" data-action="admin-retry">Tentar novamente</button></div></div>`;
+      content.querySelector<HTMLButtonElement>('[data-action="admin-retry"]')?.addEventListener('click', () => renderAdmin());
+    });
 }
 
 async function loadAdminHealth(container: HTMLDivElement | null, filters = state.adminFilters) {
@@ -1192,7 +1328,10 @@ async function loadAdminHealth(container: HTMLDivElement | null, filters = state
           `<div><b>${escapeHtml(item.errorCode ?? 'erro sem código')}</b><span>${item.count} ocorrências · ${escapeHtml(item.source ?? 'origem desconhecida')}</span></div>`,
       )
       .join('');
-    container.innerHTML = `<section class="admin-card"><div class="admin-card-heading"><div><small>SAÚDE TÉCNICA · ÚLTIMAS ${health.windowHours}H</small><h2>Disponibilidade e erros</h2></div><span>${new Date(health.generatedAt).toLocaleString('pt-BR')}</span></div><p class="form-note">${escapeHtml(health.note)}</p><div class="funnel-list">${serviceRows || '<p>Nenhum sinal de saúde recebido.</p>'}</div>${errorRows ? `<h3 class="admin-subheading">Erros sanitizados</h3><div class="funnel-list">${errorRows}</div>` : ''}</section>`;
+    const updated = new Date(health.generatedAt).toLocaleString('pt-BR');
+    container.innerHTML = `<section class="admin-card"><div class="admin-card-heading"><div><small>SAÚDE TÉCNICA · ÚLTIMAS ${health.windowHours}H</small><h2>Serviços observados</h2></div><span>${updated}</span></div><p class="form-note">${escapeHtml(health.note)}</p><div class="funnel-list">${serviceRows || '<p>Dados insuficientes: nenhum sinal de saúde recebido.</p>'}</div><p class="admin-data-note">Não há verificações externas configuradas; a ausência de sinal não significa indisponibilidade nem disponibilidade.</p></section>`;
+    const errorsContainer = document.querySelector<HTMLDivElement>('#admin-errors');
+    if (errorsContainer) errorsContainer.innerHTML = `<section class="admin-card"><div class="admin-card-heading"><div><small>TELEMETRIA SANITIZADA · ÚLTIMAS ${health.windowHours}H</small><h2>Erros recebidos</h2></div><span>${updated}</span></div><div class="funnel-list">${errorRows || '<p>Dados insuficientes: nenhum evento de erro sanitizado neste período.</p>'}</div><p class="admin-data-note">Ainda não há agrupamento por fingerprint nem fluxo de resolução de erros.</p></section>`;
   } catch (error) {
     container.innerHTML = `<section class="admin-card"><p class="form-note">Não foi possível carregar a saúde técnica: ${escapeHtml((error as Error).message)}</p></section>`;
   }
@@ -1250,15 +1389,17 @@ async function loadAdminManagement(container: HTMLDivElement | null, query = sta
   try {
     const userParams = new URLSearchParams();
     if (query.trim()) userParams.set('q', query.trim());
+    userParams.set('page', String(state.adminUserPage));
+    userParams.set('pageSize', '25');
     const [userResult, auditResult] = await Promise.all([
-      request<{ users: AdminUser[]; query?: string }>(
+      request<{ users: AdminUser[]; query?: string; page: number; pageSize: number; total: number; totalPages: number }>(
         `/api/admin/users${userParams.toString() ? `?${userParams.toString()}` : ''}`,
       ),
       request<{ actions: Array<{ action: string; target_id: string | null; created_at: string }> }>(
         '/api/admin/audit',
       ),
     ]);
-    container.innerHTML = `<section class="admin-card"><div class="admin-card-heading"><div><small>GESTÃO</small><h2>Contas e sessões</h2></div><span>${userResult.users.length} exibidas</span></div><form id="admin-user-search" class="admin-user-search"><input name="q" value="${escapeHtml(query)}" placeholder="Buscar por nome ou e-mail" maxlength="120" /><button class="button button-small button-dark" type="submit">Buscar</button><button class="button button-small button-quiet" type="button" data-admin-clear-search>Limpar</button></form><div class="admin-users">${userResult.users.map((user) => `<article class="admin-user-row"><div><b>${escapeHtml(user.name)}</b><span>${escapeHtml(user.email)} · ${user.email_verified ? 'e-mail verificado' : 'não verificado'}</span><small>${user.last_login_at ? `Último login: ${new Date(user.last_login_at).toLocaleString('pt-BR')}` : 'Nunca entrou'}${user.blocked_at ? ' · bloqueada' : ''}</small></div><div class="admin-user-actions">${user.blocked_at ? `<button class="button button-small" data-admin-unblock="${user.id}">Desbloquear</button>` : `<button class="button button-small button-quiet" data-admin-block="${user.id}">Bloquear</button>`}<button class="button button-small button-quiet" data-admin-revoke="${user.id}">Revogar sessões</button></div></article>`).join('') || '<p>Nenhuma conta encontrada.</p>'}</div></section><section class="admin-card"><div class="admin-card-heading"><div><small>TRILHA</small><h2>Ações administrativas recentes</h2></div></div><div class="funnel-list">${
+    container.innerHTML = `<section class="admin-card"><div class="admin-card-heading"><div><small>GESTÃO</small><h2>Contas e sessões</h2></div><span>${userResult.total ? `${userResult.total} contas` : 'Nenhuma conta'}</span></div><form id="admin-user-search" class="admin-user-search"><input name="q" value="${escapeHtml(query)}" placeholder="Buscar por nome ou e-mail" maxlength="120" /><button class="button button-small button-dark" type="submit">Buscar</button><button class="button button-small button-quiet" type="button" data-admin-clear-search>Limpar</button></form><div class="admin-users">${userResult.users.map((user) => `<article class="admin-user-row"><div><b>${escapeHtml(user.name)}</b><span>${escapeHtml(user.email)} · ${user.email_verified ? 'e-mail verificado' : 'não verificado'}</span><small>${user.last_login_at ? `Último login: ${new Date(user.last_login_at).toLocaleString('pt-BR')}` : 'Nunca entrou'}${user.blocked_at ? ' · suspensa' : ''}</small></div><div class="admin-user-actions">${user.blocked_at ? `<button class="button button-small" data-admin-unblock="${user.id}">Reativar</button>` : `<button class="button button-small button-quiet" data-admin-block="${user.id}">Suspender</button>`}<button class="button button-small button-quiet" data-admin-revoke="${user.id}">Revogar sessões</button></div></article>`).join('') || '<p>Nenhuma conta encontrada.</p>'}</div><div class="admin-pagination"><span>Página ${userResult.page} de ${userResult.totalPages || 1} · ${userResult.total} contas</span><div><button class="button button-small button-quiet" data-user-page="${Math.max(1, userResult.page - 1)}" ${userResult.page <= 1 ? 'disabled' : ''}>Anterior</button><button class="button button-small button-quiet" data-user-page="${Math.min(userResult.totalPages || 1, userResult.page + 1)}" ${userResult.page >= userResult.totalPages ? 'disabled' : ''}>Próxima</button></div></div></section><section class="admin-card"><div class="admin-card-heading"><div><small>TRILHA</small><h2>Ações administrativas recentes</h2></div></div><div class="funnel-list">${
       auditResult.actions
         .slice(0, 20)
         .map(
@@ -1273,14 +1414,20 @@ async function loadAdminManagement(container: HTMLDivElement | null, query = sta
         event.preventDefault();
         const form = event.currentTarget as HTMLFormElement;
         state.adminUserQuery = String(new FormData(form).get('q') ?? '');
+        state.adminUserPage = 1;
         void loadAdminManagement(container, state.adminUserQuery);
       });
     container
       .querySelector<HTMLButtonElement>('[data-admin-clear-search]')
       ?.addEventListener('click', () => {
         state.adminUserQuery = '';
+        state.adminUserPage = 1;
         void loadAdminManagement(container, '');
       });
+    container.querySelectorAll<HTMLButtonElement>('[data-user-page]').forEach((button) => button.addEventListener('click', () => {
+      state.adminUserPage = Number(button.dataset.userPage ?? 1);
+      void loadAdminManagement(container, state.adminUserQuery);
+    }));
     container
       .querySelectorAll<HTMLButtonElement>('[data-admin-block], [data-admin-unblock]')
       .forEach((button) =>
@@ -1308,6 +1455,36 @@ async function loadAdminManagement(container: HTMLDivElement | null, query = sta
     );
   } catch (error) {
     container.innerHTML = `<p class="form-note">Não foi possível carregar a gestão administrativa: ${escapeHtml((error as Error).message)}</p>`;
+  }
+}
+
+async function loadAdminAudit(container: HTMLDivElement | null) {
+  if (!container) return;
+  try {
+    const result = await request<{ actions: Array<{ admin_user_id: string; action: string; target_id: string | null; metadata: Record<string, unknown>; created_at: string }> }>('/api/admin/audit');
+    container.innerHTML = `<section class="admin-card"><div class="admin-card-heading"><div><small>TRILHA DE AUDITORIA</small><h2>Ações administrativas</h2></div><span>${result.actions.length} registros recentes</span></div><div class="funnel-list">${result.actions.map((action) => `<div><b>${escapeHtml(action.action)}</b><span>${escapeHtml(action.admin_user_id)} · ${escapeHtml(action.target_id ?? 'sem alvo')} · ${new Date(action.created_at).toLocaleString('pt-BR')}</span></div>`).join('') || '<p>Nenhuma ação registrada.</p>'}</div><p class="admin-data-note">A API limita a consulta aos 200 eventos mais recentes; a trilha existente não possui hash de integridade.</p></section>`;
+  } catch (error) {
+    container.innerHTML = `<section class="admin-card"><p class="form-note">Não foi possível carregar a auditoria: ${escapeHtml((error as Error).message)}</p></section>`;
+  }
+}
+
+async function loadAdminSessions(container: HTMLDivElement | null) {
+  if (!container) return;
+  try {
+    const result = await request<{ sessions: Array<{ id: string; user_id: string; created_at: string; last_seen_at: string; expires_at: string; revoked_at: string | null }> }>('/api/admin/sessions');
+    const now = Date.now();
+    container.innerHTML = `<div class="funnel-list">${result.sessions.slice(0, 40).map((session) => {
+      const active = !session.revoked_at && Date.parse(session.expires_at) > now;
+      const status = session.revoked_at ? 'Revogada' : active ? 'Válida' : 'Expirada';
+      return `<div><b>${escapeHtml(session.user_id)} · ${status}</b><span>Última atividade: ${new Date(session.last_seen_at).toLocaleString('pt-BR')} · Criada ${new Date(session.created_at).toLocaleString('pt-BR')} ${active ? `<button class="button button-small button-quiet" data-revoke-session="${escapeHtml(session.id)}">Revogar</button>` : ''}</span></div>`;
+    }).join('') || '<p>Nenhuma sessão encontrada.</p>'}</div><p class="admin-data-note">Exibindo até 40 das 500 sessões mais recentes retornadas pela API.</p>`;
+    container.querySelectorAll<HTMLButtonElement>('[data-revoke-session]').forEach((button) => button.addEventListener('click', () => {
+      void request('/api/admin/sessions/revoke', { method: 'POST', body: JSON.stringify({ sessionId: button.dataset.revokeSession }) })
+        .then(() => loadAdminSessions(container))
+        .catch((error: Error) => setFeedback(error.message, true));
+    }));
+  } catch (error) {
+    container.innerHTML = `<p class="form-note">Não foi possível carregar sessões: ${escapeHtml((error as Error).message)}</p>`;
   }
 }
 
@@ -1374,7 +1551,6 @@ function bindEvents() {
     void request('/api/auth/logout', { method: 'POST', body: '{}' }).then(() => {
       stopSessionHeartbeat();
       state.user = null;
-      state.adminOtp = '';
       state.accountMethods = null;
       renderRoute();
     });
@@ -1384,8 +1560,7 @@ function bindEvents() {
       .then(() => {
         stopSessionHeartbeat();
         state.user = null;
-        state.adminOtp = '';
-        state.accountMethods = null;
+          state.accountMethods = null;
         renderRoute();
       })
       .catch((error: Error) => setFeedback(error.message, true));
@@ -1526,7 +1701,11 @@ function bindAuthDialog() {
         method: 'POST',
         body: JSON.stringify({ provider }),
       })
-        .then((result) => window.location.assign(result.authorizationUrl))
+        .then((result) => {
+          const authorizationUrl = new URL(result.authorizationUrl, window.location.origin);
+          if (readAdminLoginNext()) authorizationUrl.searchParams.set('next', '/admin');
+          window.location.assign(authorizationUrl.toString());
+        })
         .catch((error: Error) => {
           setAuthBusy(form, false);
           if (label) label.textContent = previous;
@@ -1583,6 +1762,7 @@ function bindAuthDialog() {
           state.user = result.user;
           startSessionHeartbeat();
           form.closest('dialog')?.close();
+          if (finishAdminLogin()) return;
           renderRoute();
           resumePendingDownload();
           return;
@@ -1605,6 +1785,9 @@ function bindAuthDialog() {
 
 async function loadCurrentUser() {
   const params = new URLSearchParams(window.location.search);
+  const requestedNext = params.get('next');
+  if (params.get('auth') === 'login' && requestedNext === '/admin')
+    saveAdminLoginNext('/admin');
   const oauth = params.get('oauth');
   if (oauth === 'success') state.message = 'Login concluído com sucesso.';
   if (oauth === 'linked') state.message = 'Provedor vinculado à sua conta.';
@@ -1624,13 +1807,20 @@ async function loadCurrentUser() {
     stopSessionHeartbeat();
   }
   renderRoute();
-  if (state.user) resumePendingDownload();
+  if (state.user) {
+    if (readAdminLoginNext()) {
+      finishAdminLogin();
+      return;
+    }
+    resumePendingDownload();
+  } else if (params.get('auth') === 'login' && params.get('next') === '/admin') showAuth();
   else if (pendingDownload && oauth) showAuth(true);
 }
 async function loadDownloads() {
   await loadPublicRelease();
 }
 
+window.addEventListener('popstate', () => renderRoute());
 renderRoute();
 void loadPublicRelease({ fallbackToBeta: true });
 void loadPublishedDownloads();
